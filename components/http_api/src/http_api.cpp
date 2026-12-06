@@ -168,7 +168,8 @@ std::optional<CardUid> uidOf(const std::string& hex) {
 }
 
 // {"type": "sd-folder", "path": "/Bobo"}. A Spotify Context is
-// {"type": "spotify", "uri": "spotify:album:..."}; it cannot be assigned yet.
+// {"type": "spotify", "uri": "spotify:album:...", "name": "<its name at Spotify>"};
+// the name may be left out when assigning.
 cJSON* contentJson(const Content& content) {
     cJSON* json = cJSON_CreateObject();
     if (const auto* folder = std::get_if<SdFolder>(&content)) {
@@ -176,7 +177,9 @@ cJSON* contentJson(const Content& content) {
         cJSON_AddStringToObject(json, "path", folder->path.c_str());
     } else {
         cJSON_AddStringToObject(json, "type", "spotify");
-        cJSON_AddStringToObject(json, "uri", std::get<SpotifyContext>(content).uri.c_str());
+        const auto& context = std::get<SpotifyContext>(content);
+        cJSON_AddStringToObject(json, "uri", context.uri.c_str());
+        cJSON_AddStringToObject(json, "name", context.name.c_str());
     }
     return json;
 }
@@ -186,6 +189,12 @@ std::optional<Content> contentOf(const cJSON* json) {
     const cJSON* path = cJSON_GetObjectItemCaseSensitive(json, "path");
     if (cJSON_IsString(type) && std::string(type->valuestring) == "sd-folder" && cJSON_IsString(path)) {
         return Content{SdFolder{path->valuestring}};
+    }
+    const cJSON* uri = cJSON_GetObjectItemCaseSensitive(json, "uri");
+    const cJSON* name = cJSON_GetObjectItemCaseSensitive(json, "name");
+    if (cJSON_IsString(type) && std::string(type->valuestring) == "spotify" && cJSON_IsString(uri) &&
+        (name == nullptr || cJSON_IsString(name))) {
+        return Content{SpotifyContext{uri->valuestring, name != nullptr ? name->valuestring : ""}};
     }
     return std::nullopt;
 }
@@ -256,6 +265,7 @@ HttpResponse HttpApi::handle(const HttpRequest& request) {
         {"DELETE", "/api/spotify", true, &HttpApi::disconnectSpotify},
         {"PUT", "/api/spotify/client-id", true, &HttpApi::setSpotifyClientId},
         {"POST", "/api/spotify/authorize", true, &HttpApi::authorizeSpotify},
+        {"GET", "/api/spotify/token", true, &HttpApi::getSpotifyToken},
         // Reached from the relay page, often in a browser without the
         // session cookie (iOS home-screen apps keep their own): the single-use
         // state authenticates it.
@@ -406,6 +416,17 @@ HttpResponse HttpApi::spotifyCallback(const Call& call) {
     response.status = 302;
     response.location = std::string("/?spotify=") + spotifyCallbackName(outcome);
     return response;
+}
+
+// A short-lived access token, so the Web App can look up a Context's name
+// at Spotify itself (albums and shows are large JSON for the box).
+HttpResponse HttpApi::getSpotifyToken(const Call&) {
+    if (core_.spotifyStatus().state != SpotifyConnectionState::Connected) return error(409, "not-connected");
+    const auto token = core_.spotifyAccessToken();
+    if (!token) return error(503, "unreachable");
+    Json body(cJSON_CreateObject());
+    cJSON_AddStringToObject(body.get(), "accessToken", token->c_str());
+    return json(200, body);
 }
 
 HttpResponse HttpApi::disconnectSpotify(const Call&) {
