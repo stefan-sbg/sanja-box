@@ -159,9 +159,9 @@ extern "C" void app_main(void) {
     // without holding it while Spotify's accounts service answers.
     {
         std::lock_guard<std::mutex> lock(coreMutex);
-        const std::string clientId = CONFIG_SANJA_SPOTIFY_RECEIVER_CLIENT_ID;
-        spotifyReceiver.setAppCredentials(clientId.empty() ? core.spotifyStatus().clientId : clientId,
-                                          CONFIG_SANJA_SPOTIFY_RECEIVER_CLIENT_SECRET);
+        // The Parent's developer app; its Client Secret is set locally in
+        // menuconfig (docs/adr/0003).
+        spotifyReceiver.setAppCredentials(core.spotifyStatus().clientId, CONFIG_SANJA_SPOTIFY_RECEIVER_CLIENT_SECRET);
     }
     if (spotifyReceiver.start(
             postEvent, [] { return storage.loadSpotifyReceiverCredentials(); },

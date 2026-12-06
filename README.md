@@ -379,9 +379,12 @@ then `PUT /me/player/play` with the context URI, the track offset and the
 position, and turns shuffle and repeat off. These Web API calls run in their
 own task, so the box never waits for Spotify.
 
-cspot fetches audio with an access token from a Spotify developer app's
-client credentials: set "Spotify developer app Client Secret" (and, if it is
-not the Parent's app, its Client ID) under "Sanja Box" in menuconfig.
+cspot fetches audio with an access token from the client credentials of the
+Parent's Spotify developer app: set its "Spotify developer app Client Secret"
+under "Sanja Box" in menuconfig. The secret stays on your machine and the
+box (never in the repository, the API or the log), but a firmware image you
+build contains it in plain text, so do not share your `.bin` files
+([ADR 0003](docs/adr/0003-spotify-receiver-client-secret.md)).
 
 Not verified on hardware yet (ticket #17): that cspot plays audio with
 today's Spotify, the track index of a Context as cspot reports it, the
