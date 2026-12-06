@@ -236,6 +236,80 @@
       ]
     },
     {
+      "name": "Deleting a saved network makes room for another",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "wlanpass1" } },
+          "response": { "status": 201, "body": { "ssid": "Zuhause" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Oma Netz", "password": "" } },
+          "response": { "status": 201, "body": { "ssid": "Oma Netz" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Ferienhaus", "password": "wlanpass3" } },
+          "response": { "status": 201, "body": { "ssid": "Ferienhaus" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/wifi/networks/Oma%20Netz" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Nachbar", "password": "wlanpass4" } },
+          "response": { "status": 201, "body": { "ssid": "Nachbar" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }, { "ssid": "Ferienhaus" }, { "ssid": "Nachbar" }], "state": "connecting", "accessPoint": true } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/wifi/networks/Oma%20Netz" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        }
+      ]
+    },
+    {
+      "name": "Deleting the connected network moves the box to another, deleting the last opens the setup access point",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "wlanpass1" } },
+          "response": { "status": 201, "body": { "ssid": "Zuhause" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Oma", "password": "wlanpass2" } },
+          "response": { "status": 201, "body": { "ssid": "Oma" } }
+        },
+        { "boxEvent": "networkConnected" },
+        {
+          "request": { "method": "DELETE", "path": "/api/wifi/networks/Zuhause" },
+          "response": { "status": 204 }
+        },
+        { "boxEvent": "networkDisconnected" },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Oma" }], "state": "connecting", "accessPoint": true } }
+        },
+        { "boxEvent": "networkConnected" },
+        {
+          "request": { "method": "DELETE", "path": "/api/wifi/networks/Oma" },
+          "response": { "status": 204 }
+        },
+        { "boxEvent": "networkDisconnected" },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [], "state": "not-configured", "accessPoint": true } }
+        }
+      ]
+    },
+    {
       "name": "Without a login, the Cards and SD resources are rejected",
       "steps": [
         {
@@ -1027,6 +1101,102 @@
         },
         {
           "request": { "method": "GET", "path": "/api/status", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "A Parent deletes the other Parent Account, which cannot log in any more",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 201, "body": { "name": "Papa" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session", "session": "none", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 200, "session": "set", "body": { "parent": "Papa" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/parents/Mama" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/parents" },
+          "response": { "status": 200, "body": { "parents": [{ "name": "Papa" }] } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session", "session": "none", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 401, "body": { "error": "wrong-credentials" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/parents/Oma" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        }
+      ]
+    },
+    {
+      "name": "Deleting one's own Parent Account logs out at once",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 201, "body": { "name": "Papa" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session", "session": "none", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 200, "session": "set", "body": { "parent": "Papa" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/parents/Papa" },
+          "response": { "status": 204, "session": "cleared" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/session" },
+          "response": { "status": 200, "body": { "firstRun": false, "loggedIn": false } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/parents" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "The last Parent Account cannot be deleted",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/parents/Mama" },
+          "response": { "status": 409, "body": { "error": "last-parent" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/session" },
+          "response": { "status": 200, "body": { "firstRun": false, "loggedIn": true, "parent": "Mama" } }
+        }
+      ]
+    },
+    {
+      "name": "Deleting networks and Parent Accounts needs a login",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/parents/Mama", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/wifi/networks/Zuhause", "session": "invalid" },
           "response": { "status": 401, "body": { "error": "unauthorized" } }
         }
       ]

@@ -54,6 +54,14 @@ function parseObject(body) {
 }
 
 const isString = (value) => typeof value === 'string';
+// A percent-encoded path segment; undefined if malformed.
+function decoded(segment) {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return undefined;
+  }
+}
 const validAccount = (name, password) =>
   name.length >= 1 && name.length <= 32 && password.length >= 8 && password.length <= 64;
 const isWhole = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
@@ -222,6 +230,19 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       state = 'connecting';
       return json(201, { ssid: input.ssid });
     },
+    // The segment is the SSID, percent-encoded. The box leaves a deleted
+    // network it is on (networkDisconnected); with none left, it opens the
+    // setup access point as on a fresh box.
+    'DELETE /api/wifi/networks/*': ({ segment }) => {
+      const index = networks.findIndex((n) => n.ssid === decoded(segment));
+      if (index < 0) return error(404, 'not-found');
+      networks.splice(index, 1);
+      if (networks.length === 0) {
+        state = 'not-configured';
+        accessPoint = true;
+      }
+      return { status: 204 };
+    },
     'GET /api/parents': () => json(200, { parents: accounts.map(({ name }) => ({ name })) }),
     'POST /api/parents': ({ body }) => {
       const input = parseObject(body);
@@ -231,6 +252,17 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       if (accounts.length >= MAX_PARENTS) return error(409, 'full');
       accounts.push({ name: input.name, password: input.password });
       return json(201, { name: input.name });
+    },
+    // The segment is the Parent's name, percent-encoded. All of the
+    // account's sessions end; deleting one's own logs out.
+    'DELETE /api/parents/*': ({ segment, parent }) => {
+      const name = decoded(segment);
+      const index = accounts.findIndex((a) => a.name === name);
+      if (index < 0) return error(404, 'not-found');
+      if (accounts.length === 1) return error(409, 'last-parent');
+      accounts.splice(index, 1);
+      for (const [token, owner] of sessions) if (owner === name) sessions.delete(token);
+      return name === parent ? { status: 204, setCookie: CLEAR_COOKIE } : { status: 204 };
     },
     'GET /api/status': () => json(200, status()),
     'GET /api/firmware': () => json(200, { version }),
@@ -401,10 +433,10 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
           state = 'connected';
           break;
         case 'networkConnectFailed':
-          state = 'failed';
+          if (networks.length > 0) state = 'failed';
           break;
         case 'networkDisconnected':
-          state = 'connecting';
+          if (networks.length > 0) state = 'connecting';
           break;
         case 'accessPointClosed':
           accessPoint = false;
