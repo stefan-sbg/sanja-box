@@ -66,6 +66,9 @@ void LedRing::render(std::uint32_t nowMs) {
         case LedPattern::UnknownCard:
             if (dirty_) fill(255, 0, 0);
             break;
+        case LedPattern::Acknowledge:
+            if (dirty_) fill(255, 255, 255);
+            break;
         case LedPattern::Progress:
             if (dirty_) drawProgress();
             break;

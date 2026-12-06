@@ -57,7 +57,8 @@ void Buttons::run() {
 void Buttons::sample(std::uint16_t levels) {
     const std::uint16_t raw = static_cast<std::uint16_t>(~levels) & kButtonMask;  // active low
     if (!baselineTaken_) {
-        // A button held at boot is not a press.
+        // A button held at boot is not a press; its release is still
+        // reported, which the core ignores.
         pressed_ = candidate_ = raw;
         baselineTaken_ = true;
         return;
@@ -71,7 +72,11 @@ void Buttons::sample(std::uint16_t levels) {
     if (stableSamples_ < kStableSamplesForChange || raw == pressed_) return;
 
     const std::uint16_t newlyPressed = raw & static_cast<std::uint16_t>(~pressed_);
+    const std::uint16_t newlyReleased = pressed_ & static_cast<std::uint16_t>(~raw);
     pressed_ = raw;
+    for (const auto& mapping : kButtons) {
+        if (newlyReleased & mapping.bit) sink_(sanja::ButtonReleased{mapping.button});
+    }
     for (const auto& mapping : kButtons) {
         if (newlyPressed & mapping.bit) sink_(sanja::ButtonPressed{mapping.button});
     }
