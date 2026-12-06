@@ -314,7 +314,7 @@ TEST_F(SpotifyPlayback, NowPlayingShowsTheCardAndTheTrackNumberOfTheContext) {
     EXPECT_EQ(now.cardName, "Lieder");
     EXPECT_EQ(now.trackNumber, 3u);
     EXPECT_EQ(now.trackCount, 0u);  // unknown for a Spotify Context
-    EXPECT_EQ(now.elapsedMs, 42000u);
+    EXPECT_EQ(now.time.elapsedMs, 42000u);
 }
 
 TEST_F(SpotifyPlayback, WhenAnotherDeviceTakesOverTheBoxPausesAndKeepsThePosition) {

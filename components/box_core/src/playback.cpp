@@ -38,8 +38,8 @@ void Playback::cardPlaced(const Card& card) {
 void Playback::placeSdFolder(const Card& card, const SdFolder& folder) {
     auto tracks = tracksOf(folder, sdFiles_.list(folder.path));
     if (tracks.empty()) return;
-    leave(Source::SdFolder);
-    source_ = Source::SdFolder;
+    leave(sdSource_);
+    source_ = &sdSource_;
     tracks_ = std::move(tracks);
     cardUid_ = card.uid;
     folderPath_ = folder.path;
@@ -53,14 +53,13 @@ void Playback::placeSdFolder(const Card& card, const SdFolder& folder) {
 
 void Playback::placeSpotifyContext(const Card& card, const SpotifyContext& context) {
     if (spotifyReceiver_ == nullptr || spotifyWebApi_ == nullptr) return;
-    leave(Source::Spotify);
-    source_ = Source::Spotify;
+    leave(spotifySource_);
+    source_ = &spotifySource_;
     tracks_.clear();
     cardUid_ = card.uid;
     const Position position = positionKeeper_.recall(card.uid);
     trackIndex_ = position.trackIndex;
-    elapsedMs_ = position.offsetMs;
-    durationMs_ = 0;
+    time_ = TrackTime{position.offsetMs, 0};
     trackFinished_ = false;
     removedWhileStarting_ = false;
     state_ = State::Starting;
@@ -68,23 +67,21 @@ void Playback::placeSpotifyContext(const Card& card, const SpotifyContext& conte
     spotifyWebApi_->startContext(SpotifyStart{++playId_, context.uri, position});
 }
 
-void Playback::leave(Source next) {
+void Playback::leave(Source& next) {
     if (state_ == State::Playing) positionKeeper_.keep(position());  // of the Card switched away from
-    // The Player simply plays the next track; the receiver must let go.
-    if (state_ != State::Stopped && (source_ != next || source_ == Source::Spotify)) stop();
+    if (state_ != State::Stopped && (source_ != &next || next.stopsBeforeOtherContent())) source_->stop();
     state_ = State::Stopped;
     takenOver_ = false;
 }
 
 void Playback::cardForgotten(const CardUid& uid) {
     if (state_ == State::Stopped || uid != cardUid_) return;
-    stop();
+    source_->stop();
     state_ = State::Stopped;
     takenOver_ = false;
     tracks_.clear();
     trackFinished_ = false;
-    elapsedMs_ = 0;
-    durationMs_ = 0;
+    time_ = {};
 }
 
 void Playback::cardRemoved() {
@@ -97,7 +94,7 @@ void Playback::cardRemoved() {
 }
 
 void Playback::trackEnded(std::uint32_t playId) {
-    if (state_ == State::Stopped || source_ != Source::SdFolder || playId != playId_) return;  // about a track we moved away from
+    if (!from(sdSource_) || playId != playId_) return;  // about a track we moved away from
     if (state_ == State::Paused) {
         // The track ran out just before the Player got the pause: the next
         // placement continues with the next track, or from the beginning.
@@ -122,45 +119,26 @@ void Playback::playPause() {
 }
 
 void Playback::next() {
-    if ((state_ != State::Playing && state_ != State::Paused) || takenOver_) return;
-    if (source_ == Source::Spotify) {
-        // The receiver knows where the Context ends; it reports the new track.
-        if (state_ == State::Paused) resume();
-        spotifyReceiver_->next();
-        return;
-    }
-    if (trackIndex_ + 1 >= tracks_.size()) return;
-    playTrack(trackIndex_ + 1);
+    if (!hasActiveTrack() || takenOver_) return;
+    source_->next();
 }
 
 void Playback::previous() {
-    if ((state_ != State::Playing && state_ != State::Paused) || takenOver_) return;
-    const bool restart = elapsedMs_ > kPrevRestartsAfterMs || trackIndex_ == 0;
-    if (source_ == Source::Spotify) {
-        if (state_ == State::Paused) resume();
-        if (restart) {
-            spotifyReceiver_->restartTrack();
-        } else {
-            spotifyReceiver_->previous();
-        }
-        return;
-    }
-    playTrack(restart ? trackIndex_ : trackIndex_ - 1);
+    if (!hasActiveTrack() || takenOver_) return;
+    source_->previous(time_.elapsedMs > kPrevRestartsAfterMs || trackIndex_ == 0);
 }
 
-void Playback::trackProgress(std::uint32_t playId, std::uint32_t elapsedMs, std::uint32_t durationMs) {
-    if (state_ == State::Stopped || source_ != Source::SdFolder || playId != playId_) return;
-    elapsedMs_ = elapsedMs;
-    durationMs_ = durationMs;
+void Playback::trackProgress(std::uint32_t playId, TrackTime time) {
+    if (!from(sdSource_) || playId != playId_) return;
+    time_ = time;
     if (state_ == State::Playing) positionKeeper_.playing(position());
 }
 
 void Playback::spotifyStarted(std::uint32_t playId) {
-    if (state_ != State::Starting || source_ != Source::Spotify || playId != playId_) {
+    // Only a Spotify Context starts.
+    if (state_ != State::Starting || playId != playId_) {
         // A start the box has moved away from meanwhile: it must not play.
-        if (spotifyReceiver_ != nullptr && !(source_ == Source::Spotify && state_ == State::Starting)) {
-            spotifyReceiver_->stop();
-        }
+        if (spotifyReceiver_ != nullptr && state_ != State::Starting) spotifyReceiver_->stop();
         return;
     }
     state_ = State::Playing;
@@ -171,36 +149,34 @@ void Playback::spotifyStarted(std::uint32_t playId) {
 }
 
 bool Playback::spotifyStartFailed(std::uint32_t playId) {
-    if (state_ != State::Starting || source_ != Source::Spotify || playId != playId_) return false;
+    if (state_ != State::Starting || playId != playId_) return false;
     state_ = State::Stopped;
     removedWhileStarting_ = false;
-    elapsedMs_ = 0;
-    durationMs_ = 0;
+    time_ = {};
     return true;
 }
 
-void Playback::spotifyTrackPlaying(std::uint32_t trackIndex, std::uint32_t elapsedMs, std::uint32_t durationMs) {
-    if (source_ != Source::Spotify || (state_ != State::Playing && state_ != State::Paused) || takenOver_) return;
+void Playback::spotifyTrackPlaying(std::uint32_t trackIndex, TrackTime time) {
+    if (!from(spotifySource_) || takenOver_) return;
     trackIndex_ = trackIndex;
-    elapsedMs_ = elapsedMs;
-    durationMs_ = durationMs;
+    time_ = time;
     if (state_ == State::Playing) positionKeeper_.playing(position());
 }
 
 void Playback::spotifyContextEnded() {
-    if (source_ != Source::Spotify || (state_ != State::Playing && state_ != State::Paused) || takenOver_) return;
+    if (!from(spotifySource_) || takenOver_) return;
     contentEnded();
 }
 
 void Playback::spotifyTakenOver() {
-    if (source_ != Source::Spotify || (state_ != State::Playing && state_ != State::Paused)) return;
+    if (!from(spotifySource_)) return;
     if (state_ == State::Playing) positionKeeper_.keep(position());
     state_ = State::Paused;
     takenOver_ = true;
 }
 
 void Playback::releaseSdFolder(const std::string& folderPath) {
-    if (state_ == State::Stopped || source_ != Source::SdFolder || !sameName(folderPath_, folderPath)) return;
+    if (!from(sdSource_) || !sameName(folderPath_, folderPath)) return;
     if (!trackFinished_) positionKeeper_.keep(position());
     tracks_.clear();
     state_ = State::Stopped;
@@ -209,24 +185,15 @@ void Playback::releaseSdFolder(const std::string& folderPath) {
 
 void Playback::powerOff() {
     if (state_ == State::Playing) positionKeeper_.keep(position());
-    if (state_ != State::Stopped) stop();
+    if (state_ != State::Stopped) source_->stop();
     state_ = State::Stopped;
 }
 
-std::uint16_t Playback::progressPerMille() const {
-    if (state_ == State::Stopped || durationMs_ == 0) return 0;
-    // 64 bits: audiobook tracks can be longer than 4.3 million ms / 1000.
-    const std::uint64_t perMille = std::uint64_t{elapsedMs_} * 1000 / durationMs_;
-    return static_cast<std::uint16_t>(std::min<std::uint64_t>(perMille, 1000));
-}
+std::uint16_t Playback::progressPerMille() const { return state_ == State::Stopped ? 0 : time_.perMille(); }
 
 void Playback::pause() {
     state_ = State::Paused;
-    if (source_ == Source::Spotify) {
-        spotifyReceiver_->pause();
-    } else {
-        player_.pause();
-    }
+    source_->pause();
     positionKeeper_.keep(position());
 }
 
@@ -235,34 +202,13 @@ NowPlaying Playback::nowPlaying() const {
     if (state_ == State::Stopped) return now;
     now.state = state_ == State::Paused ? NowPlaying::State::Paused : NowPlaying::State::Playing;
     now.trackNumber = static_cast<std::uint32_t>(trackIndex_ + 1);
-    if (source_ == Source::SdFolder) {
+    if (!tracks_.empty()) {
         const std::string& path = tracks_[trackIndex_];
         now.trackName = path.substr(path.rfind('/') + 1);
         now.trackCount = static_cast<std::uint32_t>(tracks_.size());
     }  // a Spotify Context: the receiver reports neither track names nor the count
-    now.elapsedMs = elapsedMs_;
-    now.durationMs = durationMs_;
+    now.time = time_;
     return now;
-}
-
-void Playback::resume() {
-    if (source_ == Source::Spotify) {
-        state_ = State::Playing;
-        spotifyReceiver_->resume();
-    } else if (trackFinished_) {
-        playNextTrack();
-    } else {
-        state_ = State::Playing;
-        player_.resume();
-    }
-}
-
-void Playback::stop() {
-    if (source_ == Source::Spotify) {
-        if (!takenOver_) spotifyReceiver_->stop();  // else it has let go already
-    } else {
-        player_.stop();
-    }
 }
 
 void Playback::playNextTrack() {
@@ -278,20 +224,69 @@ void Playback::playNextTrack() {
 void Playback::contentEnded() {
     tracks_.clear();
     state_ = State::Stopped;
-    elapsedMs_ = 0;
-    durationMs_ = 0;
+    time_ = {};
     positionKeeper_.forget();
 }
 
 void Playback::playTrack(std::size_t index, std::uint32_t offsetMs) {
     trackIndex_ = index;
     trackFinished_ = false;
-    elapsedMs_ = offsetMs;
-    durationMs_ = 0;
+    time_ = TrackTime{offsetMs, 0};
     state_ = State::Playing;
     player_.play(tracks_[index], ++playId_, offsetMs);
 }
 
-Position Playback::position() const { return Position{static_cast<std::uint32_t>(trackIndex_), elapsedMs_}; }
+Position Playback::position() const { return Position{static_cast<std::uint32_t>(trackIndex_), time_.elapsedMs}; }
+
+// An SD Folder: the Player plays one file at a time; the box knows the tracks.
+
+void Playback::SdFolderSource::pause() { p_.player_.pause(); }
+
+void Playback::SdFolderSource::resume() {
+    if (p_.trackFinished_) {
+        p_.playNextTrack();
+        return;
+    }
+    p_.state_ = State::Playing;
+    p_.player_.resume();
+}
+
+void Playback::SdFolderSource::stop() { p_.player_.stop(); }
+
+void Playback::SdFolderSource::next() {
+    if (p_.trackIndex_ + 1 < p_.tracks_.size()) p_.playTrack(p_.trackIndex_ + 1);
+}
+
+void Playback::SdFolderSource::previous(bool restart) {
+    p_.playTrack(restart ? p_.trackIndex_ : p_.trackIndex_ - 1);
+}
+
+// A Spotify Context: the receiver knows the tracks and where the Context
+// ends; it reports the track it plays.
+
+void Playback::SpotifySource::pause() { p_.spotifyReceiver_->pause(); }
+
+void Playback::SpotifySource::resume() {
+    p_.state_ = State::Playing;
+    p_.spotifyReceiver_->resume();
+}
+
+void Playback::SpotifySource::stop() {
+    if (!p_.takenOver_) p_.spotifyReceiver_->stop();  // else it has let go already
+}
+
+void Playback::SpotifySource::next() {
+    if (p_.state_ == State::Paused) resume();
+    p_.spotifyReceiver_->next();
+}
+
+void Playback::SpotifySource::previous(bool restart) {
+    if (p_.state_ == State::Paused) resume();
+    if (restart) {
+        p_.spotifyReceiver_->restartTrack();
+    } else {
+        p_.spotifyReceiver_->previous();
+    }
+}
 
 }  // namespace sanja

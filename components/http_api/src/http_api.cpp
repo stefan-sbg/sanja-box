@@ -644,8 +644,8 @@ HttpResponse HttpApi::getStatus(const Call&) {
         cJSON_AddStringToObject(track, "name", now.trackName.c_str());
         cJSON_AddNumberToObject(track, "number", now.trackNumber);
         cJSON_AddNumberToObject(track, "count", now.trackCount);
-        cJSON_AddNumberToObject(track, "elapsedMs", now.elapsedMs);
-        cJSON_AddNumberToObject(track, "durationMs", now.durationMs);
+        cJSON_AddNumberToObject(track, "elapsedMs", now.time.elapsedMs);
+        cJSON_AddNumberToObject(track, "durationMs", now.time.durationMs);
     }
     if (const auto percent = core_.batteryPercent()) {
         cJSON* battery = cJSON_AddObjectToObject(body.get(), "battery");

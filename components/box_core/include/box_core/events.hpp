@@ -4,6 +4,7 @@
 #include <variant>
 
 #include "box_core/card.hpp"
+#include "box_core/track_time.hpp"
 
 namespace sanja {
 
@@ -46,12 +47,11 @@ struct ButtonReleased {
 };
 
 // How far the Player has got in the track it was told to play with this
-// playId. Reported now and then while the track plays. durationMs is the
+// playId. Reported now and then while the track plays. The duration is the
 // Player's estimate of the track length, 0 while it does not know it yet.
 struct TrackProgress {
     std::uint32_t playId;
-    std::uint32_t elapsedMs;
-    std::uint32_t durationMs;
+    TrackTime time;
 };
 
 // The encoder was turned by this many detents; positive = clockwise = louder.
@@ -98,11 +98,10 @@ struct SpotifyStartFailed {
 
 // The Spotify Connect receiver plays this track of the Context (0 = first,
 // in the Context's order), this far in; reported when a track starts and
-// now and then while it plays. durationMs is 0 while unknown.
+// now and then while it plays. The duration is 0 while unknown.
 struct SpotifyTrackPlaying {
     std::uint32_t trackIndex;
-    std::uint32_t elapsedMs;
-    std::uint32_t durationMs;
+    TrackTime time;
 };
 
 // The receiver played the Context's last track to its end.

@@ -171,7 +171,7 @@ struct BoxCore::Impl {
     }
     void on(const ButtonReleased& e) { controlMapping.released(e.button, now()); }
     void on(const TrackProgress& e) {
-        playback.trackProgress(e.playId, e.elapsedMs, e.durationMs);
+        playback.trackProgress(e.playId, e.time);
         showPlayback();
     }
     void on(const SpotifyStarted& e) {
@@ -183,7 +183,7 @@ struct BoxCore::Impl {
         showPlayback();
     }
     void on(const SpotifyTrackPlaying& e) {
-        playback.spotifyTrackPlaying(e.trackIndex, e.elapsedMs, e.durationMs);
+        playback.spotifyTrackPlaying(e.trackIndex, e.time);
         showPlayback();
     }
     void on(const SpotifyTakenOver&) {
