@@ -9,7 +9,8 @@
 
 // The box's web server on port 80:
 // - /api/... goes to the HTTP API (through apiHandler, which serialises
-//   access to the Box Core),
+//   access to the Box Core); request bodies are never buffered here but
+//   handed over as a ByteSource, so uploads stream,
 // - everything else is the Web App, served gzipped from LittleFS,
 // - requests for foreign hosts (captive-portal probes on the setup access
 //   point) are redirected to the Web App.

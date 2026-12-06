@@ -1,11 +1,13 @@
 #include "web_server.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
 
 #include <esp_littlefs.h>
 #include <esp_log.h>
+#include <esp_wifi.h>
 
 namespace {
 
@@ -14,8 +16,44 @@ constexpr const char* kWebRoot = "/www";
 constexpr const char* kPartition = "littlefs";
 constexpr const char* kHostname = "sanja-box.local";
 constexpr const char* kAccessPointUrl = "http://192.168.4.1/";
-constexpr std::size_t kMaxApiBody = 4096;
 constexpr std::size_t kChunk = 2048;
+constexpr int kMaxRecvTimeouts = 3;  // each waits recv_wait_timeout (5 s)
+// Bodies larger than this are uploads: Wi-Fi power save is off meanwhile.
+constexpr std::size_t kUploadBytes = 64 * 1024;
+
+// A request's body as it arrives on the socket.
+class RequestBody : public sanja::ByteSource {
+public:
+    explicit RequestBody(httpd_req_t* req) : req_(req), remaining_(req->content_len) {
+        if (req->content_len > kUploadBytes && esp_wifi_get_ps(&savedPowerSave_) == ESP_OK) {
+            esp_wifi_set_ps(WIFI_PS_NONE);  // modem sleep halves upload throughput
+            powerSaveChanged_ = true;
+        }
+    }
+    ~RequestBody() override {
+        if (powerSaveChanged_) esp_wifi_set_ps(savedPowerSave_);
+    }
+
+    std::size_t size() const override { return req_->content_len; }
+
+    long read(char* buffer, std::size_t capacity) override {
+        if (remaining_ == 0) return 0;
+        for (int timeouts = 0; timeouts < kMaxRecvTimeouts; ++timeouts) {
+            const int n = httpd_req_recv(req_, buffer, std::min(capacity, remaining_));
+            if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+            if (n <= 0) return -1;
+            remaining_ -= static_cast<std::size_t>(n);
+            return n;
+        }
+        return -1;
+    }
+
+private:
+    httpd_req_t* req_;
+    std::size_t remaining_;
+    wifi_ps_type_t savedPowerSave_ = WIFI_PS_MIN_MODEM;
+    bool powerSaveChanged_ = false;
+};
 
 std::string header(httpd_req_t* req, const char* name) {
     const std::size_t length = httpd_req_get_hdr_value_len(req, name);
@@ -37,6 +75,7 @@ const char* statusLine(int status) {
         case 404: return "404 Not Found";
         case 409: return "409 Conflict";
         case 413: return "413 Payload Too Large";
+        case 507: return "507 Insufficient Storage";
         default: return "500 Internal Server Error";
     }
 }
@@ -112,26 +151,16 @@ esp_err_t WebServer::start(ApiHandler apiHandler) {
 
 esp_err_t WebServer::onApi(httpd_req_t* req) {
     auto* self = static_cast<WebServer*>(req->user_ctx);
-    sanja::HttpResponse response;
 
-    if (req->content_len > kMaxApiBody) {
-        response.status = 413;
-        response.body = R"({"error":"too-large"})";
-    } else {
-        sanja::HttpRequest request;
-        request.method = methodName(req->method);
-        request.path = req->uri;
-        request.cookie = header(req, "Cookie");
-        request.body.resize(req->content_len);
-        std::size_t received = 0;
-        while (received < req->content_len) {
-            const int n = httpd_req_recv(req, request.body.data() + received, req->content_len - received);
-            if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
-            if (n <= 0) return ESP_FAIL;
-            received += n;
-        }
-        response = self->apiHandler_(request);
-    }
+    // The HTTP API reads the body: whole for JSON (with a size limit), piece
+    // by piece for uploads. A body it leaves unread is discarded by httpd.
+    RequestBody body(req);
+    sanja::HttpRequest request;
+    request.method = methodName(req->method);
+    request.path = req->uri;
+    request.cookie = header(req, "Cookie");
+    request.bodySource = &body;
+    const sanja::HttpResponse response = self->apiHandler_(request);
 
     httpd_resp_set_status(req, statusLine(response.status));
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");

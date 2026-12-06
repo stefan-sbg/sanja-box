@@ -43,6 +43,26 @@ public:
     std::uint32_t nowMs() const override { return static_cast<std::uint32_t>(esp_timer_get_time() / 1000); }
 };
 
+// An upload's body that lets go of the Box Core while it waits for the
+// network, so Cards, buttons and playback keep working during long uploads
+// (BoxCore::uploadSdFile allows this).
+class CoreFreeWhileReceiving : public sanja::ByteSource {
+public:
+    CoreFreeWhileReceiving(sanja::ByteSource& body, std::unique_lock<std::mutex>& coreLock)
+        : body_(body), coreLock_(coreLock) {}
+    std::size_t size() const override { return body_.size(); }
+    long read(char* buffer, std::size_t capacity) override {
+        coreLock_.unlock();
+        const long n = body_.read(buffer, capacity);
+        coreLock_.lock();
+        return n;
+    }
+
+private:
+    sanja::ByteSource& body_;
+    std::unique_lock<std::mutex>& coreLock_;
+};
+
 QueueHandle_t events;
 PortExpander portExpander;
 LedRing ledRing;
@@ -105,8 +125,12 @@ extern "C" void app_main(void) {
     }
 
     const esp_err_t webErr = webServer.start([](const sanja::HttpRequest& request) {
-        std::lock_guard<std::mutex> lock(coreMutex);
-        return api.handle(request);
+        std::unique_lock<std::mutex> lock(coreMutex);
+        if (request.bodySource == nullptr) return api.handle(request);
+        CoreFreeWhileReceiving body(*request.bodySource, lock);
+        sanja::HttpRequest unlocked = request;
+        unlocked.bodySource = &body;
+        return api.handle(unlocked);
     });
     if (webErr != ESP_OK) {
         ESP_LOGE(kTag, "web server did not start: %s", esp_err_to_name(webErr));

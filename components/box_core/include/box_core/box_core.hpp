@@ -66,7 +66,9 @@ public:
     SdOutcome createSdFolder(const std::string& folder);
     // Writes an uploaded MP3 into an SD Folder as it arrives, without holding
     // it in memory whole. Never replaces an existing file; an upload that
-    // breaks off leaves no file behind.
+    // breaks off leaves no file behind. Holds no reference into the core's
+    // state across content.read(), so while it waits for bytes the caller
+    // may let other calls into the core run (Cards, buttons, playback).
     SdOutcome uploadSdFile(const std::string& folder, const std::string& file, ByteSource& content);
     // Free space on the SD card in bytes.
     std::uint64_t sdFreeBytes();

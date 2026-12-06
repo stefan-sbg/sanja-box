@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -31,6 +32,7 @@ public:
     std::size_t size() const override { return bytes_.size(); }
     long read(char* buffer, std::size_t capacity) override {
         largestRequest = std::max(largestRequest, capacity);
+        if (whileWaiting) whileWaiting();
         if (position_ >= brokenAfter) return -1;
         const std::size_t n = std::min({capacity, piece_, bytes_.size() - position_});
         std::copy_n(bytes_.data() + position_, n, buffer);
@@ -40,6 +42,7 @@ public:
 
     std::size_t brokenAfter = SIZE_MAX;
     std::size_t largestRequest = 0;  // the most bytes the reader asked for at once
+    std::function<void()> whileWaiting;  // runs in every read(), as other tasks would
 
 private:
     std::string bytes_;
@@ -169,6 +172,23 @@ TEST_F(SdManagement, AnUploadedAlbumPlaysInFileNameOrderFromItsCard) {
     core.handle(TrackEnded{player.lastPlayId});
 
     EXPECT_EQ(player.commands, (Strings{"play /Bobo/1 Eins.mp3", "play /Bobo/2 Zwei.mp3", "play /Bobo/10 Zehn.mp3"}));
+}
+
+// The firmware lets other calls into the core run while an upload waits for
+// bytes from the network, so the box stays playable during long uploads.
+TEST_F(SdManagement, PlaybackGoesOnWhileAnUploadWaitsForBytes) {
+    sd.folders["/Bobo"] = {file("01 a.mp3"), file("02 b.mp3")};
+    core.handle(CardPlaced{kBoboUid});
+    const std::string bytes = mp3Bytes(64 * 1024);
+    FakeUpload upload(bytes);
+    upload.whileWaiting = [&] {
+        if (player.commands.size() == 1) core.handle(TrackEnded{player.lastPlayId});
+    };
+
+    EXPECT_EQ(core.uploadSdFile("Bobo", "03 c.mp3", upload), SdOutcome::Ok);
+
+    EXPECT_EQ(player.commands, (Strings{"play /Bobo/01 a.mp3", "play /Bobo/02 b.mp3"}));
+    EXPECT_EQ(sd.contents["/Bobo/03 c.mp3"], bytes);
 }
 
 TEST_F(SdManagement, OnlyMp3FilesWithValidNamesCanBeUploaded) {

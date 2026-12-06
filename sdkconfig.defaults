@@ -26,4 +26,6 @@ CONFIG_FATFS_VFS_FSTAT_BLKSIZE=4096
 # Web server: phones send long headers (cookies) and open many connections,
 # especially for captive-portal probes on the setup access point.
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+# SD file names arrive percent-encoded in the path (umlauts take 6 bytes each).
+CONFIG_HTTPD_MAX_URI_LEN=1024
 CONFIG_LWIP_MAX_SOCKETS=16
