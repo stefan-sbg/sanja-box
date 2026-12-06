@@ -38,6 +38,7 @@ Settings defaults() {
     settings.volume.headphoneMaxVolume = 12;
     settings.led.brightnessPercent = 100;
     settings.power.autoOffMinutes = 10;
+    settings.spotify.redirectUri = "https://example.org/callback/";
     return settings;
 }
 
@@ -122,6 +123,19 @@ TEST_F(SettingsTest, ChangedSettingsSurviveAReboot) {
     EXPECT_EQ(settings.power.autoOffMinutes, 25);
     EXPECT_EQ(audio.volume, 6);  // the new start volume
     EXPECT_EQ(led.brightness, 30);
+}
+
+TEST_F(SettingsTest, SavedSettingsLeaveWhatParentsDoNotSetAsConfigured) {
+    boot();
+    Settings changed = core->settings();
+    changed.led.brightnessPercent = 40;
+    changed.spotify.redirectUri = "https://elsewhere.example/";
+    ASSERT_EQ(core->updateSettings(changed), UpdateSettingsOutcome::Ok);
+
+    boot();
+
+    EXPECT_EQ(core->settings().led.brightnessPercent, 40);
+    EXPECT_EQ(core->spotifyRedirectUri(), "https://example.org/callback/");
 }
 
 TEST_F(SettingsTest, UnchangedSettingsAreNotWrittenAgain) {
