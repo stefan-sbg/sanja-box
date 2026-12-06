@@ -28,6 +28,7 @@ private:
     void drawVolume();
     void drawBattery();
     void drawLowBatteryFrame(std::uint32_t elapsedMs);
+    void drawTakenOverFrame(std::uint32_t elapsedMs);
 
     led_strip_handle_t strip_ = nullptr;
     sanja::LedPattern pattern_ = sanja::LedPattern::Off;

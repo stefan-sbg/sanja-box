@@ -108,10 +108,14 @@ struct SpotifyTrackPlaying {
 // The receiver played the Context's last track to its end.
 struct SpotifyContextEnded {};
 
+// Another device took over the Child's Spotify Account: the receiver has
+// stopped playing on the box and let go of the Context.
+struct SpotifyTakenOver {};
+
 using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, ButtonPressed, ButtonReleased,
                            TrackProgress, EncoderTurned, HeadphonesPlugged, HeadphonesUnplugged, NetworkConnected,
                            NetworkConnectFailed, NetworkDisconnected, EncoderPressed, EncoderReleased,
                            BatteryMeasured, SpotifyStarted, SpotifyStartFailed, SpotifyTrackPlaying,
-                           SpotifyContextEnded>;
+                           SpotifyContextEnded, SpotifyTakenOver>;
 
 }  // namespace sanja

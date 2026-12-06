@@ -51,6 +51,12 @@ public:
     bool spotifyStartFailed(std::uint32_t playId);
     void spotifyTrackPlaying(std::uint32_t trackIndex, std::uint32_t elapsedMs, std::uint32_t durationMs);
     void spotifyContextEnded();
+    // Another device took over the Child's Spotify Account: a Context
+    // playing or paused on the box pauses and keeps its Position. The box
+    // takes playback back only by starting the Context again.
+    void spotifyTakenOver();
+    // Whether the Context of the Card was taken over by another device.
+    bool isTakenOver() const { return takenOver_; }
 
     // The box powers off: keeps the Position and stops the Player.
     void powerOff();
@@ -97,6 +103,7 @@ private:
     std::uint32_t playId_ = 0;   // of the track the Player was last told to play, or the last Spotify start
     bool trackFinished_ = false;  // the current track ended while paused
     bool removedWhileStarting_ = false;  // the Card came off before Spotify answered
+    bool takenOver_ = false;  // the paused Context plays on another device now
     std::uint32_t elapsedMs_ = 0;   // of the current track, as last reported
     std::uint32_t durationMs_ = 0;  // of the current track, 0 = unknown
 };

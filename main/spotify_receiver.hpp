@@ -31,8 +31,9 @@ class LoginBlob;
 // endpoint on the box's web server). cspot logs in with that and the stored
 // credentials go to NVS; from then on the box logs in by itself.
 //
-// Reports SpotifyTrackPlaying (track changes and about twice a second) and
-// SpotifyContextEnded. The track index within the Context is counted from the
+// Reports SpotifyTrackPlaying (track changes and about twice a second),
+// SpotifyContextEnded and SpotifyTakenOver (another device took the Child's
+// Spotify Account over while the box had a Context). The track index within the Context is counted from the
 // index the Context was started at (startingContext()).
 class SpotifyReceiverAdapter : public sanja::SpotifyReceiver {
 public:

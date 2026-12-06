@@ -352,6 +352,12 @@ pauses. Buttons, volume, the progress ring and the Position work as for SD
 Folders. Without Wi-Fi or a connected Spotify Account the Card flashes red;
 SD Cards still play.
 
+When another device (a tablet, a phone) starts playing on the Child's
+Spotify Account while the box has a Context, the box keeps the Position,
+pauses and the ring breathes purple. The buttons then leave the other device
+alone; placing the Card again (remove it first if it is still on the box)
+starts the Context on the box at the kept Position and takes playback back.
+
 How it works: the box is its own Spotify Connect device through
 [cspot](https://github.com/philippe44/cspot) (ADR 0001). The Child's Spotify
 app pairs with it **once**: on the same Wi-Fi, open Spotify, tap the devices
@@ -368,8 +374,9 @@ client credentials: set "Spotify developer app Client Secret" (and, if it is
 not the Parent's app, its Client ID) under "Sanja Box" in menuconfig.
 
 Not verified on hardware yet (ticket #17): that cspot plays audio with
-today's Spotify, the track index of a Context as cspot reports it, and the
-episode order of shows.
+today's Spotify, the track index of a Context as cspot reports it, the
+episode order of shows, and that cspot reports a takeover by another device
+(its `DISC` event) and plays again once the Card restarts the Context.
 
 ## Licence
 

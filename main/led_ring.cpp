@@ -13,6 +13,7 @@ constexpr std::uint32_t kMaxBrightness = CONFIG_SANJA_LED_MAX_BRIGHTNESS;
 constexpr std::uint32_t kBootRevolutionMs = 750;
 constexpr std::uint32_t kBootTailLength = 6;
 constexpr std::uint32_t kLowBatteryBlinkMs = 250;  // on, then off as long
+constexpr std::uint32_t kTakenOverBreathMs = 2400;  // dim, bright, dim again
 }  // namespace
 
 // A colour channel (0..255 at full brightness) at the ring's maximum
@@ -78,6 +79,10 @@ void LedRing::render(std::uint32_t nowMs) {
             return;
         case LedPattern::BatteryLow:
             drawLowBatteryFrame(nowMs - patternStartMs_);
+            led_strip_refresh(strip_);
+            return;
+        case LedPattern::TakenOver:
+            drawTakenOverFrame(nowMs - patternStartMs_);
             led_strip_refresh(strip_);
             return;
         case LedPattern::Battery:
@@ -176,4 +181,14 @@ void LedRing::drawBattery() {
 void LedRing::drawLowBatteryFrame(std::uint32_t elapsedMs) {
     const bool on = (elapsedMs / kLowBatteryBlinkMs) % 2 == 0;
     fill(on ? 255 : 0, on ? 100 : 0, 0);
+}
+
+// The whole ring breathes slowly in purple: another device took the Spotify
+// Context over; placing the Card again brings it back.
+void LedRing::drawTakenOverFrame(std::uint32_t elapsedMs) {
+    const std::uint32_t phase = elapsedMs % kTakenOverBreathMs;
+    const std::uint32_t half = kTakenOverBreathMs / 2;
+    const std::uint32_t rising = phase < half ? phase : kTakenOverBreathMs - phase;
+    const std::uint32_t level = 40 + 215 * rising / half;
+    fill(level * 160 / 255, 0, level);
 }

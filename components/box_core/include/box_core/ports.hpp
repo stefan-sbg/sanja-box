@@ -30,6 +30,7 @@ enum class LedPattern {
     Acknowledge,  // short white flash: a button combination took effect
     Battery,      // the battery level after a tap on the encoder, see setBatteryLevel()
     BatteryLow,   // the ring blinks orange: the battery is low
+    TakenOver,    // the ring breathes purple: another device took over the Spotify Context; place the Card again
 };
 
 class LedPort {
