@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
+import { Spotify, SpotifyReturn, spotifyReturn } from './spotify.jsx';
 
 const POLL_MS = 2000;
 
@@ -22,6 +23,9 @@ export function App() {
     reload();
   }, []);
 
+  // Back from connecting Spotify (the relay page sent the browser here),
+  // possibly in a browser that is not logged in.
+  if (spotifyReturn()) return <SpotifyReturn />;
   if (failed) {
     return (
       <Page title="Sanja Box">
@@ -36,7 +40,7 @@ export function App() {
   return <Home parent={session.parent} onLoggedOut={reload} />;
 }
 
-function Page({ title, children }) {
+export function Page({ title, children }) {
   return (
     <main>
       <h1>{title}</h1>
@@ -45,7 +49,7 @@ function Page({ title, children }) {
   );
 }
 
-function Field({ label, type = 'text', value, onInput, autocomplete, hint }) {
+export function Field({ label, type = 'text', value, onInput, autocomplete, hint }) {
   return (
     <label>
       {label}
@@ -64,7 +68,7 @@ function Field({ label, type = 'text', value, onInput, autocomplete, hint }) {
 }
 
 // Runs an async form action and keeps busy/error state for the form.
-function useSubmit(action, messages) {
+export function useSubmit(action, messages) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submit = async (event) => {
@@ -168,6 +172,7 @@ function Home({ parent, onLoggedOut }) {
         </button>
       </p>
       <Wifi onUnauthorized={onLoggedOut} />
+      <Spotify onUnauthorized={onLoggedOut} />
     </Page>
   );
 }

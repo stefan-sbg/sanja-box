@@ -49,9 +49,16 @@ export function mockBox() {
         if (req.method === 'POST' && req.url === '/api/wifi/networks' && response.status === 201) {
           pretendToJoin(response.body.ssid);
         }
+        // Skip Spotify and the relay page: "consent" at once and come back
+        // through the callback, as the relay page would.
+        if (req.method === 'POST' && req.url === '/api/spotify/authorize' && response.status === 200) {
+          const state = new URL(response.body.url).searchParams.get('state');
+          response.body.url = `/api/spotify/callback?code=mock&state=${encodeURIComponent(state)}`;
+        }
 
         res.statusCode = response.status;
         if (response.setCookie) res.setHeader('Set-Cookie', response.setCookie);
+        if (response.location) res.setHeader('Location', response.location);
         if (response.body === undefined) return res.end();
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify(response.body));

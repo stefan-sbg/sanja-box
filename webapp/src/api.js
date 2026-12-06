@@ -28,4 +28,9 @@ export const api = {
   logout: () => call('DELETE', '/api/session'),
   wifi: () => call('GET', '/api/wifi'),
   addNetwork: (ssid, password) => call('POST', '/api/wifi/networks', { ssid, password }),
+  spotify: () => call('GET', '/api/spotify'),
+  setSpotifyClientId: (clientId) => call('PUT', '/api/spotify/client-id', { clientId }),
+  // The Spotify authorization page; boxUrl is where the relay page returns to.
+  authorizeSpotify: (boxUrl) => call('POST', '/api/spotify/authorize', { boxUrl }),
+  disconnectSpotify: () => call('DELETE', '/api/spotify'),
 };
