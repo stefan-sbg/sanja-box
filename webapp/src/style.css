@@ -99,3 +99,13 @@ button.link {
 .networks {
   padding-left: 1.2rem;
 }
+
+progress {
+  display: block;
+  width: 100%;
+  margin: 0.5rem 0 1rem;
+}
+
+section + section {
+  margin-top: 1rem;
+}
