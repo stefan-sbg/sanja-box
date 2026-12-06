@@ -1,0 +1,49 @@
+# Sanja Box
+
+A child's audio player built on ESPuino Complete hardware: placing a Card on the box plays its Content, from the SD card or from Spotify.
+
+## Language
+
+### Playback
+
+**Card**:
+An RFID tag that a Child places on the box to start its Content.
+_Avoid_: Tag, chip, figure, token
+
+**Content**:
+What a Card plays: either an SD Folder or a Spotify Context.
+_Avoid_: Media, item, playlist (as the general term)
+
+**SD Folder**:
+Content made of the audio files in one folder on the box's SD card; a single file is a folder with one file.
+_Avoid_: Album, audiobook (as type names)
+
+**Spotify Context**:
+Content that is a Spotify playlist, album or show, played on the box itself.
+_Avoid_: Spotify playlist (as the general term)
+
+**Spotify Account**:
+The Child's own Spotify Premium account that the box plays Spotify Contents with; never a Parent's account.
+_Avoid_: Spotify user, Spotify login
+
+**Position**:
+Where playback of a Card's Content last stopped; remembered per Card, so placing the Card again continues there.
+_Avoid_: Bookmark, progress, resume point
+
+### People
+
+**Child**:
+The person who operates the box only through Cards, buttons and the rotary encoder.
+_Avoid_: User, listener
+
+**Parent**:
+A person who configures the box through the Web App; each Parent has a Parent Account.
+_Avoid_: Admin, user
+
+**Parent Account**:
+The login a Parent uses for the Web App; the box has at most two.
+_Avoid_: User account, login (as a noun)
+
+**Web App**:
+The configuration interface the box serves itself, meant to be pinned to a phone's home screen.
+_Avoid_: Web UI, dashboard, admin panel
