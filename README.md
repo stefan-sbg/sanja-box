@@ -30,8 +30,9 @@ until the Web App sets them. Encoder direction and counts per detent are in
 menuconfig ("Sanja Box").
 A fresh box can be set up from a phone (see
 [First-run setup](#first-run-setup)). A Parent can connect the Child's Spotify Account
-in the Web App (see [Connecting Spotify](#connecting-spotify)); playing
-Spotify Contents comes later.
+in the Web App (see [Connecting Spotify](#connecting-spotify)); a Card
+then plays a Spotify playlist, album or show on the box itself (see
+[Spotify Cards](#spotify-cards)).
 
 ## Layout
 
@@ -41,6 +42,7 @@ Spotify Contents comes later.
 | `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi, Cards). No ESP-IDF dependencies. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
 | `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto) and the task that feeds events to the core. |
+| `third_party/cspot/` | [cspot](https://github.com/philippe44/cspot) (philippe44's fork), the Spotify Connect receiver, as a git submodule pinned to a commit (GPL-3.0). |
 | `components/minimp3/` | [minimp3](https://github.com/lieff/minimp3) MP3 decoder (CC0), vendored unchanged. |
 | `pages/` | **Spotify relay page** (ADR 0002), published on GitHub Pages by `.github/workflows/pages.yml`; its logic is tested in `webapp/test/relay.test.js`. |
 | `webapp/` | **Web App** (Preact + Vite, German UI) with the mock box for development (`webapp/mock/`) and its contract tests (`webapp/test/`). |
@@ -49,6 +51,9 @@ Spotify Contents comes later.
 | `scripts/` | Build and test commands, run inside the ESP-IDF Docker image. |
 
 ## Requirements
+
+The repository has a submodule (cspot): clone with `--recursive` or run
+`git submodule update --init --recursive`.
 
 Docker. Firmware and host tests run in the `espressif/idf:v5.5.1` image.
 The Web App needs Node 22 with npm; without a local Node, the scripts use the
@@ -97,6 +102,10 @@ in `build/flash_args`. Set `SANJA_SKIP_WEBAPP=1` to reuse an existing
 `webapp/dist`. Any `idf.py` arguments can be passed,
 e.g. `scripts/build-firmware.sh menuconfig`. Options of the box (LED count,
 maximum LED brightness) are under "Sanja Box" in menuconfig.
+cspot generates protobuf code with nanopb; the first build installs nanopb's
+Python dependencies (protobuf 4, grpcio-tools for `protoc`) into
+`build-pydeps/`, which needs internet once. After changing
+`sdkconfig.defaults`, delete `sdkconfig` so the build picks the defaults up.
 
 ## Flash (USB)
 
@@ -152,7 +161,8 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `POST /api/spotify/authorize` | `{boxUrl?}` (e.g. `http://sanja-box.local`) returns `{url}`, the Spotify authorization page to open |
 | `GET /api/spotify/callback?code&state` | from the relay page, no login: the state authenticates it; redirects to `/?spotify=connected`, `wrong-state`, `denied` or `failed` |
 | `DELETE /api/spotify` | "Trennen": forgets the tokens, keeps the Client ID |
-| `GET /api/cards` | `{cards: [{uid, name, content, missing}]}` in the order they were added; `content` is `{type: "sd-folder", path}`; `missing`: the SD Folder is gone or has no MP3s |
+| `GET /api/spotify/token` | `{accessToken}`: a short-lived access token, so the Web App can look up a Context's name at Spotify; 409 `not-connected`, 503 `unreachable` |
+| `GET /api/cards` | `{cards: [{uid, name, content, missing}]}` in the order they were added; `content` is `{type: "sd-folder", path}` or `{type: "spotify", uri, name}` (`uri` is `spotify:playlist:…`, `spotify:album:…` or `spotify:show:…`; `name` is the Context's name at Spotify, may be empty); `missing`: the SD Folder is gone or has no MP3s |
 | `PUT /api/cards/{uid}` | `{name, content}` assigns, renames or reassigns a Card (201 new, 200 changed); new Content discards the Position; at most 100 Cards |
 | `DELETE /api/cards/{uid}` | forgets the Card and its Position |
 | `GET /api/cards/learning` | `{state}`: `off`, `waiting`, or `placed` with `uid` and `name` (`null` for a new Card) |
@@ -164,7 +174,7 @@ The authoritative definition is [api/contract.json](api/contract.json).
 
 Errors are `{error: "<code>"}` with `invalid` (400), `wrong-credentials` and
 `unauthorized` (401), `not-found` (404), `already-set-up`, `full` and
-`not-configured` (409).
+`not-configured` and `not-connected` (409), `unreachable` (503).
 A UID is upper-case hex without separators, e.g. `04A1B2C3D4E580`.
 
 ## Connecting Spotify
@@ -206,8 +216,47 @@ back, e.g. after a reset.
 The SD card must be FAT32. An SD Folder is any folder with MP3 files, up to
 four levels below the root, e.g. `/Bobo` or `/Hörspiele/Sams`.
 
+## Spotify Cards
+
+A Card plays a Spotify playlist, album or show (a Spotify Context) on the box
+itself, with the Child's Spotify Account (Premium). In the Web App, pick
+"eine Playlist, ein Album oder einen Podcast von Spotify" and paste the share
+link ("Teilen" → "Link kopieren"); the Web App looks up and shows the
+Context's name. Placing the Card starts the Context on the box from the
+Card's Position, in its original order (no shuffle, no repeat); removing it
+pauses. Buttons, volume, the progress ring and the Position work as for SD
+Folders. Without Wi-Fi or a connected Spotify Account the Card flashes red;
+SD Cards still play.
+
+How it works: the box is its own Spotify Connect device through
+[cspot](https://github.com/philippe44/cspot) (ADR 0001). The Child's Spotify
+app pairs with it **once**: on the same Wi-Fi, open Spotify, tap the devices
+icon and choose "Sanja Box" (ZeroConf: mDNS `_spotify-connect._tcp` and
+`/spotify_info` on the box's web server, no login). The box keeps the login
+in NVS and logs in by itself from then on. Placing a Card makes sure the
+receiver is logged in, looks the box up in `GET /me/player/devices` by name,
+then `PUT /me/player/play` with the context URI, the track offset and the
+position, and turns shuffle and repeat off. These Web API calls run in their
+own task, so the box never waits for Spotify.
+
+cspot fetches audio with an access token from a Spotify developer app's
+client credentials: set "Spotify developer app Client Secret" (and, if it is
+not the Parent's app, its Client ID) under "Sanja Box" in menuconfig.
+
+Not verified on hardware yet (ticket #17): that cspot plays audio with
+today's Spotify, the track index of a Context as cspot reports it, and the
+episode order of shows.
+
+## Licence
+
+The firmware includes cspot, which is GPL-3.0-or-later, so the Sanja Box as
+a whole is licensed under the GNU General Public License v3 (see
+[LICENSE](LICENSE)). Whoever gets a firmware image must be able to get its
+source. Vendored and fetched components keep their own licences (minimp3:
+CC0; ESP-IDF and the component registry libraries: Apache-2.0 or MIT).
+
 ## CI
 
 `.github/workflows/ci.yml` runs the Web App contract tests and build (Node 22),
-and the host tests and the firmware build in the same `espressif/idf:v5.5.1`
-image. The firmware job uses the Web App built by the first job.
+and the host tests and the firmware build (with the cspot submodule) in the
+same `espressif/idf:v5.5.1` image. The firmware job uses the Web App built by the first job.
