@@ -9,6 +9,7 @@
 #include <freertos/task.h>
 #include <mdns.h>
 
+#include <BellLogger.h>
 #include <CSpotContext.h>
 #include <LoginBlob.h>
 #include <SpircHandler.h>
@@ -76,6 +77,9 @@ esp_err_t SpotifyReceiverAdapter::start(EventSink sink, CredentialsLoader load, 
     save_ = std::move(save);
     wake_ = xSemaphoreCreateBinary();
     if (wake_ == nullptr) return ESP_ERR_NO_MEM;
+    // cspot logs through bell's global logger, which is null until set:
+    // its first log line would crash the box.
+    if (bell::bellGlobalLogger == nullptr) bell::setDefaultLogger();
 
     mdns_txt_item_t txt[] = {{"VERSION", "1.0"}, {"CPath", "/spotify_info"}, {"Stack", "SP"}};
     mdns_service_add(kDeviceName, "_spotify-connect", "_tcp", 80, txt, 3);
