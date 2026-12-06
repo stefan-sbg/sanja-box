@@ -1,17 +1,28 @@
 #pragma once
 
+#include <string>
+
 #include <esp_err.h>
 #include <nvs.h>
 
 #include "box_core/ports.hpp"
 
-// Storage port on NVS (internal flash). Each list is one JSON string under
-// its own key in the "sanja" namespace, so it survives firmware updates.
+// The Storage port in the NVS partition of the internal flash. NVS writes
+// are atomic per key and wear-levelled, and the partition is not touched by
+// firmware updates.
+// - Each Card's Position is one blob in the "positions" namespace, keyed by
+//   the Card's UID.
+// - The configuration (Parent Accounts, sessions, Wi-Fi networks) is one JSON
+//   string per list in the "sanja" namespace.
 class NvsStorage : public sanja::Storage {
 public:
-    // Initialises the NVS partition (erasing it only if its layout is from an
-    // incompatible IDF version) and opens the namespace.
+    // Initialises NVS (erasing it if its format is unusable) and opens the
+    // namespaces. Without it, nothing is loaded or saved.
     esp_err_t init();
+
+    std::optional<sanja::Position> loadPosition(const sanja::CardUid& card) override;
+    void savePosition(const sanja::CardUid& card, const sanja::Position& position) override;
+    void erasePosition(const sanja::CardUid& card) override;
 
     std::vector<sanja::ParentAccount> loadParentAccounts() override;
     void saveParentAccounts(const std::vector<sanja::ParentAccount>& accounts) override;
@@ -21,8 +32,10 @@ public:
     void saveWifiNetworks(const std::vector<sanja::WifiNetwork>& networks) override;
 
 private:
-    std::string load(const char* key);
-    void save(const char* key, const std::string& json);
+    std::string loadConfig(const char* key);
+    void saveConfig(const char* key, const std::string& json);
 
-    nvs_handle_t handle_ = 0;
+    nvs_handle_t positions_ = 0;
+    nvs_handle_t config_ = 0;
+    bool open_ = false;
 };

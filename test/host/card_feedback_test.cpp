@@ -47,7 +47,7 @@ protected:
     FakeSdFiles sd;
     FakePlayer player;
     FakeAudioOutput audio;
-    fakes::FakeStorage storage;
+    FakeStorage storage;
     fakes::FakeNetwork network;
     fakes::FakeCrypto crypto;
     BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto},

@@ -11,7 +11,9 @@ MP3 files directly in that folder, in file-name order (case is ignored and
 numbers compare by value, so `2 ...` comes before `10 ...`); subfolders,
 other files and hidden files are skipped. Removing the Card pauses, placing
 it again resumes, a different Card switches, and playback stops at the end of
-the folder. Known Cards are a hard-coded seed in
+the folder. Each Card's Position (track and offset) is kept in NVS, so a Card
+continues where it stopped, also after a power cycle; once its Content has
+ended it starts from the beginning. Known Cards are a hard-coded seed in
 [main/seed_cards.hpp](main/seed_cards.hpp). Turning the encoder changes the
 volume (0..30, starting at 12) and shows it on the ring for two seconds. The
 speaker is limited to 24 and headphones to 16; plugging in headphones switches

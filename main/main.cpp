@@ -80,7 +80,8 @@ extern "C" void app_main(void) {
     vTaskDelay(pdMS_TO_TICKS(50));  // let the peripherals settle
 
     ESP_ERROR_CHECK(ledRing.init());
-    ESP_ERROR_CHECK(storage.init());
+    // Without NVS the box still plays; Positions and settings are then not kept.
+    if (storage.init() != ESP_OK) ESP_LOGE(kTag, "NVS storage did not start");
     ESP_ERROR_CHECK(wifi.init(postEvent));
 
     // Without an SD card the box still runs; SD Folders then play nothing.

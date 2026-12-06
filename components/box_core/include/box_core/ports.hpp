@@ -1,10 +1,12 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "box_core/configuration.hpp"
+#include "box_core/card.hpp"
 
 namespace sanja {
 
@@ -73,24 +75,46 @@ public:
 };
 
 // Plays audio tracks. Commands return at once; the Player reports back
-// through events (TrackEnded).
+// through events (TrackEnded, TrackProgress).
 class Player {
 public:
     virtual ~Player() = default;
-    // Starts a track from its beginning, replacing whatever played before.
-    // playId comes back in the TrackEnded event of this track, so the core
-    // can ignore reports about tracks it has already moved away from.
-    virtual void play(const std::string& trackPath, std::uint32_t playId) = 0;
+    // Starts a track offsetMs into it (0: from its beginning), replacing
+    // whatever played before. playId comes back in the TrackEnded and
+    // TrackProgress events of this track, so the core can ignore reports
+    // about tracks it has already moved away from.
+    virtual void play(const std::string& trackPath, std::uint32_t playId, std::uint32_t offsetMs) = 0;
     virtual void pause() = 0;
     virtual void resume() = 0;
     // Stops and releases the current track.
     virtual void stop() = 0;
 };
 
-// Persistent storage for the configuration (internal flash on the box).
+// Where playback of a Card's Content last stopped: the track within the
+// Content (0 = first, in play order) and the offset within that track.
+struct Position {
+    std::uint32_t trackIndex = 0;
+    std::uint32_t offsetMs = 0;
+
+    friend bool operator==(const Position& a, const Position& b) {
+        return a.trackIndex == b.trackIndex && a.offsetMs == b.offsetMs;
+    }
+    friend bool operator!=(const Position& a, const Position& b) { return !(a == b); }
+};
+
+// Persistent storage in internal flash; survives power cycles and updates.
+// Writes wear the flash, so the core writes sparingly.
 class Storage {
 public:
     virtual ~Storage() = default;
+
+    // Positions. The Position saved for this Card, if any.
+    virtual std::optional<Position> loadPosition(const CardUid& card) = 0;
+    virtual void savePosition(const CardUid& card, const Position& position) = 0;
+    // Forgets the Card's Position, so its Content starts from the beginning.
+    virtual void erasePosition(const CardUid& card) = 0;
+
+    // Configuration: Parent Accounts, their sessions, saved Wi-Fi networks.
     virtual std::vector<ParentAccount> loadParentAccounts() = 0;
     virtual void saveParentAccounts(const std::vector<ParentAccount>& accounts) = 0;
     virtual std::vector<Session> loadSessions() = 0;

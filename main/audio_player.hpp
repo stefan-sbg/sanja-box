@@ -20,14 +20,15 @@
 // The Box Core's commands are queued to a decoder task pinned to core 1,
 // which reads, decodes (minimp3) and writes PCM to I2S. When a track ends
 // (or cannot be read) it posts TrackEnded with the track's playId; while a
-// track plays it posts TrackProgress about twice a second.
+// track plays it posts TrackProgress about twice a second. A track can start
+// at an offset (a Card's Position).
 class AudioPlayer : public sanja::Player {
 public:
     using EventSink = void (*)(const sanja::Event& event);
 
     esp_err_t start(EventSink sink);
 
-    void play(const std::string& trackPath, std::uint32_t playId) override;
+    void play(const std::string& trackPath, std::uint32_t playId, std::uint32_t offsetMs) override;
     void pause() override;
     void resume() override;
     void stop() override;
@@ -42,6 +43,7 @@ private:
     struct Command {
         enum class Type : std::uint8_t { Play, Pause, Resume, Stop } type;
         std::uint32_t playId;
+        std::uint32_t offsetMs;
         char path[kMaxPathLength];
     };
 
@@ -49,7 +51,11 @@ private:
     static void taskEntry(void* arg);
     void run();
     void apply(const Command& command);
-    void openTrack(const char* path, std::uint32_t playId);
+    void openTrack(const char* path, std::uint32_t playId, std::uint32_t offsetMs);
+    // Moves the file to about offsetMs into the audio that starts at
+    // audioStart; the input buffer holds the audio's first bytes.
+    void seek(long audioStart, std::uint32_t offsetMs);
+    void restartInputAt(long filePosition);
     void closeTrack();
     // Decodes one frame and writes it to I2S; false when the track is over.
     bool decodeFrame();
@@ -73,10 +79,11 @@ private:
     bool endOfFile_ = false;
     bool paused_ = false;
     std::uint32_t playId_ = 0;
+    int discardFrames_ = 0;  // after a seek, until the bit reservoir refills
 
     // Progress of the current track
     std::size_t audioBytes_ = 0;     // file size without the ID3v2 tag
-    std::size_t consumedBytes_ = 0;  // MP3 bytes decoded so far
-    std::uint64_t playedFrames_ = 0;  // PCM frames (per channel) written so far
+    std::size_t consumedBytes_ = 0;  // MP3 bytes decoded so far (or skipped by a seek)
+    std::uint64_t playedFrames_ = 0;  // PCM frames (per channel) so far, from the track's start
     std::uint32_t reportedMs_ = 0;   // elapsed time last posted
 };

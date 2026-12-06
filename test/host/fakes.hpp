@@ -1,6 +1,7 @@
 #pragma once
 
-// Fake ports for driving the Box Core in host tests.
+// Fake ports for the clock, LED, Wi-Fi and crypto in host tests. The
+// Storage fake (Positions and configuration) is in fake_playback.hpp.
 
 #include <cstdint>
 #include <string>
@@ -21,22 +22,6 @@ class FakeClock : public Clock {
 public:
     std::uint32_t nowMs() const override { return now; }
     std::uint32_t now = 0;
-};
-
-// Keeps everything in memory; share one instance between two cores to
-// simulate a reboot.
-class FakeStorage : public Storage {
-public:
-    std::vector<ParentAccount> loadParentAccounts() override { return accounts; }
-    void saveParentAccounts(const std::vector<ParentAccount>& a) override { accounts = a; }
-    std::vector<Session> loadSessions() override { return sessions; }
-    void saveSessions(const std::vector<Session>& s) override { sessions = s; }
-    std::vector<WifiNetwork> loadWifiNetworks() override { return networks; }
-    void saveWifiNetworks(const std::vector<WifiNetwork>& n) override { networks = n; }
-
-    std::vector<ParentAccount> accounts;
-    std::vector<Session> sessions;
-    std::vector<WifiNetwork> networks;
 };
 
 class FakeNetwork : public NetworkPort {

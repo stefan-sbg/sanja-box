@@ -48,7 +48,7 @@ protected:
     FakeSdFiles sd;
     FakePlayer player;
     FakeAudioOutput audio;
-    fakes::FakeStorage storage;
+    FakeStorage storage;
     fakes::FakeNetwork network;
     fakes::FakeCrypto crypto;
     std::optional<BoxCore> core;
@@ -87,7 +87,8 @@ TEST_F(Volume, AStartVolumeAboveTheSpeakerLimitStartsAtTheLimit) {
 TEST_F(Volume, WithHeadphonesPluggedInAtBootTheSpeakerStaysOffAndTheHeadphoneLimitApplies) {
     Settings settings = testSettings();
     settings.volume.startVolume = 15;
-    core.emplace(BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto}, std::vector<Card>{}, settings);
+    core.emplace(BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto}, std::vector<Card>{},
+                 settings);
 
     // The firmware reports plugged-in headphones before Booted.
     core->handle(HeadphonesPlugged{});
