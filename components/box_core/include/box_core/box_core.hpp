@@ -9,6 +9,7 @@
 #include "box_core/configuration.hpp"
 #include "box_core/events.hpp"
 #include "box_core/ports.hpp"
+#include "box_core/sd.hpp"
 #include "box_core/settings.hpp"
 
 namespace sanja {
@@ -54,6 +55,13 @@ public:
     AddNetworkOutcome addNetwork(const std::string& ssid, const std::string& password);
     std::vector<std::string> savedNetworks() const;
     NetworkStatus networkStatus() const;
+
+    // SD Folders: the folders at the SD card's root.
+    // All SD Folders in file-name order.
+    std::vector<SdFolderSummary> sdFolders();
+    // The visible files of an SD Folder, by name, in file-name order;
+    // nothing if there is no such folder.
+    std::optional<std::vector<std::string>> sdFolderFiles(const std::string& folder);
 
 private:
     struct Impl;

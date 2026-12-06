@@ -5,6 +5,7 @@
 #include "networking.hpp"
 #include "parent_accounts.hpp"
 #include "playback.hpp"
+#include "sd_folders.hpp"
 #include "volume_policy.hpp"
 
 namespace sanja {
@@ -23,7 +24,8 @@ struct BoxCore::Impl {
           playback(ports.sdFiles, ports.player, ports.storage),
           volumePolicy(ports.audioOutput, settings.volume),
           parentAccounts(ports.storage, ports.crypto),
-          networking(ports.storage, ports.network) {}
+          networking(ports.storage, ports.network),
+          sdFolders(ports.sdFiles) {}
 
     Ports ports;
     CardRegistry cardRegistry;
@@ -32,6 +34,7 @@ struct BoxCore::Impl {
     VolumePolicy volumePolicy;
     ParentAccounts parentAccounts;
     Networking networking;
+    SdFolders sdFolders;
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
@@ -121,5 +124,11 @@ AddNetworkOutcome BoxCore::addNetwork(const std::string& ssid, const std::string
 std::vector<std::string> BoxCore::savedNetworks() const { return impl_->networking.ssids(); }
 
 NetworkStatus BoxCore::networkStatus() const { return impl_->networking.status(); }
+
+std::vector<SdFolderSummary> BoxCore::sdFolders() { return impl_->sdFolders.list(); }
+
+std::optional<std::vector<std::string>> BoxCore::sdFolderFiles(const std::string& folder) {
+    return impl_->sdFolders.files(folder);
+}
 
 }  // namespace sanja

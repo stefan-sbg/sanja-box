@@ -6,6 +6,8 @@ set(BOX_CORE_SOURCES
     src/card_registry.cpp
     src/led_presenter.cpp
     src/playback.cpp
+    src/file_names.cpp
+    src/sd_folders.cpp
     src/position_keeper.cpp
     src/volume_policy.cpp
     src/networking.cpp

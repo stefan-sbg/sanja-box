@@ -40,6 +40,7 @@ add_executable(box_core_tests
     volume_test.cpp
     parent_accounts_test.cpp
     wifi_setup_test.cpp
+    sd_management_test.cpp
 )
 target_link_libraries(box_core_tests PRIVATE box_core GTest::gtest_main)
 target_compile_options(box_core_tests PRIVATE -Wall -Wextra -Werror)

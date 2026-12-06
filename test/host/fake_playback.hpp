@@ -12,12 +12,22 @@
 namespace sanja {
 
 // SD card contents: folder path -> entries in the order the file system
-// returns them (FAT directory order, not sorted).
+// returns them (FAT directory order, not sorted). Folders at the root
+// ("/bobo") also show up in the listing of "/", after the entries of
+// folders["/"], if any.
 class FakeSdFiles : public SdFiles {
 public:
     std::vector<SdEntry> list(const std::string& folderPath) override {
         const auto it = folders.find(folderPath);
-        return it == folders.end() ? std::vector<SdEntry>{} : it->second;
+        std::vector<SdEntry> entries = it == folders.end() ? std::vector<SdEntry>{} : it->second;
+        if (folderPath == "/") {
+            for (const auto& [path, unused] : folders) {
+                if (path.size() > 1 && path.find('/', 1) == std::string::npos) {
+                    entries.push_back(SdEntry{path.substr(1), true});
+                }
+            }
+        }
+        return entries;
     }
     std::map<std::string, std::vector<SdEntry>> folders;
 };
