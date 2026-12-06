@@ -5,6 +5,7 @@ set(BOX_CORE_SOURCES
     src/box_core.cpp
     src/card_registry.cpp
     src/led_presenter.cpp
+    src/playback.cpp
 )
 
 if(ESP_PLATFORM)

@@ -2,6 +2,7 @@
 
 #include "card_registry.hpp"
 #include "led_presenter.hpp"
+#include "playback.hpp"
 
 namespace sanja {
 
@@ -12,11 +13,15 @@ constexpr std::uint32_t kCardFlashMs = 600;
 
 struct BoxCore::Impl {
     Impl(Ports ports, std::vector<Card> knownCards)
-        : ports(ports), cardRegistry(std::move(knownCards)), ledPresenter(ports.led) {}
+        : ports(ports),
+          cardRegistry(std::move(knownCards)),
+          ledPresenter(ports.led),
+          playback(ports.sdFiles, ports.player) {}
 
     Ports ports;
     CardRegistry cardRegistry;
     LedPresenter ledPresenter;
+    Playback playback;
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
@@ -25,11 +30,13 @@ struct BoxCore::Impl {
         ledPresenter.setBase(LedPattern::Idle);
     }
     void on(const CardPlaced& e) {
-        const bool known = cardRegistry.find(e.uid) != nullptr;
-        ledPresenter.overlay(known ? LedPattern::KnownCard : LedPattern::UnknownCard, now(), kCardFlashMs);
+        const Card* card = cardRegistry.find(e.uid);
+        ledPresenter.overlay(card ? LedPattern::KnownCard : LedPattern::UnknownCard, now(), kCardFlashMs);
+        if (card) playback.cardPlaced(*card);
     }
-    void on(const CardRemoved&) {}
+    void on(const CardRemoved&) { playback.cardRemoved(); }
     void on(const TimeTick&) { ledPresenter.tick(now()); }
+    void on(const TrackEnded& e) { playback.trackEnded(e.playId); }
 };
 
 BoxCore::BoxCore(Ports ports, std::vector<Card> knownCards)

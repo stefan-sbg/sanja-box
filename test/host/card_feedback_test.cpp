@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "box_core/box_core.hpp"
+#include "fake_playback.hpp"
 
 namespace sanja {
 
@@ -39,7 +40,9 @@ class CardFeedback : public ::testing::Test {
 protected:
     FakeLed led;
     FakeClock clock;
-    BoxCore core{BoxCore::Ports{led, clock},
+    FakeSdFiles sd;
+    FakePlayer player;
+    BoxCore core{BoxCore::Ports{led, clock, sd, player},
                  {Card{kKnownUid, "Bobo Siebenschläfer", SdFolder{"/bobo"}}}};
 
     void advance(std::uint32_t ms) {

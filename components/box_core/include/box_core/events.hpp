@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <variant>
 
 #include "box_core/card.hpp"
@@ -24,6 +25,11 @@ struct CardRemoved {};
 // Periodic tick so the core can run its timers (LED flashes, idle timer, ...).
 struct TimeTick {};
 
-using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick>;
+// The Player finished the track it was told to play with this playId.
+struct TrackEnded {
+    std::uint32_t playId;
+};
+
+using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded>;
 
 }  // namespace sanja

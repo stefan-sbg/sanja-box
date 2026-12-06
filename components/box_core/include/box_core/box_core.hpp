@@ -16,6 +16,8 @@ public:
     struct Ports {
         LedPort& led;
         Clock& clock;
+        SdFiles& sdFiles;
+        Player& player;
     };
 
     // knownCards seeds the Card Registry.

@@ -1,0 +1,216 @@
+#include "audio_player.hpp"
+
+#include <cstring>
+
+#include <esp_check.h>
+#include <esp_heap_caps.h>
+#include <esp_log.h>
+#include <sdkconfig.h>
+
+#include "board.hpp"
+
+namespace {
+
+constexpr const char* kTag = "audio_player";
+constexpr std::size_t kInputSize = 16 * 1024;  // several MP3 frames
+constexpr std::size_t kRefillBelow = 4 * 1024;  // > the largest MP3 frame (~2.9 KB)
+constexpr UBaseType_t kCommandQueueLength = 4;
+// minimp3 keeps ~16 KB of scratch on the stack per decoded frame.
+constexpr std::uint32_t kTaskStackBytes = 32 * 1024;
+constexpr UBaseType_t kTaskPriority = 5;
+constexpr BaseType_t kTaskCore = 1;
+
+// Size of an ID3v2 tag at the start of the file (0 if there is none), so the
+// decoder does not have to scan through embedded cover art.
+std::size_t id3v2Size(const std::uint8_t* header, std::size_t length) {
+    if (length < 10 || std::memcmp(header, "ID3", 3) != 0) return 0;
+    const std::size_t size = (std::size_t(header[6] & 0x7F) << 21) | (std::size_t(header[7] & 0x7F) << 14) |
+                             (std::size_t(header[8] & 0x7F) << 7) | std::size_t(header[9] & 0x7F);
+    const bool hasFooter = (header[5] & 0x10) != 0;
+    return 10 + size + (hasFooter ? 10 : 0);
+}
+
+}  // namespace
+
+esp_err_t AudioPlayer::start(EventSink sink) {
+    sink_ = sink;
+
+    i2s_chan_config_t channelConfig = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+    channelConfig.auto_clear = true;  // silence instead of a buzz when no PCM comes (pause)
+    channelConfig.dma_desc_num = 8;
+    channelConfig.dma_frame_num = 512;
+    ESP_RETURN_ON_ERROR(i2s_new_channel(&channelConfig, &tx_, nullptr), kTag, "i2s channel");
+
+    i2s_std_config_t stdConfig = {};
+    stdConfig.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(44100);
+    stdConfig.clk_cfg.clk_src = I2S_CLK_SRC_APLL;  // exact 44.1 kHz on the ESP32
+    stdConfig.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+    stdConfig.gpio_cfg.mclk = I2S_GPIO_UNUSED;
+    stdConfig.gpio_cfg.bclk = board::kI2sBclk;
+    stdConfig.gpio_cfg.ws = board::kI2sLrc;
+    stdConfig.gpio_cfg.dout = board::kI2sDout;
+    stdConfig.gpio_cfg.din = I2S_GPIO_UNUSED;
+    ESP_RETURN_ON_ERROR(i2s_channel_init_std_mode(tx_, &stdConfig), kTag, "i2s std mode");
+    ESP_RETURN_ON_ERROR(i2s_channel_enable(tx_), kTag, "i2s enable");
+
+    decoder_ = static_cast<mp3dec_t*>(heap_caps_malloc(sizeof(mp3dec_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    pcm_ = static_cast<std::int16_t*>(heap_caps_malloc(MINIMP3_MAX_SAMPLES_PER_FRAME * sizeof(std::int16_t),
+                                                       MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    input_ = static_cast<std::uint8_t*>(heap_caps_malloc(kInputSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    commands_ = xQueueCreate(kCommandQueueLength, sizeof(Command));
+    if (decoder_ == nullptr || pcm_ == nullptr || input_ == nullptr || commands_ == nullptr) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    if (xTaskCreatePinnedToCore(&AudioPlayer::taskEntry, "audio_player", kTaskStackBytes, this, kTaskPriority,
+                                nullptr, kTaskCore) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+void AudioPlayer::play(const std::string& trackPath, std::uint32_t playId) {
+    Command command{Command::Type::Play, playId, {}};
+    const int length = std::snprintf(command.path, sizeof(command.path), "%s%s", board::kSdMountPoint,
+                                     trackPath.c_str());
+    if (length < 0 || static_cast<std::size_t>(length) >= sizeof(command.path)) {
+        ESP_LOGE(kTag, "path too long: %s", trackPath.c_str());
+        command.path[0] = '\0';  // the task reports the track as ended
+    }
+    send(command);
+}
+
+void AudioPlayer::pause() { send(Command{Command::Type::Pause, 0, {}}); }
+void AudioPlayer::resume() { send(Command{Command::Type::Resume, 0, {}}); }
+void AudioPlayer::stop() { send(Command{Command::Type::Stop, 0, {}}); }
+
+void AudioPlayer::send(const Command& command) {
+    // The decoder task drains the queue at least once per frame (~26 ms).
+    if (xQueueSend(commands_, &command, pdMS_TO_TICKS(200)) != pdTRUE) {
+        ESP_LOGE(kTag, "command queue full, dropping command");
+    }
+}
+
+void AudioPlayer::taskEntry(void* arg) { static_cast<AudioPlayer*>(arg)->run(); }
+
+void AudioPlayer::run() {
+    Command command;
+    for (;;) {
+        const bool playing = file_ != nullptr && !paused_;
+        // While playing, only peek at the queue; otherwise sleep until told.
+        if (xQueueReceive(commands_, &command, playing ? 0 : portMAX_DELAY) == pdTRUE) {
+            apply(command);
+            continue;
+        }
+        if (!decodeFrame()) trackEnded();
+    }
+}
+
+void AudioPlayer::apply(const Command& command) {
+    switch (command.type) {
+        case Command::Type::Play:
+            openTrack(command.path, command.playId);
+            break;
+        case Command::Type::Pause:
+            paused_ = true;
+            break;
+        case Command::Type::Resume:
+            paused_ = false;
+            break;
+        case Command::Type::Stop:
+            closeTrack();
+            break;
+    }
+}
+
+void AudioPlayer::openTrack(const char* path, std::uint32_t playId) {
+    closeTrack();
+    playId_ = playId;
+    paused_ = false;
+    file_ = path[0] == '\0' ? nullptr : std::fopen(path, "rb");
+    if (file_ == nullptr) {
+        ESP_LOGE(kTag, "cannot open %s", path);
+        trackEnded();
+        return;
+    }
+    ESP_LOGI(kTag, "playing %s", path);
+    mp3dec_init(decoder_);
+    inputFilled_ = 0;
+    endOfFile_ = false;
+    refill();
+    const std::size_t skip = id3v2Size(input_, inputFilled_);
+    if (skip > 0) {
+        std::fseek(file_, static_cast<long>(skip), SEEK_SET);
+        inputFilled_ = 0;
+        endOfFile_ = false;
+        refill();
+    }
+}
+
+void AudioPlayer::closeTrack() {
+    if (file_ != nullptr) {
+        std::fclose(file_);
+        file_ = nullptr;
+    }
+    paused_ = false;
+}
+
+void AudioPlayer::refill() {
+    const std::size_t read = std::fread(input_ + inputFilled_, 1, kInputSize - inputFilled_, file_);
+    inputFilled_ += read;
+    if (read == 0) endOfFile_ = true;  // end of file or a read error (SD pulled)
+}
+
+bool AudioPlayer::decodeFrame() {
+    for (;;) {
+        if (!endOfFile_ && inputFilled_ < kRefillBelow) refill();
+        if (inputFilled_ == 0) return false;
+
+        mp3dec_frame_info_t info;
+        const int samples = mp3dec_decode_frame(decoder_, input_, static_cast<int>(inputFilled_), pcm_, &info);
+        if (info.frame_bytes == 0) {
+            // No frame in the buffer: at the end of the file the track is
+            // over; otherwise the buffer holds only junk, so drop it.
+            if (endOfFile_) return false;
+            inputFilled_ = 0;
+            continue;
+        }
+        inputFilled_ -= static_cast<std::size_t>(info.frame_bytes);
+        std::memmove(input_, input_ + info.frame_bytes, inputFilled_);
+        if (samples == 0) continue;  // skipped a non-audio frame
+
+        setSampleRate(info.hz);
+        std::size_t frames = static_cast<std::size_t>(samples);
+        if (info.channels == 1) {
+            // Duplicate mono to both slots, back to front so nothing is overwritten.
+            for (std::size_t i = frames; i-- > 0;) {
+                pcm_[2 * i] = pcm_[i];
+                pcm_[2 * i + 1] = pcm_[i];
+            }
+        }
+        // Fixed gain until the Volume Policy (ticket #22) sets the volume.
+        for (std::size_t i = 0; i < frames * 2; ++i) {
+            pcm_[i] = static_cast<std::int16_t>(pcm_[i] * CONFIG_SANJA_AUDIO_GAIN_PERCENT / 100);
+        }
+        std::size_t written = 0;
+        i2s_channel_write(tx_, pcm_, frames * 2 * sizeof(std::int16_t), &written, portMAX_DELAY);
+        return true;
+    }
+}
+
+void AudioPlayer::setSampleRate(int hz) {
+    if (hz == sampleRate_ || hz <= 0) return;
+    i2s_std_clk_config_t clock = I2S_STD_CLK_DEFAULT_CONFIG(static_cast<std::uint32_t>(hz));
+    clock.clk_src = I2S_CLK_SRC_APLL;
+    i2s_channel_disable(tx_);
+    if (i2s_channel_reconfig_std_clock(tx_, &clock) != ESP_OK) {
+        ESP_LOGE(kTag, "cannot switch to %d Hz", hz);
+    }
+    i2s_channel_enable(tx_);
+    sampleRate_ = hz;  // also on failure, so it is not retried every frame
+}
+
+void AudioPlayer::trackEnded() {
+    closeTrack();
+    sink_(sanja::TrackEnded{playId_});
+}
