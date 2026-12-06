@@ -30,6 +30,16 @@ struct TrackEnded {
     std::uint32_t playId;
 };
 
-using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded>;
+// The encoder was turned by this many detents; positive = clockwise = louder.
+struct EncoderTurned {
+    std::int16_t detents;
+};
+
+// Headphones were plugged in or pulled out.
+struct HeadphonesPlugged {};
+struct HeadphonesUnplugged {};
+
+using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, EncoderTurned, HeadphonesPlugged,
+                           HeadphonesUnplugged>;
 
 }  // namespace sanja

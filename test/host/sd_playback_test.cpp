@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "box_core/box_core.hpp"
+#include "fake_audio_output.hpp"
 #include "fake_playback.hpp"
 
 namespace sanja {
@@ -12,6 +13,7 @@ namespace {
 class NullLed : public LedPort {
 public:
     void show(LedPattern) override {}
+    void setVolumeLevel(std::uint8_t, std::uint8_t) override {}
 };
 
 class FakeClock : public Clock {
@@ -35,7 +37,8 @@ protected:
     FakeClock clock;
     FakeSdFiles sd;
     FakePlayer player;
-    BoxCore core{BoxCore::Ports{led, clock, sd, player},
+    FakeAudioOutput audio;
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio},
                  {Card{kBoboUid, "Bobo Siebenschläfer", SdFolder{"/bobo"}},
                   Card{kPippiUid, "Pippi", SdFolder{"/pippi"}}}};
 

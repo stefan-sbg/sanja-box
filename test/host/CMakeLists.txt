@@ -21,6 +21,7 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../components/box_core box_core)
 add_executable(box_core_tests
     card_feedback_test.cpp
     sd_playback_test.cpp
+    volume_test.cpp
 )
 target_link_libraries(box_core_tests PRIVATE box_core GTest::gtest_main)
 target_compile_options(box_core_tests PRIVATE -Wall -Wextra -Werror)
