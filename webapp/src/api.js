@@ -21,6 +21,33 @@ async function call(method, path, body) {
   return data;
 }
 
+const sdFolderPath = (folder) => `/api/sd/folders/${encodeURIComponent(folder)}`;
+const sdFilePath = (folder, file) => `${sdFolderPath(folder)}/files/${encodeURIComponent(file)}`;
+
+// Uploads one file as the raw request body. XHR, not fetch: only XHR reports
+// upload progress. onProgress gets the fraction sent, 0..1.
+function upload(path, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', path);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+    xhr.onload = () => {
+      let data;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        data = undefined;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new ApiError(xhr.status, data?.error));
+    };
+    xhr.onerror = () => reject(new ApiError(0, 'network'));
+    xhr.send(file);
+  });
+}
+
 export const api = {
   session: () => call('GET', '/api/session'),
   firstRun: (name, password) => call('POST', '/api/session/first-run', { name, password }),
@@ -28,4 +55,12 @@ export const api = {
   logout: () => call('DELETE', '/api/session'),
   wifi: () => call('GET', '/api/wifi'),
   addNetwork: (ssid, password) => call('POST', '/api/wifi/networks', { ssid, password }),
+  // SD Folders: { folders: [{ name, tracks }], freeBytes }. Also the list a
+  // Card's SD Folder is picked from.
+  sdFolders: () => call('GET', '/api/sd/folders'),
+  createSdFolder: (name) => call('POST', '/api/sd/folders', { name }),
+  sdFolder: (folder) => call('GET', sdFolderPath(folder)), // { name, files: [{ name }] }
+  deleteSdFolder: (folder) => call('DELETE', sdFolderPath(folder)),
+  uploadSdFile: (folder, file, onProgress) => upload(sdFilePath(folder, file.name), file, onProgress),
+  deleteSdFile: (folder, name) => call('DELETE', sdFilePath(folder, name)),
 };

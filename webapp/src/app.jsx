@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
+import { SdFolders } from './sd.jsx';
 
 const POLL_MS = 2000;
 
@@ -45,7 +46,7 @@ function Page({ title, children }) {
   );
 }
 
-function Field({ label, type = 'text', value, onInput, autocomplete, hint }) {
+export function Field({ label, type = 'text', value, onInput, autocomplete, hint }) {
   return (
     <label>
       {label}
@@ -64,7 +65,7 @@ function Field({ label, type = 'text', value, onInput, autocomplete, hint }) {
 }
 
 // Runs an async form action and keeps busy/error state for the form.
-function useSubmit(action, messages) {
+export function useSubmit(action, messages) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submit = async (event) => {
@@ -168,6 +169,7 @@ function Home({ parent, onLoggedOut }) {
         </button>
       </p>
       <Wifi onUnauthorized={onLoggedOut} />
+      <SdFolders onUnauthorized={onLoggedOut} />
     </Page>
   );
 }
