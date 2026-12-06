@@ -25,6 +25,7 @@ add_executable(box_core_tests
     buttons_test.cpp
     progress_ring_test.cpp
     volume_test.cpp
+    power_test.cpp
 )
 target_link_libraries(box_core_tests PRIVATE box_core GTest::gtest_main)
 target_compile_options(box_core_tests PRIVATE -Wall -Wextra -Werror)

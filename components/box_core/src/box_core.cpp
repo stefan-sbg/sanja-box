@@ -1,5 +1,8 @@
 #include "box_core/box_core.hpp"
 
+#include <optional>
+
+#include "battery_monitor.hpp"
 #include "card_registry.hpp"
 #include "led_presenter.hpp"
 #include "playback.hpp"
@@ -11,6 +14,13 @@ namespace {
 constexpr std::uint32_t kBootAnimationMs = 1500;
 constexpr std::uint32_t kCardFlashMs = 600;
 constexpr std::uint32_t kVolumeShownMs = 2000;  // after the last encoder turn
+constexpr std::uint32_t kLongPressMs = 2000;    // holding the encoder this long powers off
+constexpr std::uint32_t kBatteryShownMs = 3000;  // after a tap on the encoder
+
+class NoPower : public Power {
+public:
+    void powerOff() override {}
+};
 }  // namespace
 
 struct BoxCore::Impl {
@@ -44,7 +54,10 @@ struct BoxCore::Impl {
         playback.cardRemoved();
         showPlayback();
     }
-    void on(const TimeTick&) { ledPresenter.tick(now()); }
+    void on(const TimeTick&) {
+        ledPresenter.tick(now());
+        if (encoderPressedAtMs && now() - *encoderPressedAtMs >= kLongPressMs) powerOff();
+    }
     void on(const TrackEnded& e) {
         playback.trackEnded(e.playId);
         showPlayback();
@@ -69,6 +82,27 @@ struct BoxCore::Impl {
     void on(const HeadphonesPlugged&) { volumePolicy.setHeadphones(true); }
     void on(const HeadphonesUnplugged&) { volumePolicy.setHeadphones(false); }
 
+    std::optional<std::uint32_t> encoderPressedAtMs;  // while the encoder button is held
+    bool poweredOff = false;
+
+    BatteryMonitor battery;
+
+    void on(const EncoderPressed&) { encoderPressedAtMs = now(); }
+    void on(const EncoderReleased&) {
+        if (!encoderPressedAtMs) return;  // held since boot: the press that woke the box
+        encoderPressedAtMs.reset();
+        if (const auto percent = battery.percent()) ledPresenter.overlayBattery(*percent, now(), kBatteryShownMs);
+    }
+    void on(const BatteryMeasured& e) { battery.measured(e.millivolts); }
+
+    // The one way off: the Position is kept before the power goes.
+    void powerOff() {
+        poweredOff = true;
+        playback.powerOff();
+        ledPresenter.off();
+        ports.power.powerOff();
+    }
+
     // The ring shows the track progress while a track is playing or paused.
     void showPlayback() {
         ledPresenter.setProgress(playback.progressPerMille());
@@ -81,7 +115,13 @@ BoxCore::BoxCore(Ports ports, std::vector<Card> knownCards, Settings settings)
 
 BoxCore::~BoxCore() = default;
 
+Power& BoxCore::noPower() {
+    static NoPower none;
+    return none;
+}
+
 void BoxCore::handle(const Event& event) {
+    if (impl_->poweredOff) return;
     std::visit([this](const auto& e) { impl_->on(e); }, event);
 }
 

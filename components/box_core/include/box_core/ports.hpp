@@ -22,6 +22,8 @@ enum class LedPattern {
     UnknownCard,  // short red flash: the box does not know the placed Card
     Progress,     // the ring filled as far as the current track has played
     Volume,       // the volume while the encoder turns, see setVolumeLevel()
+    Battery,      // the battery level after a tap on the encoder, see setBatteryLevel()
+    BatteryLow,   // the ring blinks orange: the battery is low
 };
 
 class LedPort {
@@ -39,6 +41,9 @@ public:
         (void)volume;
         (void)maxVolume;
     }
+    // What the Battery pattern shows: the charge left, 0..100 per cent.
+    // Called before show(Battery).
+    virtual void setBatteryLevel(std::uint8_t percent) { (void)percent; }
 };
 
 // Where the audio comes out. The volume is a level from 0 to kMaxVolume
@@ -49,6 +54,15 @@ public:
     virtual void setVolume(std::uint8_t volume) = 0;
     // The speaker plays unless headphones are plugged in.
     virtual void setSpeakerOn(bool on) = 0;
+};
+
+// Switches the box off. The adapter powers the peripherals down and sleeps
+// until the encoder is pressed; waking boots the box afresh. The core has
+// saved the Position and stopped the Player before it calls powerOff().
+class Power {
+public:
+    virtual ~Power() = default;
+    virtual void powerOff() = 0;
 };
 
 // Monotonic milliseconds since boot.

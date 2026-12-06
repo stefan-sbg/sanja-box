@@ -21,6 +21,8 @@ public:
         Player& player;
         AudioOutput& audioOutput;
         Storage& storage;
+        // Without a Power port the box never switches itself off.
+        Power& power = noPower();
     };
 
     // knownCards seeds the Card Registry.
@@ -32,6 +34,8 @@ public:
     void handle(const Event& event);
 
 private:
+    static Power& noPower();
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
