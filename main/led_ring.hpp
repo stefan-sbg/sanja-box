@@ -16,6 +16,7 @@ public:
     void show(sanja::LedPattern pattern) override;
     void setProgress(std::uint16_t perMille) override;
     void setVolumeLevel(std::uint8_t volume, std::uint8_t maxVolume) override;
+    void setBatteryLevel(std::uint8_t percent) override;
     void render(std::uint32_t nowMs);
 
 private:
@@ -23,6 +24,8 @@ private:
     void drawBootFrame(std::uint32_t elapsedMs);
     void drawProgress();
     void drawVolume();
+    void drawBattery();
+    void drawLowBatteryFrame(std::uint32_t elapsedMs);
 
     led_strip_handle_t strip_ = nullptr;
     sanja::LedPattern pattern_ = sanja::LedPattern::Off;
@@ -32,4 +35,5 @@ private:
     std::uint16_t progressPerMille_ = 0;
     std::uint8_t volume_ = 0;
     std::uint8_t maxVolume_ = 1;
+    std::uint8_t batteryPercent_ = 0;
 };
