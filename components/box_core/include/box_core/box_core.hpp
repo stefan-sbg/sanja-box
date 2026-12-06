@@ -8,6 +8,7 @@
 #include "box_core/card.hpp"
 #include "box_core/configuration.hpp"
 #include "box_core/events.hpp"
+#include "box_core/keep_awake.hpp"
 #include "box_core/now_playing.hpp"
 #include "box_core/ports.hpp"
 #include "box_core/sd.hpp"
@@ -72,6 +73,14 @@ public:
     // The name of the Parent the session belongs to, or nothing if the token
     // is not a valid session.
     std::optional<std::string> parentOfSession(const std::string& token) const;
+    // A Parent uses the Web App with this session: the same as
+    // parentOfSession(), and a valid session restarts the idle time, so the
+    // box does not switch itself off while a Parent works in the Web App.
+    std::optional<std::string> useSession(const std::string& token);
+    // Holds off auto-off while the returned object lives, for Parent work
+    // outside the core such as a firmware upload. Safe to release from any
+    // task.
+    KeepAwake keepAwake();
 
     // Wi-Fi.
     AddNetworkOutcome addNetwork(const std::string& ssid, const std::string& password);
@@ -152,7 +161,8 @@ public:
     SdOutcome createSdFolder(const std::string& folder);
     // Accepts an upload of an MP3 of size bytes into an SD Folder, on its
     // name and size alone; its body then goes through the returned SdUpload,
-    // outside the core. Never replaces an existing file.
+    // outside the core, which keeps the box awake. Never replaces an existing
+    // file.
     SdUploadStart startSdUpload(const std::string& folder, const std::string& file, std::size_t size);
     // Free space on the SD card in bytes.
     std::uint64_t sdFreeBytes();

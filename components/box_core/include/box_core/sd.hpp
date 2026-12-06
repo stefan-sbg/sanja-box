@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 
+#include "box_core/keep_awake.hpp"
 #include "box_core/ports.hpp"
 
 namespace sanja {
@@ -31,13 +32,15 @@ enum class SdOutcome {
 // An accepted upload of one MP3: writes its body onto the SD card piece by
 // piece as it arrives, never holding the file in memory whole. It touches
 // only the SD card, not the Box Core, so it runs outside the core's lock and
-// the box keeps playing meanwhile.
+// the box keeps playing meanwhile. While it lives, the box does not switch
+// itself off.
 class SdUpload {
 public:
     // Pieces of this size move through memory.
     static constexpr std::size_t kPieceBytes = 8 * 1024;
 
-    SdUpload(std::unique_ptr<SdFileWriter> writer, std::size_t size) : writer_(std::move(writer)), size_(size) {}
+    SdUpload(std::unique_ptr<SdFileWriter> writer, std::size_t size, KeepAwake keepAwake)
+        : writer_(std::move(writer)), size_(size), keepAwake_(std::move(keepAwake)) {}
 
     // Reads the announced size from body. Ok once the file is complete on
     // the SD card; Failed if the body broke off, was shorter or longer, or
@@ -47,6 +50,7 @@ public:
 private:
     std::unique_ptr<SdFileWriter> writer_;
     std::size_t size_;
+    KeepAwake keepAwake_;
 };
 
 // Outcome of starting an upload: the upload to receive the body, if Ok.

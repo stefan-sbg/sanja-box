@@ -430,7 +430,7 @@ HttpResponse HttpApi::handle(const HttpRequest& request) {
     std::vector<std::string> params;
     const Route* route = findRoute(request.method, request.path, &params);
     if (route == nullptr) return notFound();
-    const std::optional<std::string> parent = core_.parentOfSession(sessionToken(request.cookie));
+    const std::optional<std::string> parent = core_.useSession(sessionToken(request.cookie));
     if (route->needsLogin && !parent) return unauthorized();
     const std::string segment = params.empty() ? "" : params.front();
     return (this->*route->handler)(Call{request, parent, segment, params});
@@ -573,7 +573,9 @@ HttpResponse HttpApi::uploadFirmware(const Call& call) {
     const std::size_t size = call.request.contentLength;
     HttpResponse accepted;
     accepted.status = 100;  // never sent: what receiveBody returns replaces it
-    accepted.receiveBody = [&firmware, size](ByteSource& body) {
+    // The box stays on while the image streams in.
+    auto keepAwake = std::make_shared<KeepAwake>(core_.keepAwake());
+    accepted.receiveBody = [&firmware, size, keepAwake](ByteSource& body) {
         const InstallResult result = firmware.install(size, body);
         switch (result.outcome) {
             case InstallOutcome::Ok: {

@@ -1,5 +1,7 @@
 #include "box_core/box_core.hpp"
 
+#include <atomic>
+#include <memory>
 #include <optional>
 
 #include "battery_monitor.hpp"
@@ -77,7 +79,9 @@ struct BoxCore::Impl {
     SpotifyConnectionKeeper spotify;
     LearningStatus learning;
     std::uint32_t learningSinceMs = 0;
-    std::uint32_t activeAtMs = 0;  // when the box last played or the Child last used it
+    std::uint32_t activeAtMs = 0;  // when the box was last in use (by the Child, a Parent or playing)
+    // Parent work outside the core that keeps the box awake (uploads).
+    std::shared_ptr<std::atomic<int>> keepAwakeHolds = std::make_shared<std::atomic<int>>(0);
     SdFolders sdFolders;
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
@@ -137,12 +141,19 @@ struct BoxCore::Impl {
         blinkIfBatteryLow();
         if (encoderPressedAtMs && now() - *encoderPressedAtMs >= kLongPressMs) {
             powerOff();
-        } else if (playback.isPlaying()) {
+        } else if (inUse()) {
             activeAtMs = now();
         } else if (settings.power.autoOffMinutes != 0 &&
                    now() - activeAtMs >= std::uint32_t{settings.power.autoOffMinutes} * kMinuteMs) {
             powerOff();
         }
+    }
+    // The box is in use while it plays and while a Parent works with it:
+    // the setup access point is open, a Card is being learned or an upload
+    // runs.
+    bool inUse() const {
+        return playback.isPlaying() || networking.status().setupAccessPointOpen || learning.state != LearningState::Off ||
+               *keepAwakeHolds > 0;
     }
     // Shows the Parent that a button combination took effect.
     void acknowledge() { ledPresenter.overlay(LedPattern::Acknowledge, now(), kAcknowledgeMs); }
@@ -324,6 +335,14 @@ std::optional<std::string> BoxCore::parentOfSession(const std::string& token) co
     return impl_->parentAccounts.parentOfSession(token);
 }
 
+std::optional<std::string> BoxCore::useSession(const std::string& token) {
+    std::optional<std::string> parent = impl_->parentAccounts.parentOfSession(token);
+    if (parent) impl_->activeAtMs = impl_->now();
+    return parent;
+}
+
+KeepAwake BoxCore::keepAwake() { return KeepAwake(impl_->keepAwakeHolds); }
+
 AddNetworkOutcome BoxCore::addNetwork(const std::string& ssid, const std::string& password) {
     return impl_->networking.add(ssid, password);
 }
@@ -421,7 +440,7 @@ std::optional<std::vector<std::string>> BoxCore::sdFolderFiles(const std::string
 SdOutcome BoxCore::createSdFolder(const std::string& folder) { return impl_->sdFolders.create(folder); }
 
 SdUploadStart BoxCore::startSdUpload(const std::string& folder, const std::string& file, std::size_t size) {
-    return impl_->sdFolders.startUpload(folder, file, size);
+    return impl_->sdFolders.startUpload(folder, file, size, keepAwake());
 }
 
 std::uint64_t BoxCore::sdFreeBytes() { return impl_->sdFolders.freeBytes(); }

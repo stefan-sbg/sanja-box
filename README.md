@@ -20,7 +20,9 @@ speaker is limited to 24 and headphones to 16; plugging in headphones switches
 the speaker off and clamps the volume, unplugging switches the speaker back on.
 Holding the encoder button for two seconds powers the box off (deep sleep,
 the Position is saved first); pressing it wakes the box. After 10 minutes
-without playback the box powers off by itself. A tap on the encoder shows the
+without playback the box powers off by itself; the Child using the box, a
+Parent using the Web App, an open setup access point, learning a Card and
+SD or firmware uploads count as use too. A tap on the encoder shows the
 battery level on the ring; a low battery (3.05 V, LiFePO4) blinks the ring
 orange once a minute, a critical one (2.90 V) saves the Position and powers
 off. The battery voltage correction is in menuconfig.

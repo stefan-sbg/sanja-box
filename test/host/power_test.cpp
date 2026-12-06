@@ -52,7 +52,11 @@ protected:
     FakePower power;
     std::optional<BoxCore> core;
 
-    void SetUp() override { sd.folders["/bobo"] = {SdEntry{"01 a.mp3", false}, SdEntry{"02 b.mp3", false}}; }
+    void SetUp() override {
+        sd.folders["/bobo"] = {SdEntry{"01 a.mp3", false}, SdEntry{"02 b.mp3", false}};
+        // A saved network: the setup access point stays closed.
+        storage.networks = {WifiNetwork{"Zuhause", "geheim123"}};
+    }
 
     void boot(Settings settings = {}) {
         core.emplace(BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, &power},
@@ -220,6 +224,78 @@ TEST_F(PowerTest, TheChildUsingTheBoxRestartsTheIdleTime) {
     advance(9 * kMinuteMs);
 
     EXPECT_EQ(power.powerOffs, 0);
+}
+
+// Parent activity
+
+TEST_F(PowerTest, AParentUsingTheWebAppRestartsTheIdleTime) {
+    boot();
+    const std::string session = core->createFirstParent("Mama", "geheim123").token;
+    advance(9 * kMinuteMs);
+    EXPECT_EQ(core->useSession(session), "Mama");
+    advance(9 * kMinuteMs);
+    EXPECT_EQ(power.powerOffs, 0);
+
+    advance(kMinuteMs);
+    EXPECT_EQ(power.powerOffs, 1);
+}
+
+TEST_F(PowerTest, ARequestWithoutAValidSessionDoesNotKeepTheBoxOn) {
+    boot();
+    advance(9 * kMinuteMs);
+    EXPECT_EQ(core->useSession("ausgedacht"), std::nullopt);
+    advance(kMinuteMs);
+
+    EXPECT_EQ(power.powerOffs, 1);
+}
+
+TEST_F(PowerTest, TheBoxStaysOnWhileTheSetupAccessPointIsOpen) {
+    storage.networks.clear();  // a fresh box opens it
+    boot();
+    ASSERT_TRUE(network.accessPointOpen);
+
+    advance(10 * kMinuteMs);
+
+    EXPECT_EQ(power.powerOffs, 0);
+}
+
+TEST_F(PowerTest, TheIdleTimeCountsFromWhenLearningEnded) {
+    boot();
+    advance(9 * kMinuteMs);
+    core->startLearning();
+    advance(4 * kMinuteMs);
+    core->stopLearning();
+
+    advance(10 * kMinuteMs - 20);
+    EXPECT_EQ(power.powerOffs, 0);
+    advance(20);
+    EXPECT_EQ(power.powerOffs, 1);
+}
+
+TEST_F(PowerTest, TheBoxStaysOnWhileAnSdUploadIsInProgress) {
+    sd.folders["/Bobo"] = {};
+    boot();
+    SdUploadStart upload = core->startSdUpload("Bobo", "01 a.mp3", 1000);
+    ASSERT_EQ(upload.outcome, SdOutcome::Ok);
+
+    advance(20 * kMinuteMs);
+    EXPECT_EQ(power.powerOffs, 0);
+
+    upload.upload.reset();  // received or broken off
+    advance(10 * kMinuteMs);
+    EXPECT_EQ(power.powerOffs, 1);
+}
+
+TEST_F(PowerTest, TheBoxStaysOnWhileItIsKeptAwake) {
+    boot();
+    std::optional<KeepAwake> firmwareUpload = core->keepAwake();
+
+    advance(20 * kMinuteMs);
+    EXPECT_EQ(power.powerOffs, 0);
+
+    firmwareUpload.reset();
+    advance(10 * kMinuteMs);
+    EXPECT_EQ(power.powerOffs, 1);
 }
 
 TEST_F(PowerTest, TheIdleTimeIsASetting) {
