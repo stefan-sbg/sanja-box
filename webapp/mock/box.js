@@ -430,7 +430,7 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
           if (playing) playing.paused = true;
           break;
         case 'networkConnected':
-          state = 'connected';
+          if (networks.length > 0) state = 'connected';
           break;
         case 'networkConnectFailed':
           if (networks.length > 0) state = 'failed';
@@ -439,7 +439,8 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
           if (networks.length > 0) state = 'connecting';
           break;
         case 'accessPointClosed':
-          accessPoint = false;
+          // Without a saved network it stays open, as on a fresh box.
+          if (networks.length > 0) accessPoint = false;
           break;
         case 'restarted':
           // After a firmware upload: the box runs the new image.
