@@ -7,7 +7,7 @@
 #include <type_traits>
 
 #include <esp_log.h>
-#include <esp_ota_ops.h>
+#include <sdkconfig.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -17,6 +17,7 @@
 #include "audio_player.hpp"
 #include "battery_gauge.hpp"
 #include "box_core/box_core.hpp"
+#include "box_core/firmware_update.hpp"
 #include "buttons.hpp"
 #include "card_reader.hpp"
 #include "encoder.hpp"
@@ -25,6 +26,7 @@
 #include "http_api/http_api.hpp"
 #include "led_ring.hpp"
 #include "nvs_storage.hpp"
+#include "ota.hpp"
 #include "port_expander.hpp"
 #include "power_switch.hpp"
 #include "sd_card.hpp"
@@ -43,26 +45,6 @@ static_assert(std::is_trivially_copyable_v<sanja::Event>, "events are copied thr
 class SystemClock : public sanja::Clock {
 public:
     std::uint32_t nowMs() const override { return static_cast<std::uint32_t>(esp_timer_get_time() / 1000); }
-};
-
-// An upload's body that lets go of the Box Core while it waits for the
-// network, so Cards, buttons and playback keep working during long uploads
-// (BoxCore::uploadSdFile allows this).
-class CoreFreeWhileReceiving : public sanja::ByteSource {
-public:
-    CoreFreeWhileReceiving(sanja::ByteSource& body, std::unique_lock<std::mutex>& coreLock)
-        : body_(body), coreLock_(coreLock) {}
-    std::size_t size() const override { return body_.size(); }
-    long read(char* buffer, std::size_t capacity) override {
-        coreLock_.unlock();
-        const long n = body_.read(buffer, capacity);
-        coreLock_.lock();
-        return n;
-    }
-
-private:
-    sanja::ByteSource& body_;
-    std::unique_lock<std::mutex>& coreLock_;
 };
 
 QueueHandle_t events;
@@ -84,6 +66,16 @@ WebServer webServer;
 std::mutex coreMutex;
 BatteryGauge batteryGauge;
 PowerSwitch powerSwitch{portExpander, ledRing};
+sanja::BoxCore* runningCore = nullptr;
+// Before restarting into a new firmware, pause and keep the Position, as
+// when the Card is taken off; the reader finds the Card again after the
+// restart and playback continues there.
+OtaSlot otaSlot([] {
+    if (runningCore == nullptr) return;
+    std::lock_guard<std::mutex> lock(coreMutex);
+    runningCore->handle(sanja::CardRemoved{});
+});
+OtaRunningImage runningImage;
 
 void postEvent(const sanja::Event& event) {
     if (xQueueSend(events, &event, 0) != pdTRUE) {
@@ -109,7 +101,8 @@ extern "C" void app_main(void) {
 
     ESP_ERROR_CHECK(ledRing.init());
     // Without NVS the box still plays; Positions and settings are then not kept.
-    if (storage.init() != ESP_OK) ESP_LOGE(kTag, "NVS storage did not start");
+    const bool storageOk = storage.init() == ESP_OK;
+    if (!storageOk) ESP_LOGE(kTag, "NVS storage did not start");
     ESP_ERROR_CHECK(wifi.init(postEvent));
 
     // Without an SD card the box still runs; SD Folders then play nothing.
@@ -125,7 +118,9 @@ extern "C" void app_main(void) {
     static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer, audioOut, storage, wifi, crypto,
                                 &powerSwitch, &spotifyAccounts},
                                {}, settings);
-    static sanja::HttpApi api(core);
+    runningCore = &core;
+    static sanja::FirmwareUpdate firmwareUpdate(otaSlot, runningFirmwareVersion());
+    static sanja::HttpApi api(core, &firmwareUpdate);
     {
         std::lock_guard<std::mutex> lock(coreMutex);
         // Headphones plugged in at boot are reported before Booted, so the
@@ -146,12 +141,8 @@ extern "C" void app_main(void) {
     }
 
     const esp_err_t webErr = webServer.start([](const sanja::HttpRequest& request) {
-        std::unique_lock<std::mutex> lock(coreMutex);
-        if (request.bodySource == nullptr) return api.handle(request);
-        CoreFreeWhileReceiving body(*request.bodySource, lock);
-        sanja::HttpRequest unlocked = request;
-        unlocked.bodySource = &body;
-        return api.handle(unlocked);
+        std::lock_guard<std::mutex> lock(coreMutex);
+        return api.handle(request);
     });
     if (webErr != ESP_OK) {
         ESP_LOGE(kTag, "web server did not start: %s", esp_err_to_name(webErr));
@@ -173,8 +164,17 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "battery measurement did not start");
     }
 
-    // The image booted far enough to run the core: keep it (OTA rollback).
-    esp_ota_mark_app_valid_cancel_rollback();
+    // After a firmware update: the new image stays only if it can keep its
+    // data and serve the Web App (so a Parent can update again), and then
+    // runs stably for a while; otherwise the box returns to the old image.
+    static sanja::BootConfirmation bootConfirmation(runningImage);
+#ifdef CONFIG_SANJA_ROLLBACK_TEST
+    const bool rollbackTest = true;
+#else
+    const bool rollbackTest = false;
+#endif
+    if (rollbackTest) ESP_LOGW(kTag, "rollback test image: failing the self-check");
+    bootConfirmation.selfCheck(storageOk && webErr == ESP_OK && !rollbackTest, systemClock.nowMs());
 
     sanja::Event event;
     for (;;) {
@@ -185,5 +185,6 @@ extern "C" void app_main(void) {
             core.handle(sanja::TimeTick{});
         }
         ledRing.render(systemClock.nowMs());
+        bootConfirmation.tick(systemClock.nowMs());
     }
 }

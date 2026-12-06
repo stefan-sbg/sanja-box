@@ -9,16 +9,17 @@
 
 // The box's web server on port 80:
 // - /api/... goes to the HTTP API (through apiHandler, which serialises
-//   access to the Box Core); request bodies are never buffered here but
-//   handed over as a ByteSource, so uploads stream,
-// - everything else is the Web App, served gzipped from LittleFS,
+//   access to the Box Core); uploads (firmware, SD files) stream their body through
+//   the API's receiveBody outside that lock,
+// - everything else is the Web App, served gzipped from the app image
+//   (components/web_app),
 // - requests for foreign hosts (captive-portal probes on the setup access
 //   point) are redirected to the Web App.
 class WebServer {
 public:
     using ApiHandler = std::function<sanja::HttpResponse(const sanja::HttpRequest&)>;
 
-    // Mounts the Web App's LittleFS partition and starts the server.
+    // Starts the server.
     esp_err_t start(ApiHandler apiHandler);
 
 private:

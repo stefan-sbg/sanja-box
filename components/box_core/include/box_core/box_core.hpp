@@ -36,7 +36,8 @@ public:
     // The Cards and the configuration (Parent Accounts, sessions, Wi-Fi
     // networks) are loaded from Storage. knownCards are added to the stored
     // Cards as if they were stored (tests set up Cards this way; the firmware
-    // passes none).
+    // passes none). The Settings are loaded from Storage too; settings are
+    // the defaults until a Parent saves others.
     BoxCore(Ports ports, std::vector<Card> knownCards, Settings settings = {});
     ~BoxCore();
     BoxCore(const BoxCore&) = delete;
@@ -62,6 +63,13 @@ public:
     std::vector<std::string> savedNetworks() const;
     NetworkStatus networkStatus() const;
 
+    // Settings ("Einstellungen").
+    Settings settings() const;
+    // Validates the Settings, saves them and applies them at once.
+    UpdateSettingsOutcome updateSettings(const Settings& settings);
+    // The battery's charge, 0..100 per cent; nothing before the first
+    // measurement.
+    std::optional<std::uint8_t> batteryPercent() const;
     // The Child's Spotify Account (ADR 0002).
     // Sets the Client ID of the Parent's Spotify developer app (32 hex
     // digits); false if malformed. Another Client ID disconnects.
@@ -114,12 +122,10 @@ public:
     std::optional<std::vector<std::string>> sdFolderFiles(const std::string& folder);
     // Creates an empty SD Folder.
     SdOutcome createSdFolder(const std::string& folder);
-    // Writes an uploaded MP3 into an SD Folder as it arrives, without holding
-    // it in memory whole. Never replaces an existing file; an upload that
-    // breaks off leaves no file behind. Holds no reference into the core's
-    // state across content.read(), so while it waits for bytes the caller
-    // may let other calls into the core run (Cards, buttons, playback).
-    SdOutcome uploadSdFile(const std::string& folder, const std::string& file, ByteSource& content);
+    // Accepts an upload of an MP3 of size bytes into an SD Folder, on its
+    // name and size alone; its body then goes through the returned SdUpload,
+    // outside the core. Never replaces an existing file.
+    SdUploadStart startSdUpload(const std::string& folder, const std::string& file, std::size_t size);
     // Free space on the SD card in bytes.
     std::uint64_t sdFreeBytes();
     // Delete a visible file of an SD Folder, or an SD Folder with everything

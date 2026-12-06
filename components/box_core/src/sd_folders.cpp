@@ -55,25 +55,32 @@ SdOutcome SdFolders::create(const std::string& folder) {
     return sdFiles_.makeFolder(pathOf(folder)) ? SdOutcome::Ok : SdOutcome::Failed;
 }
 
-SdOutcome SdFolders::upload(const std::string& folder, const std::string& file, ByteSource& content) {
-    if (!isValidName(file, kMaxFileNameBytes) || !endsWithMp3(file)) return SdOutcome::Invalid;
-    if (!exists(folder)) return SdOutcome::NotFound;
-    if (contains(pathOf(folder), file)) return SdOutcome::Exists;
-    if (content.size() > sdFiles_.freeBytes()) return SdOutcome::NoSpace;
-
+SdUploadStart SdFolders::startUpload(const std::string& folder, const std::string& file, std::size_t size) {
+    if (!isValidName(file, kMaxFileNameBytes) || !endsWithMp3(file)) return {SdOutcome::Invalid, nullptr};
+    if (!exists(folder)) return {SdOutcome::NotFound, nullptr};
+    if (contains(pathOf(folder), file)) return {SdOutcome::Exists, nullptr};
+    if (size > sdFiles_.freeBytes()) return {SdOutcome::NoSpace, nullptr};
     auto writer = sdFiles_.createFile(pathOf(folder) + "/" + file);
-    if (!writer) return SdOutcome::Failed;
-    // A small buffer: the file streams through, it never sits in memory whole.
-    std::vector<char> buffer(kUploadPieceBytes);
+    if (!writer) return {SdOutcome::Failed, nullptr};
+    return {SdOutcome::Ok, std::make_unique<SdUpload>(std::move(writer), size)};
+}
+
+SdOutcome SdUpload::receive(ByteSource& body) {
+    if (!writer_) return SdOutcome::Failed;  // received already
+    const auto writer = std::move(writer_);  // discards the file unless finished
+    std::vector<std::uint8_t> buffer(kPieceBytes);
     std::size_t received = 0;
     for (;;) {
-        const long n = content.read(buffer.data(), buffer.size());
-        if (n < 0) return SdOutcome::Failed;  // the writer discards the partial file
+        const int n = body.read(buffer.data(), std::min(buffer.size(), size_ - received + 1));
+        if (n < 0) return SdOutcome::Failed;
         if (n == 0) break;
-        if (!writer->write(buffer.data(), static_cast<std::size_t>(n))) return SdOutcome::Failed;
         received += static_cast<std::size_t>(n);
+        if (received > size_) return SdOutcome::Failed;
+        if (!writer->write(reinterpret_cast<const char*>(buffer.data()), static_cast<std::size_t>(n))) {
+            return SdOutcome::Failed;
+        }
     }
-    if (received != content.size()) return SdOutcome::Failed;
+    if (received != size_) return SdOutcome::Failed;
     return writer->finish() ? SdOutcome::Ok : SdOutcome::Failed;
 }
 

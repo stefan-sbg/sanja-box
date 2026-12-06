@@ -48,7 +48,8 @@ label {
   font-weight: 600;
 }
 
-input {
+input,
+select {
   display: block;
   box-sizing: border-box;
   width: 100%;
@@ -159,6 +160,24 @@ button.danger {
   padding-left: 1.2rem;
 }
 
+progress {
+  display: block;
+  width: 100%;
+  margin: 0.5rem 0 1rem;
+}
+
+input[type='range'] {
+  padding: 0.6rem 0;
+  border: none;
+}
+
+section + section {
+  margin-top: 1rem;
+}
+
+.saved {
+  color: var(--accent);
+}
 button.secondary {
   background: white;
   color: var(--accent);
@@ -221,8 +240,4 @@ label.button {
 button.link.danger {
   background: none;
   color: var(--error);
-}
-
-progress {
-  width: 100%;
 }

@@ -61,6 +61,7 @@ constexpr const char* kConfigNamespace = "sanja";
 constexpr const char* kKeyAccounts = "accounts";
 constexpr const char* kKeySessions = "sessions";
 constexpr const char* kKeyWifi = "wifi";
+constexpr const char* kKeySettings = "settings";
 constexpr const char* kKeySpotify = "spotify";
 constexpr const char* kKeyCards = "cards";
 
@@ -119,6 +120,26 @@ const Fields<sanja::SpotifyConnection> kSpotifyFields = {
 const Fields<sanja::WifiNetwork> kWifiFields = {
     {"ssid", &sanja::WifiNetwork::ssid},
     {"password", &sanja::WifiNetwork::password},
+};
+
+// The Settings' number fields and their JSON keys.
+struct SettingsField {
+    const char* key;
+    std::uint16_t (*get)(const sanja::Settings&);
+    void (*set)(sanja::Settings&, std::uint16_t);
+};
+
+const SettingsField kSettingsFields[] = {
+    {"startVolume", [](const sanja::Settings& s) -> std::uint16_t { return s.volume.startVolume; },
+     [](sanja::Settings& s, std::uint16_t v) { s.volume.startVolume = static_cast<std::uint8_t>(v); }},
+    {"speakerMaxVolume", [](const sanja::Settings& s) -> std::uint16_t { return s.volume.speakerMaxVolume; },
+     [](sanja::Settings& s, std::uint16_t v) { s.volume.speakerMaxVolume = static_cast<std::uint8_t>(v); }},
+    {"headphoneMaxVolume", [](const sanja::Settings& s) -> std::uint16_t { return s.volume.headphoneMaxVolume; },
+     [](sanja::Settings& s, std::uint16_t v) { s.volume.headphoneMaxVolume = static_cast<std::uint8_t>(v); }},
+    {"ledBrightness", [](const sanja::Settings& s) -> std::uint16_t { return s.led.brightnessPercent; },
+     [](sanja::Settings& s, std::uint16_t v) { s.led.brightnessPercent = static_cast<std::uint8_t>(v); }},
+    {"autoOffMinutes", [](const sanja::Settings& s) -> std::uint16_t { return s.power.autoOffMinutes; },
+     [](sanja::Settings& s, std::uint16_t v) { s.power.autoOffMinutes = v; }},
 };
 
 // --- Cards ---
@@ -284,6 +305,34 @@ std::vector<sanja::WifiNetwork> NvsStorage::loadWifiNetworks() {
 
 void NvsStorage::saveWifiNetworks(const std::vector<sanja::WifiNetwork>& networks) {
     saveConfig(kKeyWifi, toJson(networks, kWifiFields));
+}
+
+// One JSON object; a field missing (e.g. saved by an older firmware) keeps
+// its default. The Box Core checks the values.
+std::optional<sanja::Settings> NvsStorage::loadSettings() {
+    const std::string text = loadConfig(kKeySettings);
+    if (text.empty()) return std::nullopt;
+    Json object(cJSON_Parse(text.c_str()));
+    if (!cJSON_IsObject(object.get())) return std::nullopt;
+    sanja::Settings settings;
+    for (const SettingsField& field : kSettingsFields) {
+        const cJSON* value = cJSON_GetObjectItemCaseSensitive(object.get(), field.key);
+        if (cJSON_IsNumber(value) && value->valuedouble >= 0 && value->valuedouble <= 0xFFFF) {
+            field.set(settings, static_cast<std::uint16_t>(value->valuedouble));
+        }
+    }
+    return settings;
+}
+
+void NvsStorage::saveSettings(const sanja::Settings& settings) {
+    Json object(cJSON_CreateObject());
+    for (const SettingsField& field : kSettingsFields) {
+        cJSON_AddNumberToObject(object.get(), field.key, field.get(settings));
+    }
+    char* text = cJSON_PrintUnformatted(object.get());
+    if (text == nullptr) return;
+    saveConfig(kKeySettings, text);
+    cJSON_free(text);
 }
 
 sanja::SpotifyConnection NvsStorage::loadSpotifyConnection() {

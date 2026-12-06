@@ -9,6 +9,7 @@
 
 #include "box_core/configuration.hpp"
 #include "box_core/card.hpp"
+#include "box_core/settings.hpp"
 
 namespace sanja {
 
@@ -47,6 +48,9 @@ public:
     // What the Battery pattern shows: the charge left, 0..100 per cent.
     // Called before show(Battery).
     virtual void setBatteryLevel(std::uint8_t percent) { (void)percent; }
+    // How bright every pattern is: per cent of the ring's maximum brightness,
+    // 1..100. Called at boot and whenever a Parent changes it.
+    virtual void setBrightness(std::uint8_t percent) { (void)percent; }
 };
 
 // Where the audio comes out. The volume is a level from 0 to kMaxVolume
@@ -81,17 +85,15 @@ struct SdEntry {
     bool isFolder = false;
 };
 
-// Bytes that arrive piece by piece, e.g. the body of an upload request, so
-// that a large file never has to fit in memory. The web server implements it.
+// A stream of bytes, e.g. an HTTP request body arriving from the network,
+// so that a large upload never has to fit in memory. The web server
+// implements it; firmware and SD uploads read it.
 class ByteSource {
 public:
     virtual ~ByteSource() = default;
-    // How many bytes the source delivers in all.
-    virtual std::size_t size() const = 0;
-    // Reads the next bytes into buffer, at most capacity. Returns how many,
-    // 0 once all bytes have been read, or -1 if the source broke off (e.g.
-    // the connection dropped).
-    virtual long read(char* buffer, std::size_t capacity) = 0;
+    // Reads up to capacity bytes into buffer. Returns the number read (> 0),
+    // 0 at the end of the stream, or < 0 if the stream broke.
+    virtual int read(std::uint8_t* buffer, std::size_t capacity) = 0;
 };
 
 // A file being written to the SD card. It appears at its path only once
@@ -175,6 +177,9 @@ public:
     virtual std::vector<WifiNetwork> loadWifiNetworks() = 0;
     virtual void saveWifiNetworks(const std::vector<WifiNetwork>& networks) = 0;
 
+    // Settings a Parent changed; nothing if none were ever saved.
+    virtual std::optional<Settings> loadSettings() = 0;
+    virtual void saveSettings(const Settings& settings) = 0;
     // The connection to the Child's Spotify Account: the Parent's Client ID
     // and the refresh token (empty while not connected).
     virtual SpotifyConnection loadSpotifyConnection() = 0;

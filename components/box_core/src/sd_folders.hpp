@@ -20,8 +20,6 @@ public:
     // within what the Player and FAT accept.
     static constexpr std::size_t kMaxFolderNameBytes = 64;
     static constexpr std::size_t kMaxFileNameBytes = 120;
-    // Uploads move through memory in pieces of this size.
-    static constexpr std::size_t kUploadPieceBytes = 8 * 1024;
 
     explicit SdFolders(SdFiles& sdFiles) : sdFiles_(sdFiles) {}
 
@@ -31,9 +29,9 @@ public:
     // is no such folder.
     std::optional<std::vector<std::string>> files(const std::string& folder);
     SdOutcome create(const std::string& folder);
-    // Writes an MP3 into an SD Folder as it arrives, piece by piece. A new
-    // file only: an existing one is never replaced.
-    SdOutcome upload(const std::string& folder, const std::string& file, ByteSource& content);
+    // Accepts an upload of a new MP3 into an SD Folder: an existing file is
+    // never replaced.
+    SdUploadStart startUpload(const std::string& folder, const std::string& file, std::size_t size);
     std::uint64_t freeBytes();
 
     // Deleting goes in two steps, so that playback can let go of the files
