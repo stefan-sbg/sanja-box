@@ -8,11 +8,18 @@ namespace {
 // After the box joined a network during setup, the access point stays open
 // this long so the phone on it can still learn the box's new address.
 constexpr std::uint32_t kAccessPointGraceMs = 60'000;
+// An access point opened on demand closes after this long.
+constexpr std::uint32_t kOnDemandAccessPointMs = 10 * 60'000;
 constexpr std::size_t kMaxNetworks = 3;
 constexpr std::size_t kMaxSsidLength = 32;
 // WPA2 passphrases have 8 to 63 characters; open networks have none.
 constexpr std::size_t kMinPasswordLength = 8;
 constexpr std::size_t kMaxPasswordLength = 63;
+
+// Signed difference keeps working when the millisecond counter wraps.
+bool reached(const std::optional<std::uint32_t>& atMs, std::uint32_t nowMs) {
+    return atMs && static_cast<std::int32_t>(nowMs - *atMs) >= 0;
+}
 
 bool isValidNetwork(const std::string& ssid, const std::string& password) {
     const bool validPassword =
@@ -56,7 +63,7 @@ std::vector<std::string> Networking::ssids() const {
 
 void Networking::connected(std::uint32_t nowMs) {
     state_ = NetworkState::Connected;
-    if (accessPointOpen_) closeAccessPointAtMs_ = nowMs + kAccessPointGraceMs;
+    if (accessPointOpen_ && !onDemandClosesAtMs_) closeAccessPointAtMs_ = nowMs + kAccessPointGraceMs;
 }
 
 void Networking::connectFailed() { state_ = NetworkState::Failed; }
@@ -67,11 +74,13 @@ void Networking::disconnected() {
 }
 
 void Networking::tick(std::uint32_t nowMs) {
-    // Signed difference keeps working when the millisecond counter wraps.
-    if (closeAccessPointAtMs_ && static_cast<std::int32_t>(nowMs - *closeAccessPointAtMs_) >= 0) {
-        closeAccessPointAtMs_.reset();
-        closeAccessPoint();
-    }
+    if (reached(closeAccessPointAtMs_, nowMs) || reached(onDemandClosesAtMs_, nowMs)) closeAccessPoint();
+}
+
+void Networking::openAccessPointOnDemand(std::uint32_t nowMs) {
+    closeAccessPointAtMs_.reset();
+    onDemandClosesAtMs_ = nowMs + kOnDemandAccessPointMs;
+    if (!accessPointOpen_) openAccessPoint();
 }
 
 void Networking::join() {
@@ -85,6 +94,8 @@ void Networking::openAccessPoint() {
 }
 
 void Networking::closeAccessPoint() {
+    closeAccessPointAtMs_.reset();
+    onDemandClosesAtMs_.reset();
     accessPointOpen_ = false;
     network_.closeSetupAccessPoint();
 }

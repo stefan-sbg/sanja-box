@@ -1,6 +1,7 @@
 #include "box_core/box_core.hpp"
 
 #include "card_registry.hpp"
+#include "control_mapping.hpp"
 #include "led_presenter.hpp"
 #include "networking.hpp"
 #include "parent_accounts.hpp"
@@ -13,6 +14,7 @@ namespace {
 constexpr std::uint32_t kBootAnimationMs = 1500;
 constexpr std::uint32_t kCardFlashMs = 600;
 constexpr std::uint32_t kVolumeShownMs = 2000;  // after the last encoder turn
+constexpr std::uint32_t kAcknowledgeMs = 600;
 }  // namespace
 
 struct BoxCore::Impl {
@@ -32,6 +34,7 @@ struct BoxCore::Impl {
     VolumePolicy volumePolicy;
     ParentAccounts parentAccounts;
     Networking networking;
+    ControlMapping controlMapping;
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
@@ -53,13 +56,27 @@ struct BoxCore::Impl {
     }
     void on(const TimeTick&) {
         ledPresenter.tick(now());
+        switch (controlMapping.tick(now())) {
+            case ControlMapping::Gesture::OpenAccessPoint:
+                networking.openAccessPointOnDemand(now());
+                acknowledge();
+                break;
+            case ControlMapping::Gesture::ResetParentAccounts:
+                parentAccounts.reset();
+                acknowledge();
+                break;
+            case ControlMapping::Gesture::None: break;
+        }
         networking.tick(now());
     }
+    // Shows the Parent that a button combination took effect.
+    void acknowledge() { ledPresenter.overlay(LedPattern::Acknowledge, now(), kAcknowledgeMs); }
     void on(const TrackEnded& e) {
         playback.trackEnded(e.playId);
         showPlayback();
     }
     void on(const ButtonPressed& e) {
+        if (!controlMapping.pressed(e.button, now())) return;
         switch (e.button) {
             case Button::PlayPause: playback.playPause(); break;
             case Button::Prev: playback.previous(); break;
@@ -67,6 +84,7 @@ struct BoxCore::Impl {
         }
         showPlayback();
     }
+    void on(const ButtonReleased& e) { controlMapping.released(e.button, now()); }
     void on(const TrackProgress& e) {
         playback.trackProgress(e.playId, e.elapsedMs, e.durationMs);
         showPlayback();

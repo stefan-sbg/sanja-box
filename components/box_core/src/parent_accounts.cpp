@@ -53,6 +53,13 @@ std::vector<std::string> ParentAccounts::names() const {
     return result;
 }
 
+void ParentAccounts::reset() {
+    accounts_.clear();
+    sessions_.clear();
+    storage_.saveParentAccounts(accounts_);
+    storage_.saveSessions(sessions_);
+}
+
 SessionResult ParentAccounts::login(const std::string& name, const std::string& password) {
     for (const auto& account : accounts_) {
         if (account.name == name && account.passwordHash == crypto_.hashPassword(password, account.salt)) {

@@ -38,6 +38,13 @@ struct ButtonPressed {
     Button button;
 };
 
+// The Child let go of a button pressed before. Buttons held together form
+// the Parents' combinations (setup access point, reset of the accounts).
+// A release without a reported press (button held at boot) is harmless.
+struct ButtonReleased {
+    Button button;
+};
+
 // How far the Player has got in the track it was told to play with this
 // playId. Reported now and then while the track plays. durationMs is the
 // Player's estimate of the track length, 0 while it does not know it yet.
@@ -67,8 +74,8 @@ struct NetworkConnectFailed {};
 // The connection to the joined network was lost.
 struct NetworkDisconnected {};
 
-using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, ButtonPressed, TrackProgress,
-                           EncoderTurned, HeadphonesPlugged, HeadphonesUnplugged, NetworkConnected,
+using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, ButtonPressed, ButtonReleased,
+                           TrackProgress, EncoderTurned, HeadphonesPlugged, HeadphonesUnplugged, NetworkConnected,
                            NetworkConnectFailed, NetworkDisconnected>;
 
 }  // namespace sanja
