@@ -1,0 +1,92 @@
+#include "networking.hpp"
+
+#include <algorithm>
+
+namespace sanja {
+
+namespace {
+// After the box joined a network during setup, the access point stays open
+// this long so the phone on it can still learn the box's new address.
+constexpr std::uint32_t kAccessPointGraceMs = 60'000;
+constexpr std::size_t kMaxNetworks = 3;
+constexpr std::size_t kMaxSsidLength = 32;
+// WPA2 passphrases have 8 to 63 characters; open networks have none.
+constexpr std::size_t kMinPasswordLength = 8;
+constexpr std::size_t kMaxPasswordLength = 63;
+
+bool isValidNetwork(const std::string& ssid, const std::string& password) {
+    const bool validPassword =
+        password.empty() || (password.size() >= kMinPasswordLength && password.size() <= kMaxPasswordLength);
+    return !ssid.empty() && ssid.size() <= kMaxSsidLength && validPassword;
+}
+}  // namespace
+
+Networking::Networking(Storage& storage, NetworkPort& network)
+    : storage_(storage), network_(network), networks_(storage.loadWifiNetworks()) {}
+
+void Networking::start() {
+    if (networks_.empty()) {
+        openAccessPoint();
+    } else {
+        join();
+    }
+}
+
+AddNetworkOutcome Networking::add(const std::string& ssid, const std::string& password) {
+    if (!isValidNetwork(ssid, password)) return AddNetworkOutcome::Invalid;
+    const auto saved =
+        std::find_if(networks_.begin(), networks_.end(), [&](const WifiNetwork& n) { return n.ssid == ssid; });
+    if (saved != networks_.end()) {
+        saved->password = password;
+    } else if (networks_.size() >= kMaxNetworks) {
+        return AddNetworkOutcome::Full;
+    } else {
+        networks_.push_back(WifiNetwork{ssid, password});
+    }
+    storage_.saveWifiNetworks(networks_);
+    join();
+    return AddNetworkOutcome::Ok;
+}
+
+std::vector<std::string> Networking::ssids() const {
+    std::vector<std::string> result;
+    for (const auto& n : networks_) result.push_back(n.ssid);
+    return result;
+}
+
+void Networking::connected(std::uint32_t nowMs) {
+    state_ = NetworkState::Connected;
+    if (accessPointOpen_) closeAccessPointAtMs_ = nowMs + kAccessPointGraceMs;
+}
+
+void Networking::connectFailed() { state_ = NetworkState::Failed; }
+
+void Networking::disconnected() {
+    state_ = NetworkState::Connecting;
+    closeAccessPointAtMs_.reset();
+}
+
+void Networking::tick(std::uint32_t nowMs) {
+    // Signed difference keeps working when the millisecond counter wraps.
+    if (closeAccessPointAtMs_ && static_cast<std::int32_t>(nowMs - *closeAccessPointAtMs_) >= 0) {
+        closeAccessPointAtMs_.reset();
+        closeAccessPoint();
+    }
+}
+
+void Networking::join() {
+    state_ = NetworkState::Connecting;
+    network_.join(networks_);
+}
+
+void Networking::openAccessPoint() {
+    accessPointOpen_ = true;
+    network_.openSetupAccessPoint();
+}
+
+void Networking::closeAccessPoint() {
+    accessPointOpen_ = false;
+    network_.closeSetupAccessPoint();
+}
+
+}  // namespace sanja

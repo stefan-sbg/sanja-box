@@ -2,6 +2,7 @@
 
 #include "card_registry.hpp"
 #include "led_presenter.hpp"
+#include "networking.hpp"
 #include "parent_accounts.hpp"
 
 namespace sanja {
@@ -16,28 +17,34 @@ struct BoxCore::Impl {
         : ports(ports),
           cardRegistry(std::move(knownCards)),
           ledPresenter(ports.led),
-          parentAccounts(ports.storage, ports.crypto) {}
+          parentAccounts(ports.storage, ports.crypto),
+          networking(ports.storage, ports.network) {}
 
     Ports ports;
     CardRegistry cardRegistry;
     LedPresenter ledPresenter;
     ParentAccounts parentAccounts;
+    Networking networking;
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
     void on(const Booted&) {
         ledPresenter.overlay(LedPattern::Boot, now(), kBootAnimationMs);
         ledPresenter.setBase(LedPattern::Idle);
+        networking.start();
     }
     void on(const CardPlaced& e) {
         const bool known = cardRegistry.find(e.uid) != nullptr;
         ledPresenter.overlay(known ? LedPattern::KnownCard : LedPattern::UnknownCard, now(), kCardFlashMs);
     }
     void on(const CardRemoved&) {}
-    void on(const TimeTick&) { ledPresenter.tick(now()); }
-    void on(const NetworkConnected&) {}
-    void on(const NetworkConnectFailed&) {}
-    void on(const NetworkDisconnected&) {}
+    void on(const TimeTick&) {
+        ledPresenter.tick(now());
+        networking.tick(now());
+    }
+    void on(const NetworkConnected&) { networking.connected(now()); }
+    void on(const NetworkConnectFailed&) { networking.connectFailed(); }
+    void on(const NetworkDisconnected&) { networking.disconnected(); }
 };
 
 BoxCore::BoxCore(Ports ports, std::vector<Card> knownCards)
@@ -65,10 +72,12 @@ std::optional<std::string> BoxCore::parentOfSession(const std::string& token) co
     return impl_->parentAccounts.parentOfSession(token);
 }
 
-AddNetworkOutcome BoxCore::addNetwork(const std::string&, const std::string&) { return AddNetworkOutcome::Invalid; }
+AddNetworkOutcome BoxCore::addNetwork(const std::string& ssid, const std::string& password) {
+    return impl_->networking.add(ssid, password);
+}
 
-std::vector<std::string> BoxCore::savedNetworks() const { return {}; }
+std::vector<std::string> BoxCore::savedNetworks() const { return impl_->networking.ssids(); }
 
-NetworkStatus BoxCore::networkStatus() const { return {NetworkState::NotConfigured, false}; }
+NetworkStatus BoxCore::networkStatus() const { return impl_->networking.status(); }
 
 }  // namespace sanja
