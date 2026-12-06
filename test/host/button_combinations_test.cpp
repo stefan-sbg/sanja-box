@@ -202,5 +202,15 @@ TEST_F(ButtonCombinations, AButtonHeldAtBootIsNotPartOfACombination) {
     EXPECT_FALSE(network.accessPointOpen);
 }
 
+TEST_F(ButtonCombinations, AnAccessPointOpenedOnDemandStaysOpenWhenTheLastNetworkIsDeleted) {
+    holdPrevAndNext(5'000);
+    ASSERT_TRUE(network.accessPointOpen);
+
+    core->deleteNetwork("Zuhause");
+    advance(60 * kMinute);
+
+    EXPECT_TRUE(network.accessPointOpen) << "as on a fresh box, until a network is added";
+}
+
 }  // namespace
 }  // namespace sanja

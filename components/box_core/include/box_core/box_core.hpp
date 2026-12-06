@@ -60,6 +60,9 @@ public:
     void logout(const std::string& token);
     // Adds another Parent Account with the same rights (at most two in all).
     AddParentOutcome addParent(const std::string& name, const std::string& password);
+    // Deletes a Parent Account (another's or one's own) and ends all of its
+    // sessions at once. The last Parent Account cannot be deleted.
+    DeleteParentOutcome deleteParent(const std::string& name);
     // The names of the Parent Accounts, oldest first.
     std::vector<std::string> parentNames() const;
     // The name of the Parent the session belongs to, or nothing if the token
@@ -68,6 +71,10 @@ public:
 
     // Wi-Fi.
     AddNetworkOutcome addNetwork(const std::string& ssid, const std::string& password);
+    // Forgets a saved network. The box leaves it if connected to it and
+    // joins the strongest remaining one; with none left, it opens the setup
+    // access point as on a fresh box.
+    DeleteNetworkOutcome deleteNetwork(const std::string& ssid);
     std::vector<std::string> savedNetworks() const;
     NetworkStatus networkStatus() const;
 

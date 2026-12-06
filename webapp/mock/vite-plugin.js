@@ -74,6 +74,12 @@ export function mockBox() {
         if (req.method === 'POST' && req.url === '/api/wifi/networks' && response.status === 201) {
           pretendToJoin(response.body.ssid);
         }
+        // A deleted network may be the one the box is on: it leaves it and
+        // joins another saved one, if any.
+        if (req.method === 'DELETE' && req.url.startsWith('/api/wifi/networks/') && response.status === 204) {
+          box.simulate('networkDisconnected');
+          pretendToJoin('');
+        }
         // Skip Spotify and the relay page: "consent" at once and come back
         // through the callback, as the relay page would.
         if (req.method === 'POST' && req.url === '/api/spotify/authorize' && response.status === 200) {

@@ -203,6 +203,11 @@ in for about a year. Its sections:
   in range), Spotify (see [Connecting Spotify](#connecting-spotify)) and
   Parent Accounts (Elternkonten). A logged-in Parent can add a
   second Parent Account with the same rights; the box has at most two.
+  Networks and Parent Accounts can be deleted after a confirmation. Deleting
+  the network the box is on moves it to another saved one; deleting the last
+  one opens the setup access point as on a fresh box. Deleting a Parent
+  Account ends its sessions at once (your own logs you out); the last one can
+  only be removed by the button-combination reset.
 
 Button combinations on the box (the ring flashes white when one takes effect):
 
@@ -227,6 +232,7 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `DELETE /api/session` | logs out |
 | `GET /api/wifi` | `{networks: [{ssid}], state, accessPoint}`; `state` is `not-configured`, `connecting`, `connected` or `failed` |
 | `POST /api/wifi/networks` | `{ssid, password}` saves a network (at most 3; same SSID replaces) and joins |
+| `DELETE /api/wifi/networks/{ssid}` | forgets a network (SSID percent-encoded); 204, 404 `not-found`. The box leaves it if on it; with none left, the setup access point opens |
 | `GET /api/settings` | `{startVolume, speakerMaxVolume, headphoneMaxVolume, maxVolume, ledBrightness, autoOffMinutes, batteryPercent}`; volumes on the scale 0..`maxVolume`, brightness in %, `batteryPercent` is `null` until the battery was measured |
 | `PUT /api/settings` | `{startVolume, speakerMaxVolume, headphoneMaxVolume, ledBrightness, autoOffMinutes}` (all whole numbers) changes the settings and answers like `GET`; `invalid` unless limits are 1..30, the start volume is 1..both limits, brightness 1..100 and auto-off 0..240 |
 | `GET /api/spotify` | `{clientId, connection, redirectUri}`; `connection` is `not-configured`, `not-connected` or `connected` |
@@ -253,6 +259,7 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `POST /api/firmware` | raw body = the firmware image (`application/octet-stream`, streamed, not multipart); `202 {version}` of the new image, then the box restarts |
 | `GET /api/parents` | `{parents: [{name}]}`, oldest first |
 | `POST /api/parents` | `{name, password}` adds a Parent Account with the same rights (at most 2) |
+| `DELETE /api/parents/{name}` | deletes a Parent Account (name percent-encoded) and ends its sessions; 204 (clears the cookie if it was one's own), 404 `not-found`, 409 `last-parent` |
 | `GET /api/status` | "Jetzt": `{state, card, track, battery}`; `state` is `stopped`, `playing` or `paused`; `card` is `{name}` and `track` is `{name, number, count, elapsedMs, durationMs}`, both `null` when stopped; `battery` is `null` until the box has measured it, then `{percent}` |
 
 Errors are `{error: "<code>"}` with `invalid`, `not-firmware` and `incomplete`

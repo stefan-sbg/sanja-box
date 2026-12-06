@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mutex>
+#include <string>
 #include <vector>
 
 #include <esp_err.h>
@@ -42,4 +43,5 @@ private:
     std::mutex mutex_;  // guards the fields below; the event loop and the core task both use them
     std::vector<sanja::WifiNetwork> networks_;
     bool connected_ = false;
+    std::string joinedSsid_;  // the network joined or being joined; empty if none
 };

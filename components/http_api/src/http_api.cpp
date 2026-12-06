@@ -109,6 +109,21 @@ const char* playStateName(NowPlaying::State state) {
     return "stopped";
 }
 
+// Percent-decodes text; in a query, "+" stands for a space too.
+std::string percentDecoded(const std::string& text, bool plusIsSpace) {
+    std::string value;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '%' && i + 2 < text.size() && std::isxdigit(static_cast<unsigned char>(text[i + 1])) &&
+            std::isxdigit(static_cast<unsigned char>(text[i + 2]))) {
+            value += static_cast<char>(std::stoi(text.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else {
+            value += plusIsSpace && text[i] == '+' ? ' ' : text[i];
+        }
+    }
+    return value;
+}
+
 // The value of a query parameter, percent-decoded; empty if missing.
 std::string queryParam(const std::string& path, const std::string& name) {
     std::size_t start = path.find('?');
@@ -118,17 +133,7 @@ std::string queryParam(const std::string& path, const std::string& name) {
         const std::string pair = path.substr(start, end == std::string::npos ? std::string::npos : end - start);
         start = end;
         if (pair.rfind(name + "=", 0) != 0) continue;
-        std::string value;
-        for (std::size_t i = name.size() + 1; i < pair.size(); ++i) {
-            if (pair[i] == '%' && i + 2 < pair.size() && std::isxdigit(static_cast<unsigned char>(pair[i + 1])) &&
-                std::isxdigit(static_cast<unsigned char>(pair[i + 2]))) {
-                value += static_cast<char>(std::stoi(pair.substr(i + 1, 2), nullptr, 16));
-                i += 2;
-            } else {
-                value += pair[i] == '+' ? ' ' : pair[i];
-            }
-        }
-        return value;
+        return percentDecoded(pair.substr(name.size() + 1), true);
     }
     return "";
 }
@@ -350,8 +355,10 @@ const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::s
         {"POST", "/api/session/first-run", false, &HttpApi::firstRun},
         {"GET", "/api/wifi", true, &HttpApi::getWifi},
         {"POST", "/api/wifi/networks", true, &HttpApi::addNetwork},
+        {"DELETE", "/api/wifi/networks/*", true, &HttpApi::deleteNetwork},
         {"GET", "/api/parents", true, &HttpApi::getParents},
         {"POST", "/api/parents", true, &HttpApi::addParent},
+        {"DELETE", "/api/parents/*", true, &HttpApi::deleteParent},
         {"GET", "/api/status", true, &HttpApi::getStatus},
         {"GET", "/api/spotify", true, &HttpApi::getSpotify},
         {"DELETE", "/api/spotify", true, &HttpApi::disconnectSpotify},
@@ -489,6 +496,15 @@ HttpResponse HttpApi::addNetwork(const Call& call) {
     return invalid();
 }
 
+// The segment is the SSID, percent-encoded.
+HttpResponse HttpApi::deleteNetwork(const Call& call) {
+    switch (core_.deleteNetwork(percentDecoded(call.segment, false))) {
+        case DeleteNetworkOutcome::Ok: return noContent();
+        case DeleteNetworkOutcome::NotFound: break;
+    }
+    return notFound();
+}
+
 HttpResponse HttpApi::getParents(const Call&) {
     Json body(cJSON_CreateObject());
     cJSON* parents = cJSON_AddArrayToObject(body.get(), "parents");
@@ -516,6 +532,22 @@ HttpResponse HttpApi::addParent(const Call& call) {
         case AddParentOutcome::Invalid: break;
     }
     return invalid();
+}
+
+// The segment is the Parent's name, percent-encoded. Deleting one's own
+// account logs out: its sessions end, and the cookie is cleared.
+HttpResponse HttpApi::deleteParent(const Call& call) {
+    const std::string name = percentDecoded(call.segment, false);
+    switch (core_.deleteParent(name)) {
+        case DeleteParentOutcome::Ok: {
+            HttpResponse response = noContent();
+            if (name == *call.parent) response.setCookie = kClearCookie;
+            return response;
+        }
+        case DeleteParentOutcome::LastParent: return error(409, "last-parent");
+        case DeleteParentOutcome::NotFound: break;
+    }
+    return notFound();
 }
 
 HttpResponse HttpApi::getFirmware(const Call&) {

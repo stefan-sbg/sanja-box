@@ -20,6 +20,7 @@ public:
     SessionResult login(const std::string& name, const std::string& password);
     void logout(const std::string& token);
     AddParentOutcome add(const std::string& name, const std::string& password);
+    DeleteParentOutcome remove(const std::string& name);
     std::vector<std::string> names() const;
     // Removes every Parent Account and session: the box is in first run again.
     void reset();

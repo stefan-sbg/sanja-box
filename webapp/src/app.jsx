@@ -306,6 +306,43 @@ function SettingsSection({ parent, onUnauthorized }) {
 
 const MAX_PARENTS = 2;
 
+// A list entry with "Löschen" that asks before it deletes. remove() runs the
+// deletion; question is what to ask.
+function DeletableItem({ children, question, remove, messages }) {
+  const [asking, setAsking] = useState(false);
+  const action = useSubmit(async () => {
+    await remove();
+    setAsking(false);
+  }, messages);
+  return (
+    <li>
+      {children}{' '}
+      {!asking && (
+        <button type="button" class="link" onClick={() => setAsking(true)}>
+          Löschen
+        </button>
+      )}
+      {asking && (
+        <p class="buttons">
+          <span>{question}</span>
+          <button type="button" class="danger" disabled={action.busy} onClick={action.submit}>
+            Ja, löschen
+          </button>
+          <button type="button" class="secondary" onClick={() => setAsking(false)}>
+            Nein
+          </button>
+        </p>
+      )}
+      {action.error && <p class="error">{action.error}</p>}
+    </li>
+  );
+}
+
+const PARENT_DELETE_ERRORS = {
+  'last-parent': 'Das letzte Elternkonto kann nicht gelöscht werden.',
+  'not-found': 'Dieses Elternkonto gibt es nicht mehr.',
+};
+
 function Parents({ parent, onUnauthorized }) {
   const [parents, setParents] = useState(null);
 
@@ -327,12 +364,33 @@ function Parents({ parent, onUnauthorized }) {
     <section>
       <h2>Elternkonten</h2>
       <ul class="networks">
-        {parents.map((p) => (
-          <li key={p.name}>
-            {p.name}
-            {p.name === parent && <small class="inline"> (du)</small>}
-          </li>
-        ))}
+        {parents.map((p) =>
+          parents.length > 1 ? (
+            <DeletableItem
+              key={p.name}
+              question={
+                p.name === parent
+                  ? `Dein Elternkonto „${p.name}“ wirklich löschen? Du wirst danach abgemeldet.`
+                  : `Elternkonto „${p.name}“ wirklich löschen? Es wird auf allen Geräten sofort abgemeldet.`
+              }
+              remove={async () => {
+                await api.deleteParent(p.name);
+                if (p.name === parent) onUnauthorized();
+                else await reload();
+              }}
+              messages={PARENT_DELETE_ERRORS}
+            >
+              {p.name}
+              {p.name === parent && <small class="inline"> (du)</small>}
+            </DeletableItem>
+          ) : (
+            // The last Parent Account can only be removed by the reset below.
+            <li key={p.name}>
+              {p.name}
+              {p.name === parent && <small class="inline"> (du)</small>}
+            </li>
+          ),
+        )}
       </ul>
       {parents.length < MAX_PARENTS && <AddParent onAdded={reload} />}
       <p>
@@ -544,7 +602,21 @@ function Wifi({ onUnauthorized }) {
       {wifi.networks.length > 0 && (
         <ul class="networks">
           {wifi.networks.map((n) => (
-            <li key={n.ssid}>{n.ssid}</li>
+            <DeletableItem
+              key={n.ssid}
+              question={
+                wifi.networks.length === 1
+                  ? `WLAN „${n.ssid}“ wirklich löschen? Ohne gespeichertes WLAN öffnet die Box wieder den Hotspot „Sanja-Box“.`
+                  : `WLAN „${n.ssid}“ wirklich löschen? Ist die Box gerade damit verbunden, wechselt sie in ein anderes gespeichertes WLAN.`
+              }
+              remove={async () => {
+                await api.deleteNetwork(n.ssid);
+                await reload();
+              }}
+              messages={{ 'not-found': 'Dieses WLAN ist nicht mehr gespeichert.' }}
+            >
+              {n.ssid}
+            </DeletableItem>
           ))}
         </ul>
       )}
