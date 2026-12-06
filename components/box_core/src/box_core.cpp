@@ -1,16 +1,15 @@
 #include "box_core/box_core.hpp"
 
-#include <atomic>
-#include <memory>
 #include <optional>
 
-#include "battery_monitor.hpp"
 #include "card_registry.hpp"
 #include "control_mapping.hpp"
+#include "learning.hpp"
 #include "led_presenter.hpp"
 #include "networking.hpp"
 #include "parent_accounts.hpp"
 #include "playback.hpp"
+#include "power_policy.hpp"
 #include "settings_rules.hpp"
 #include "spotify_connection.hpp"
 #include "sd_folder.hpp"
@@ -24,14 +23,6 @@ constexpr std::uint32_t kBootAnimationMs = 1500;
 constexpr std::uint32_t kCardFlashMs = 600;
 constexpr std::uint32_t kVolumeShownMs = 2000;  // after the last encoder turn
 constexpr std::uint32_t kAcknowledgeMs = 600;
-constexpr std::uint32_t kLearningMs = 5 * 60 * 1000;  // a forgotten "Card hinzufügen" ends
-
-constexpr std::uint32_t kLongPressMs = 2000;    // holding the encoder this long powers off
-constexpr std::uint32_t kBatteryShownMs = 3000;  // after a tap on the encoder
-constexpr std::uint32_t kLowBatteryBlinkMs = 3000;   // the ring blinks orange this long ...
-constexpr std::uint32_t kLowBatteryEveryMs = 60000;  // ... once a minute while the battery is low
-
-constexpr std::uint32_t kMinuteMs = 60 * 1000;
 
 // What the Child does with the box: each restarts the idle time.
 bool isChildInput(const Event& event) {
@@ -52,7 +43,8 @@ struct BoxCore::Impl {
           parentAccounts(ports.storage, ports.crypto),
           networking(ports.storage, ports.network),
           spotify(ports.storage, ports.crypto, ports.clock, ports.spotifyAccounts, settings.spotify),
-          sdFolders(ports.sdFiles) {}
+          sdFolders(ports.sdFiles),
+          power(ledPresenter) {}
 
     // The Settings a Parent saved, or the defaults if they are missing or
     // no longer valid.
@@ -71,12 +63,10 @@ struct BoxCore::Impl {
     Networking networking;
     ControlMapping controlMapping;
     SpotifyConnectionKeeper spotify;
-    LearningStatus learning;
-    std::uint32_t learningSinceMs = 0;
-    std::uint32_t activeAtMs = 0;  // when the box was last in use (by the Child, a Parent or playing)
-    // Parent work outside the core that keeps the box awake (uploads).
-    std::shared_ptr<std::atomic<int>> keepAwakeHolds = std::make_shared<std::atomic<int>>(0);
+    Learning learning;
     SdFolders sdFolders;
+    PowerPolicy power;
+    bool poweredOff = false;
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
@@ -86,15 +76,12 @@ struct BoxCore::Impl {
         ledPresenter.setBase(LedPattern::Idle);
         volumePolicy.boot();
         networking.start(now());
-        activeAtMs = now();
+        power.booted(now());
     }
     void on(const CardPlaced& e) {
         const Card* card = cardRegistry.find(e.uid);
-        if (learning.state != LearningState::Off) {
+        if (learning.cardPlaced(e.uid, card)) {
             // Held for the Parent to assign; it does not play.
-            learning.state = LearningState::Placed;
-            learning.uid = e.uid;
-            learning.knownName = card ? std::optional<std::string>(card->name) : std::nullopt;
             ledPresenter.overlay(LedPattern::KnownCard, now(), kCardFlashMs);
             return;
         }
@@ -131,27 +118,18 @@ struct BoxCore::Impl {
             case ControlMapping::Gesture::None: break;
         }
         networking.tick(now());
-        if (learning.state != LearningState::Off && now() - learningSinceMs >= kLearningMs) learning = {};
-        blinkIfBatteryLow();
-        if (encoderPressedAtMs && now() - *encoderPressedAtMs >= kLongPressMs) {
-            powerOff();
-        } else if (inUse()) {
-            activeAtMs = now();
-        } else if (settings.power.autoOffMinutes != 0 &&
-                   now() - activeAtMs >= std::uint32_t{settings.power.autoOffMinutes} * kMinuteMs) {
-            powerOff();
-        }
+        learning.tick(now());
+        if (power.tick(now(), inUse(), settings.power.autoOffMinutes)) powerOff();
     }
     // The box is in use while it plays and while a Parent works with it:
-    // the setup access point is open, a Card is being learned or an upload
-    // runs.
+    // the setup access point is open or a Card is being learned (uploads
+    // keep it awake through PowerPolicy::keepAwake()).
     bool inUse() const {
-        return playback.isPlaying() || networking.status().setupAccessPointOpen || learning.state != LearningState::Off ||
-               *keepAwakeHolds > 0;
+        return playback.isPlaying() || networking.status().setupAccessPointOpen || learning.isRunning();
     }
     // A Parent uses the Web App: the box and its setup access point stay on.
     void parentActive() {
-        activeAtMs = now();
+        power.used(now());
         networking.parentActive(now());
     }
     // Shows the Parent that a button combination took effect.
@@ -225,39 +203,14 @@ struct BoxCore::Impl {
         const CardChange change = cardRegistry.save(card);
         if (change != CardChange::Created && change != CardChange::Updated) return change;
         if (reassigned) forgetPosition(card.uid);
-        if (learning.state == LearningState::Placed && learning.uid == card.uid) learning = {};
+        learning.cardSaved(card.uid);
         return change;
     }
 
-    std::optional<std::uint32_t> encoderPressedAtMs;  // while the encoder button is held
-    bool poweredOff = false;
-
-    BatteryMonitor battery;
-
-    void on(const EncoderPressed&) { encoderPressedAtMs = now(); }
-    void on(const EncoderReleased&) {
-        if (!encoderPressedAtMs) return;  // held since boot: the press that woke the box
-        encoderPressedAtMs.reset();
-        if (const auto percent = battery.percent()) ledPresenter.overlayBattery(*percent, now(), kBatteryShownMs);
-    }
-    std::optional<std::uint32_t> lowBatteryBlinkAtMs;  // next orange blink while the battery is low
-
+    void on(const EncoderPressed&) { power.encoderPressed(now()); }
+    void on(const EncoderReleased&) { power.encoderReleased(now()); }
     void on(const BatteryMeasured& e) {
-        battery.measured(e.millivolts);
-        switch (battery.charge()) {
-            case BatteryMonitor::Charge::Critical: powerOff(); return;
-            case BatteryMonitor::Charge::Low:
-                if (!lowBatteryBlinkAtMs) lowBatteryBlinkAtMs = now();
-                break;
-            case BatteryMonitor::Charge::Ok: lowBatteryBlinkAtMs.reset(); break;
-        }
-        blinkIfBatteryLow();
-    }
-
-    void blinkIfBatteryLow() {
-        if (!lowBatteryBlinkAtMs || static_cast<std::int32_t>(now() - *lowBatteryBlinkAtMs) < 0) return;
-        ledPresenter.overlay(LedPattern::BatteryLow, now(), kLowBatteryBlinkMs);
-        *lowBatteryBlinkAtMs = now() + kLowBatteryEveryMs;
+        if (!power.batteryMeasured(e.millivolts, now())) powerOff();
     }
 
     UpdateSettingsOutcome update(const Settings& changed) {
@@ -298,7 +251,7 @@ BoxCore::~BoxCore() = default;
 
 void BoxCore::handle(const Event& event) {
     if (impl_->poweredOff) return;
-    if (isChildInput(event)) impl_->activeAtMs = impl_->now();
+    if (isChildInput(event)) impl_->power.used(impl_->now());
     std::visit([this](const auto& e) { impl_->on(e); }, event);
 }
 
@@ -344,7 +297,7 @@ std::optional<std::string> BoxCore::useSession(const std::string& token) {
     return parent;
 }
 
-KeepAwake BoxCore::keepAwake() { return KeepAwake(impl_->keepAwakeHolds); }
+KeepAwake BoxCore::keepAwake() { return impl_->power.keepAwake(); }
 
 AddNetworkOutcome BoxCore::addNetwork(const std::string& ssid, const std::string& password) {
     return impl_->networking.add(ssid, password);
@@ -362,7 +315,7 @@ Settings BoxCore::settings() const { return impl_->settings; }
 
 UpdateSettingsOutcome BoxCore::updateSettings(const Settings& settings) { return impl_->update(settings); }
 
-std::optional<std::uint8_t> BoxCore::batteryPercent() const { return impl_->battery.percent(); }
+std::optional<std::uint8_t> BoxCore::batteryPercent() const { return impl_->power.batteryPercent(); }
 std::vector<CardStatus> BoxCore::cards() {
     std::vector<CardStatus> cards;
     for (const Card& card : impl_->cardRegistry.all()) {
@@ -376,13 +329,12 @@ std::vector<CardStatus> BoxCore::cards() {
 }
 
 void BoxCore::startLearning() {
-    impl_->learning = LearningStatus{LearningState::Waiting, CardUid{}, std::nullopt};
-    impl_->learningSinceMs = impl_->now();
+    impl_->learning.start(impl_->now());
 }
 
-void BoxCore::stopLearning() { impl_->learning = {}; }
+void BoxCore::stopLearning() { impl_->learning.stop(); }
 
-LearningStatus BoxCore::learning() const { return impl_->learning; }
+LearningStatus BoxCore::learning() const { return impl_->learning.status(); }
 
 CardChange BoxCore::saveCard(const Card& card) { return impl_->saveCard(card); }
 
