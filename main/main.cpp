@@ -15,6 +15,7 @@
 #include "box_core/box_core.hpp"
 #include "card_reader.hpp"
 #include "led_ring.hpp"
+#include "nvs_storage.hpp"
 #include "port_expander.hpp"
 #include "sd_card.hpp"
 #include "seed_cards.hpp"
@@ -39,6 +40,7 @@ CardReader cardReader;
 SdCard sdCard;
 AudioPlayer audioPlayer;
 SystemClock systemClock;
+NvsStorage nvsStorage;
 
 void postEvent(const sanja::Event& event) {
     if (xQueueSend(events, &event, 0) != pdTRUE) {
@@ -70,7 +72,10 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "audio player did not start");
     }
 
-    static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer}, seedCards());
+    // Without NVS the box still plays; Positions are then not remembered.
+    if (nvsStorage.init() != ESP_OK) ESP_LOGE(kTag, "NVS storage did not start");
+
+    static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer, nvsStorage}, seedCards());
     core.handle(sanja::Booted{});
 
     if (cardReader.start(postEvent) != ESP_OK) {

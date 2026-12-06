@@ -17,15 +17,16 @@
 
 // Plays MP3 files from the SD card over I2S to the MAX98357A.
 // The Box Core's commands are queued to a decoder task pinned to core 1,
-// which reads, decodes (minimp3) and writes PCM to I2S. When a track ends
-// (or cannot be read) it posts TrackEnded with the track's playId.
+// which reads, decodes (minimp3) and writes PCM to I2S. While a track plays
+// it posts PositionUpdate about twice a second; when it ends (or cannot be
+// read) it posts TrackEnded with the track's playId.
 class AudioPlayer : public sanja::Player {
 public:
     using EventSink = void (*)(const sanja::Event& event);
 
     esp_err_t start(EventSink sink);
 
-    void play(const std::string& trackPath, std::uint32_t playId) override;
+    void play(const std::string& trackPath, std::uint32_t playId, std::uint32_t offsetMs) override;
     void pause() override;
     void resume() override;
     void stop() override;
@@ -36,6 +37,7 @@ private:
     struct Command {
         enum class Type : std::uint8_t { Play, Pause, Resume, Stop } type;
         std::uint32_t playId;
+        std::uint32_t offsetMs;
         char path[kMaxPathLength];
     };
 
@@ -43,7 +45,12 @@ private:
     static void taskEntry(void* arg);
     void run();
     void apply(const Command& command);
-    void openTrack(const char* path, std::uint32_t playId);
+    void openTrack(const char* path, std::uint32_t playId, std::uint32_t offsetMs);
+    // Moves the file to about offsetMs into the audio that starts at
+    // audioStart; the input buffer holds the audio's first bytes.
+    void seek(long audioStart, std::uint32_t offsetMs);
+    void restartInputAt(long filePosition);
+    void countPlayed(int samples, int hz);
     void closeTrack();
     // Decodes one frame and writes it to I2S; false when the track is over.
     bool decodeFrame();
@@ -65,4 +72,7 @@ private:
     bool endOfFile_ = false;
     bool paused_ = false;
     std::uint32_t playId_ = 0;
+    std::uint64_t playedUs_ = 0;  // into the track, from decoded samples
+    std::uint32_t reportedMs_ = 0;  // offset of the last PositionUpdate
+    int discardFrames_ = 0;  // after a seek, until the bit reservoir refills
 };
