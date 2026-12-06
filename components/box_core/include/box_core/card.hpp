@@ -40,6 +40,9 @@ private:
 // Content made of the MP3 files in one folder on the SD card.
 struct SdFolder {
     std::string path;
+
+    friend bool operator==(const SdFolder& a, const SdFolder& b) { return a.path == b.path; }
+    friend bool operator!=(const SdFolder& a, const SdFolder& b) { return !(a == b); }
 };
 
 // Content that is a Spotify playlist, album or show, e.g. "spotify:album:...".
@@ -48,9 +51,13 @@ struct SpotifyContext {
     // The Context's name at Spotify, as the Web App looked it up when the
     // Parent assigned it; only shown, may be empty.
     std::string name = {};
+
+    // The same Context, whatever name it was shown with.
+    friend bool operator==(const SpotifyContext& a, const SpotifyContext& b) { return a.uri == b.uri; }
+    friend bool operator!=(const SpotifyContext& a, const SpotifyContext& b) { return !(a == b); }
 };
 
-// What a Card plays.
+// What a Card plays. Two Contents are equal if they play the same.
 using Content = std::variant<SdFolder, SpotifyContext>;
 
 // A known Card: its UID, the name a Parent gave it and its Content.

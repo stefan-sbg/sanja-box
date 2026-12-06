@@ -26,12 +26,6 @@ constexpr std::uint32_t kVolumeShownMs = 2000;  // after the last encoder turn
 constexpr std::uint32_t kAcknowledgeMs = 600;
 constexpr std::uint32_t kLearningMs = 5 * 60 * 1000;  // a forgotten "Card hinzufügen" ends
 
-bool sameContent(const Content& a, const Content& b) {
-    if (a.index() != b.index()) return false;
-    if (const auto* folder = std::get_if<SdFolder>(&a)) return folder->path == std::get<SdFolder>(b).path;
-    return std::get<SpotifyContext>(a).uri == std::get<SpotifyContext>(b).uri;
-}
-
 constexpr std::uint32_t kLongPressMs = 2000;    // holding the encoder this long powers off
 constexpr std::uint32_t kBatteryShownMs = 3000;  // after a tap on the encoder
 constexpr std::uint32_t kLowBatteryBlinkMs = 3000;   // the ring blinks orange this long ...
@@ -227,7 +221,7 @@ struct BoxCore::Impl {
 
     CardChange saveCard(const Card& card) {
         const Card* known = cardRegistry.find(card.uid);
-        const bool reassigned = known == nullptr || !sameContent(known->content, card.content);
+        const bool reassigned = known == nullptr || known->content != card.content;
         const CardChange change = cardRegistry.save(card);
         if (change != CardChange::Created && change != CardChange::Updated) return change;
         if (reassigned) forgetPosition(card.uid);
@@ -402,7 +396,7 @@ CardChange BoxCore::importCards(const std::vector<Card>& cards) {
     std::vector<CardUid> reassigned;
     for (const Card& card : cards) {
         const Card* known = impl_->cardRegistry.find(card.uid);
-        if (known == nullptr || !sameContent(known->content, card.content)) reassigned.push_back(card.uid);
+        if (known == nullptr || known->content != card.content) reassigned.push_back(card.uid);
     }
     const CardChange change = impl_->cardRegistry.import(cards);
     if (change != CardChange::Updated) return change;
