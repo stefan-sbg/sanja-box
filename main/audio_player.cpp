@@ -1,5 +1,6 @@
 #include "audio_player.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 #include <esp_check.h>
@@ -19,6 +20,14 @@ constexpr UBaseType_t kCommandQueueLength = 4;
 constexpr std::uint32_t kTaskStackBytes = 32 * 1024;
 constexpr UBaseType_t kTaskPriority = 5;
 constexpr BaseType_t kTaskCore = 1;
+constexpr std::uint32_t kProgressEveryMs = 500;
+
+std::size_t fileSize(FILE* file) {
+    if (std::fseek(file, 0, SEEK_END) != 0) return 0;
+    const long size = std::ftell(file);
+    std::fseek(file, 0, SEEK_SET);
+    return size > 0 ? static_cast<std::size_t>(size) : 0;
+}
 
 // Size of an ID3v2 tag at the start of the file (0 if there is none), so the
 // decoder does not have to scan through embedded cover art.
@@ -134,12 +143,17 @@ void AudioPlayer::openTrack(const char* path, std::uint32_t playId) {
         return;
     }
     ESP_LOGI(kTag, "playing %s", path);
+    audioBytes_ = fileSize(file_);
+    consumedBytes_ = 0;
+    playedFrames_ = 0;
+    reportedMs_ = 0;
     mp3dec_init(decoder_);
     inputFilled_ = 0;
     endOfFile_ = false;
     refill();
     const std::size_t skip = id3v2Size(input_, inputFilled_);
     if (skip > 0) {
+        audioBytes_ = audioBytes_ > skip ? audioBytes_ - skip : 0;
         std::fseek(file_, static_cast<long>(skip), SEEK_SET);
         inputFilled_ = 0;
         endOfFile_ = false;
@@ -178,6 +192,7 @@ bool AudioPlayer::decodeFrame() {
         inputFilled_ -= static_cast<std::size_t>(info.frame_bytes);
         std::memmove(input_, input_ + info.frame_bytes, inputFilled_);
         if (samples == 0) continue;  // skipped a non-audio frame
+        countFrame(static_cast<std::size_t>(info.frame_bytes), static_cast<std::size_t>(samples), info.hz);
 
         setSampleRate(info.hz);
         std::size_t frames = static_cast<std::size_t>(samples);
@@ -208,6 +223,20 @@ void AudioPlayer::setSampleRate(int hz) {
     }
     i2s_channel_enable(tx_);
     sampleRate_ = hz;  // also on failure, so it is not retried every frame
+}
+
+// Posts TrackProgress now and then. The track length is estimated from the
+// average bitrate so far, which also works for VBR files without a header.
+void AudioPlayer::countFrame(std::size_t frameBytes, std::size_t frames, int hz) {
+    if (hz <= 0) return;
+    consumedBytes_ += frameBytes;
+    playedFrames_ += frames;
+    const auto elapsedMs = static_cast<std::uint32_t>(playedFrames_ * 1000 / static_cast<std::uint64_t>(hz));
+    if (elapsedMs - reportedMs_ < kProgressEveryMs) return;
+    reportedMs_ = elapsedMs;
+    const std::uint64_t durationMs =
+        std::uint64_t{elapsedMs} * std::max(audioBytes_, consumedBytes_) / consumedBytes_;
+    sink_(sanja::TrackProgress{playId_, elapsedMs, static_cast<std::uint32_t>(durationMs)});
 }
 
 void AudioPlayer::trackEnded() {
