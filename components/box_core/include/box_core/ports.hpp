@@ -128,6 +128,11 @@ public:
     // Forgets the Card's Position, so its Content starts from the beginning.
     virtual void erasePosition(const CardUid& card) = 0;
 
+    // Cards: every known Card with its name and Content, in the order the
+    // Parents added them. Saved as a whole whenever a Parent changes one.
+    virtual std::vector<Card> loadCards() = 0;
+    virtual void saveCards(const std::vector<Card>& cards) = 0;
+
     // Configuration: Parent Accounts, their sessions, saved Wi-Fi networks.
     virtual std::vector<ParentAccount> loadParentAccounts() = 0;
     virtual void saveParentAccounts(const std::vector<ParentAccount>& accounts) = 0;

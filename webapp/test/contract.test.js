@@ -55,12 +55,12 @@ test('the contract has scenarios', () => {
 
 for (const scenario of contract.scenarios) {
   test(scenario.name, () => {
-    const box = createMockBox();
+    const box = createMockBox({ sd: scenario.sd });
     let sessionToken = '';
 
     scenario.steps.forEach((step, index) => {
       if (step.boxEvent) {
-        box.simulate(step.boxEvent);
+        box.simulate(step.boxEvent, step);
         return;
       }
       const { request, response: expected } = step;

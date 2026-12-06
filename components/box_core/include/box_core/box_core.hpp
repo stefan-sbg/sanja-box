@@ -30,8 +30,10 @@ public:
         Power* power = nullptr;
     };
 
-    // knownCards seeds the Card Registry. The configuration (Parent
-    // Accounts, sessions, Wi-Fi networks) is loaded from Storage.
+    // The Cards and the configuration (Parent Accounts, sessions, Wi-Fi
+    // networks) are loaded from Storage. knownCards are added to the stored
+    // Cards as if they were stored (tests set up Cards this way; the firmware
+    // passes none).
     BoxCore(Ports ports, std::vector<Card> knownCards, Settings settings = {});
     ~BoxCore();
     BoxCore(const BoxCore&) = delete;
@@ -56,6 +58,28 @@ public:
     AddNetworkOutcome addNetwork(const std::string& ssid, const std::string& password);
     std::vector<std::string> savedNetworks() const;
     NetworkStatus networkStatus() const;
+
+    // Cards.
+    // Every known Card, in the order they were added, and whether its
+    // Content is missing. Reads the SD card.
+    std::vector<CardStatus> cards();
+    // "Card hinzufügen": the next Card placed is held for assigning and does
+    // not play. Learning ends when that Card is saved, when it is stopped,
+    // or after 5 minutes.
+    void startLearning();
+    void stopLearning();
+    LearningStatus learning() const;
+    // Assigns, renames or reassigns a Card. A Card that gets different
+    // Content starts it from the beginning (its Position is discarded).
+    CardChange saveCard(const Card& card);
+    // Forgets the Card and its Position; false if the box did not know it.
+    bool deleteCard(const CardUid& uid);
+    // Saves these Cards (e.g. from an export) next to the known ones, as
+    // saveCard does; all or nothing.
+    CardChange importCards(const std::vector<Card>& cards);
+    // The SD Folders a Card can play: folders on the SD card that hold MP3
+    // files, as absolute paths in file-name order.
+    std::vector<std::string> sdFolders();
 
 private:
     struct Impl;
