@@ -18,7 +18,8 @@
 // Plays MP3 files from the SD card over I2S to the MAX98357A.
 // The Box Core's commands are queued to a decoder task pinned to core 1,
 // which reads, decodes (minimp3) and writes PCM to I2S. When a track ends
-// (or cannot be read) it posts TrackEnded with the track's playId.
+// (or cannot be read) it posts TrackEnded with the track's playId; while a
+// track plays it posts TrackProgress about twice a second.
 class AudioPlayer : public sanja::Player {
 public:
     using EventSink = void (*)(const sanja::Event& event);
@@ -50,6 +51,7 @@ private:
     void refill();
     void setSampleRate(int hz);
     void trackEnded();
+    void countFrame(std::size_t frameBytes, std::size_t frames, int hz);
 
     EventSink sink_ = nullptr;
     QueueHandle_t commands_ = nullptr;
@@ -65,4 +67,10 @@ private:
     bool endOfFile_ = false;
     bool paused_ = false;
     std::uint32_t playId_ = 0;
+
+    // Progress of the current track
+    std::size_t audioBytes_ = 0;     // file size without the ID3v2 tag
+    std::size_t consumedBytes_ = 0;  // MP3 bytes decoded so far
+    std::uint64_t playedFrames_ = 0;  // PCM frames (per channel) written so far
+    std::uint32_t reportedMs_ = 0;   // elapsed time last posted
 };

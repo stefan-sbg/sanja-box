@@ -3,13 +3,15 @@
 #include <driver/i2c_master.h>
 #include <esp_err.h>
 
-// PCA9555 port expander. For now it only switches the peripheral power line
-// on and keeps the speaker amp off; buttons and headphone detection follow in
-// later tickets.
+// PCA9555 port expander: switches the peripheral power line and the speaker
+// amp, and reads the buttons.
 class PortExpander {
 public:
     esp_err_t init();
     esp_err_t setOutput(int channel, bool high);
+    // Levels of all 16 channels, bit n = channel 100 + n. Reading also
+    // releases the expander's INT line.
+    esp_err_t readInputs(uint16_t& levels);
 
 private:
     esp_err_t writeRegister(uint8_t reg, uint8_t value);

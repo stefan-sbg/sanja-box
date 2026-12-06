@@ -30,6 +30,23 @@ struct TrackEnded {
     std::uint32_t playId;
 };
 
-using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded>;
+// The Child's playback buttons on the box.
+enum class Button : std::uint8_t { Prev, PlayPause, Next };
+
+// The Child pressed a button (reported once per press, debounced).
+struct ButtonPressed {
+    Button button;
+};
+
+// How far the Player has got in the track it was told to play with this
+// playId. Reported now and then while the track plays. durationMs is the
+// Player's estimate of the track length, 0 while it does not know it yet.
+struct TrackProgress {
+    std::uint32_t playId;
+    std::uint32_t elapsedMs;
+    std::uint32_t durationMs;
+};
+
+using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, ButtonPressed, TrackProgress>;
 
 }  // namespace sanja

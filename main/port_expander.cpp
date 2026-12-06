@@ -5,6 +5,7 @@
 #include "board.hpp"
 
 namespace {
+constexpr uint8_t kRegInput0 = 0x00;
 constexpr uint8_t kRegOutput0 = 0x02;
 constexpr uint8_t kRegConfig0 = 0x06;
 constexpr int kTimeoutMs = 50;
@@ -44,4 +45,14 @@ esp_err_t PortExpander::setOutput(int channel, bool high) {
 esp_err_t PortExpander::writeRegister(uint8_t reg, uint8_t value) {
     const uint8_t data[2] = {reg, value};
     return i2c_master_transmit(device_, data, sizeof(data), kTimeoutMs);
+}
+
+esp_err_t PortExpander::readInputs(uint16_t& levels) {
+    // One two-byte read from input port 0 auto-increments to input port 1.
+    const uint8_t reg = kRegInput0;
+    uint8_t data[2] = {};
+    ESP_RETURN_ON_ERROR(i2c_master_transmit_receive(device_, &reg, 1, data, sizeof(data), kTimeoutMs), "expander",
+                        "input");
+    levels = static_cast<uint16_t>(data[0] | (data[1] << 8));
+    return ESP_OK;
 }

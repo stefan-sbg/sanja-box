@@ -13,6 +13,7 @@
 #include "board.hpp"
 #include "audio_player.hpp"
 #include "box_core/box_core.hpp"
+#include "buttons.hpp"
 #include "card_reader.hpp"
 #include "led_ring.hpp"
 #include "port_expander.hpp"
@@ -38,6 +39,7 @@ LedRing ledRing;
 CardReader cardReader;
 SdCard sdCard;
 AudioPlayer audioPlayer;
+Buttons buttons;
 SystemClock systemClock;
 
 void postEvent(const sanja::Event& event) {
@@ -75,6 +77,9 @@ extern "C" void app_main(void) {
 
     if (cardReader.start(postEvent) != ESP_OK) {
         ESP_LOGE(kTag, "RC522 card reader did not start");
+    }
+    if (buttons.start(portExpander, postEvent) != ESP_OK) {
+        ESP_LOGE(kTag, "buttons did not start");
     }
 
     // The image booted far enough to run the core: keep it (OTA rollback).
