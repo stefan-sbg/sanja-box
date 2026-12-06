@@ -52,7 +52,7 @@ protected:
     void SetUp() override { sd.folders["/bobo"] = {SdEntry{"01 a.mp3", false}, SdEntry{"02 b.mp3", false}}; }
 
     void boot(Settings settings = {}) {
-        core.emplace(BoxCore::Ports{led, clock, sd, player, audio, storage, power},
+        core.emplace(BoxCore::Ports{led, clock, sd, player, audio, storage, &power},
                      std::vector<Card>{Card{kBoboUid, "Bobo", SdFolder{"/bobo"}}}, settings);
         core->handle(Booted{});
     }
@@ -154,6 +154,89 @@ TEST_F(PowerTest, AfterPoweringOffTheBoxDoesNothingMore) {
 
     EXPECT_EQ(power.powerOffs, 1);
     EXPECT_TRUE(player.commands.empty());
+}
+
+// Auto-off
+
+TEST_F(PowerTest, TheBoxPowersOffAfterTenMinutesWithoutPlayback) {
+    boot();
+
+    advance(10 * kMinuteMs - 20);
+    EXPECT_EQ(power.powerOffs, 0);
+
+    advance(20);
+    EXPECT_EQ(power.powerOffs, 1);
+}
+
+TEST_F(PowerTest, TheBoxNeverPowersOffWhilePlaying) {
+    boot();
+    handle(CardPlaced{kBoboUid});
+
+    advance(60 * kMinuteMs);
+
+    EXPECT_EQ(power.powerOffs, 0);
+}
+
+TEST_F(PowerTest, TheIdleTimeCountsFromWhenPlaybackPaused) {
+    boot();
+    handle(CardPlaced{kBoboUid});
+    advance(30 * kMinuteMs);
+    handle(CardRemoved{});
+
+    advance(10 * kMinuteMs - 20);
+    EXPECT_EQ(power.powerOffs, 0);
+
+    advance(20);
+    EXPECT_EQ(power.powerOffs, 1);
+}
+
+TEST_F(PowerTest, TheIdleTimeCountsFromWhenTheContentEnded) {
+    sd.folders["/bobo"] = {SdEntry{"01 a.mp3", false}};
+    boot();
+    handle(CardPlaced{kBoboUid});
+    advance(30 * kMinuteMs);
+    handle(TrackEnded{player.lastPlayId});
+
+    advance(10 * kMinuteMs - 20);
+    EXPECT_EQ(power.powerOffs, 0);
+
+    advance(20);
+    EXPECT_EQ(power.powerOffs, 1);
+}
+
+TEST_F(PowerTest, TheChildUsingTheBoxRestartsTheIdleTime) {
+    boot();
+    advance(9 * kMinuteMs);
+    handle(EncoderTurned{1});
+    advance(9 * kMinuteMs);
+    tap();
+    advance(9 * kMinuteMs);
+    handle(ButtonPressed{Button::Next});
+    advance(9 * kMinuteMs);
+    handle(CardPlaced{CardUid{0xDE, 0xAD, 0xBE, 0xEF}});  // unknown Card
+    advance(9 * kMinuteMs);
+
+    EXPECT_EQ(power.powerOffs, 0);
+}
+
+TEST_F(PowerTest, TheIdleTimeIsASetting) {
+    Settings settings;
+    settings.power.autoOffMinutes = 3;
+    boot(settings);
+
+    advance(3 * kMinuteMs);
+
+    EXPECT_EQ(power.powerOffs, 1);
+}
+
+TEST_F(PowerTest, AnIdleTimeOfZeroNeverPowersOff) {
+    Settings settings;
+    settings.power.autoOffMinutes = 0;
+    boot(settings);
+
+    advance(120 * kMinuteMs);
+
+    EXPECT_EQ(power.powerOffs, 0);
 }
 
 }  // namespace

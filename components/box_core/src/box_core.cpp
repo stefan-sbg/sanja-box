@@ -17,10 +17,14 @@ constexpr std::uint32_t kVolumeShownMs = 2000;  // after the last encoder turn
 constexpr std::uint32_t kLongPressMs = 2000;    // holding the encoder this long powers off
 constexpr std::uint32_t kBatteryShownMs = 3000;  // after a tap on the encoder
 
-class NoPower : public Power {
-public:
-    void powerOff() override {}
-};
+constexpr std::uint32_t kMinuteMs = 60 * 1000;
+
+// What the Child does with the box: each restarts the idle time.
+bool isChildInput(const Event& event) {
+    return std::holds_alternative<CardPlaced>(event) || std::holds_alternative<CardRemoved>(event) ||
+           std::holds_alternative<ButtonPressed>(event) || std::holds_alternative<EncoderTurned>(event) ||
+           std::holds_alternative<EncoderPressed>(event) || std::holds_alternative<EncoderReleased>(event);
+}
 }  // namespace
 
 struct BoxCore::Impl {
@@ -29,13 +33,16 @@ struct BoxCore::Impl {
           cardRegistry(std::move(knownCards)),
           ledPresenter(ports.led),
           playback(ports.sdFiles, ports.player, ports.storage),
-          volumePolicy(ports.audioOutput, settings.volume) {}
+          volumePolicy(ports.audioOutput, settings.volume),
+          powerSettings(settings.power) {}
 
     Ports ports;
     CardRegistry cardRegistry;
     LedPresenter ledPresenter;
     Playback playback;
     VolumePolicy volumePolicy;
+    PowerSettings powerSettings;
+    std::uint32_t activeAtMs = 0;  // when the box last played or the Child last used it
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
@@ -43,6 +50,7 @@ struct BoxCore::Impl {
         ledPresenter.overlay(LedPattern::Boot, now(), kBootAnimationMs);
         ledPresenter.setBase(LedPattern::Idle);
         volumePolicy.boot();
+        activeAtMs = now();
     }
     void on(const CardPlaced& e) {
         const Card* card = cardRegistry.find(e.uid);
@@ -56,7 +64,14 @@ struct BoxCore::Impl {
     }
     void on(const TimeTick&) {
         ledPresenter.tick(now());
-        if (encoderPressedAtMs && now() - *encoderPressedAtMs >= kLongPressMs) powerOff();
+        if (encoderPressedAtMs && now() - *encoderPressedAtMs >= kLongPressMs) {
+            powerOff();
+        } else if (playback.isPlaying()) {
+            activeAtMs = now();
+        } else if (powerSettings.autoOffMinutes != 0 &&
+                   now() - activeAtMs >= std::uint32_t{powerSettings.autoOffMinutes} * kMinuteMs) {
+            powerOff();
+        }
     }
     void on(const TrackEnded& e) {
         playback.trackEnded(e.playId);
@@ -97,10 +112,11 @@ struct BoxCore::Impl {
 
     // The one way off: the Position is kept before the power goes.
     void powerOff() {
+        if (ports.power == nullptr) return;
         poweredOff = true;
         playback.powerOff();
         ledPresenter.off();
-        ports.power.powerOff();
+        ports.power->powerOff();
     }
 
     // The ring shows the track progress while a track is playing or paused.
@@ -115,13 +131,9 @@ BoxCore::BoxCore(Ports ports, std::vector<Card> knownCards, Settings settings)
 
 BoxCore::~BoxCore() = default;
 
-Power& BoxCore::noPower() {
-    static NoPower none;
-    return none;
-}
-
 void BoxCore::handle(const Event& event) {
     if (impl_->poweredOff) return;
+    if (isChildInput(event)) impl_->activeAtMs = impl_->now();
     std::visit([this](const auto& e) { impl_->on(e); }, event);
 }
 
