@@ -3,6 +3,7 @@
 # library for the host tests (test/host). It must not depend on ESP-IDF.
 set(BOX_CORE_SOURCES
     src/box_core.cpp
+    src/card_registry.cpp
     src/led_presenter.cpp
 )
 
