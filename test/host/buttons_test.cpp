@@ -46,7 +46,11 @@ protected:
         core.handle(Booted{});
     }
 
-    void press(Button button) { core.handle(ButtonPressed{button}); }
+    // A press and its release, as the buttons report a short press.
+    void press(Button button) {
+        core.handle(ButtonPressed{button});
+        core.handle(ButtonReleased{button});
+    }
     void played(std::uint32_t elapsedMs) { core.handle(TrackProgress{player.lastPlayId, elapsedMs, 60000}); }
 
     // Places Bobo and lets it play into its second track.

@@ -8,6 +8,7 @@
 #include "box_core/card.hpp"
 #include "box_core/configuration.hpp"
 #include "box_core/events.hpp"
+#include "box_core/now_playing.hpp"
 #include "box_core/ports.hpp"
 #include "box_core/sd.hpp"
 #include "box_core/settings.hpp"
@@ -45,6 +46,9 @@ public:
 
     void handle(const Event& event);
 
+    // What the box is doing ("Jetzt" in the Web App).
+    NowPlaying nowPlaying() const;
+
     // --- Configuration input (from the HTTP API) ---
 
     // Parent Accounts and sessions.
@@ -54,6 +58,10 @@ public:
     SessionResult createFirstParent(const std::string& name, const std::string& password);
     SessionResult login(const std::string& name, const std::string& password);
     void logout(const std::string& token);
+    // Adds another Parent Account with the same rights (at most two in all).
+    AddParentOutcome addParent(const std::string& name, const std::string& password);
+    // The names of the Parent Accounts, oldest first.
+    std::vector<std::string> parentNames() const;
     // The name of the Parent the session belongs to, or nothing if the token
     // is not a valid session.
     std::optional<std::string> parentOfSession(const std::string& token) const;

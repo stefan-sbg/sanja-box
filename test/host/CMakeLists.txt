@@ -40,6 +40,8 @@ add_executable(box_core_tests
     volume_test.cpp
     parent_accounts_test.cpp
     wifi_setup_test.cpp
+    button_combinations_test.cpp
+    now_playing_test.cpp
     spotify_connection_test.cpp
     cards_test.cpp
     power_test.cpp

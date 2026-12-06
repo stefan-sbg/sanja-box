@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "box_core/card.hpp"
+#include "box_core/now_playing.hpp"
 #include "box_core/ports.hpp"
 #include "position_keeper.hpp"
 
@@ -44,6 +45,10 @@ public:
     bool hasTrack() const { return state_ != State::Stopped; }
     // How far the current track has played, 0..1000; 0 without a track.
     std::uint16_t progressPerMille() const;
+    // The state and track; the Card's name is left for the caller.
+    NowPlaying nowPlaying() const;
+    // The Card whose Content is playing or paused.
+    const CardUid& card() const { return cardUid_; }
 
 private:
     enum class State { Stopped, Playing, Paused };

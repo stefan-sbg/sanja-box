@@ -11,7 +11,8 @@
     "response.body: omitted = no body. Objects must have exactly the listed keys. '$string', '$boolean' and '$number' match any value of that type.",
     "boxEvent sdCardFull: the SD card has no free space left; on a fresh box it has plenty.",
     "request.path: '{state}' is replaced by the state parameter of the authorization URL (body.url) in the last response that had one.",
-    "response.location: the Location header of a redirect; omitted = none."
+    "response.location: the Location header of a redirect; omitted = none.",
+    "status.battery is null until the box has measured its battery, then {percent}. boxEvent batteryMeasured carries the cell's millivolts."
   ],
   "scenarios": [
     {
@@ -953,6 +954,127 @@
         {
           "request": { "method": "GET", "path": "/api/firmware" },
           "response": { "status": 200, "body": { "version": "$string" } }
+        }
+      ]
+    },
+    {
+      "name": "A logged-in Parent adds the second Parent Account with the same rights",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/parents" },
+          "response": { "status": 200, "body": { "parents": [{ "name": "Mama" }] } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 201, "body": { "name": "Papa" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session", "session": "none", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 200, "session": "set", "body": { "parent": "Papa" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/parents" },
+          "response": { "status": 200, "body": { "parents": [{ "name": "Mama" }, { "name": "Papa" }] } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [], "state": "not-configured", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "The box has at most two Parent Accounts, each with its own name",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Mama", "password": "anderes12" } },
+          "response": { "status": 409, "body": { "error": "name-taken" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Papa", "password": "kurz" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "rawBody": "{nicht json" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 201, "body": { "name": "Papa" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Oma", "password": "omapass12" } },
+          "response": { "status": 409, "body": { "error": "full" } }
+        }
+      ]
+    },
+    {
+      "name": "Parent Accounts and the status need a login",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/parents", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "session": "none", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/status", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "Jetzt shows the Card and track that play",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/status" },
+          "response": { "status": 200, "body": { "state": "stopped", "card": null, "track": null, "battery": null } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        { "boxEvent": "cardPlaced", "uid": "04112233445566" },
+        {
+          "request": { "method": "GET", "path": "/api/status" },
+          "response": { "status": 200, "body": { "state": "playing", "card": { "name": "Bobo" }, "track": { "name": "01 Anfang.mp3", "number": 1, "count": 2, "elapsedMs": "$number", "durationMs": "$number" }, "battery": null } }
+        },
+        { "boxEvent": "cardRemoved" },
+        {
+          "request": { "method": "GET", "path": "/api/status" },
+          "response": { "status": 200, "body": { "state": "paused", "card": { "name": "Bobo" }, "track": { "name": "01 Anfang.mp3", "number": 1, "count": 2, "elapsedMs": "$number", "durationMs": "$number" }, "battery": null } }
+        }
+      ]
+    },
+    {
+      "name": "Jetzt shows the battery level once the box has measured it",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/status" },
+          "response": { "status": 200, "body": { "state": "stopped", "card": null, "track": null, "battery": null } }
+        },
+        { "boxEvent": "batteryMeasured", "millivolts": 3300 },
+        {
+          "request": { "method": "GET", "path": "/api/status" },
+          "response": { "status": 200, "body": { "state": "stopped", "card": null, "track": null, "battery": { "percent": "$number" } } }
         }
       ]
     },

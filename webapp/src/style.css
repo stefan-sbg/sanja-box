@@ -160,6 +160,42 @@ button.danger {
   padding-left: 1.2rem;
 }
 
+nav {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+nav a {
+  flex: 1;
+  text-align: center;
+  padding: 0.5rem;
+  border-radius: 8px;
+  color: var(--accent);
+  text-decoration: none;
+  border: 1px solid var(--border);
+  background: white;
+}
+
+nav a.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+.status dt {
+  font-weight: 600;
+  margin-top: 0.6rem;
+}
+
+.status dd {
+  margin: 0;
+}
+
+small.inline {
+  display: inline;
+}
+
 progress {
   display: block;
   width: 100%;
@@ -169,10 +205,6 @@ progress {
 input[type='range'] {
   padding: 0.6rem 0;
   border: none;
-}
-
-section + section {
-  margin-top: 1rem;
 }
 
 .saved {

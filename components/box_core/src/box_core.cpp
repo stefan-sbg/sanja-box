@@ -4,6 +4,7 @@
 
 #include "battery_monitor.hpp"
 #include "card_registry.hpp"
+#include "control_mapping.hpp"
 #include "led_presenter.hpp"
 #include "networking.hpp"
 #include "parent_accounts.hpp"
@@ -20,6 +21,7 @@ namespace {
 constexpr std::uint32_t kBootAnimationMs = 1500;
 constexpr std::uint32_t kCardFlashMs = 600;
 constexpr std::uint32_t kVolumeShownMs = 2000;  // after the last encoder turn
+constexpr std::uint32_t kAcknowledgeMs = 600;
 constexpr std::uint32_t kLearningMs = 5 * 60 * 1000;  // a forgotten "Card hinzufügen" ends
 
 bool sameContent(const Content& a, const Content& b) {
@@ -71,6 +73,7 @@ struct BoxCore::Impl {
     VolumePolicy volumePolicy;
     ParentAccounts parentAccounts;
     Networking networking;
+    ControlMapping controlMapping;
     SpotifyConnectionKeeper spotify;
     LearningStatus learning;
     std::uint32_t learningSinceMs = 0;
@@ -107,6 +110,17 @@ struct BoxCore::Impl {
     }
     void on(const TimeTick&) {
         ledPresenter.tick(now());
+        switch (controlMapping.tick(now())) {
+            case ControlMapping::Gesture::OpenAccessPoint:
+                networking.openAccessPointOnDemand(now());
+                acknowledge();
+                break;
+            case ControlMapping::Gesture::ResetParentAccounts:
+                parentAccounts.reset();
+                acknowledge();
+                break;
+            case ControlMapping::Gesture::None: break;
+        }
         networking.tick(now());
         if (learning.state != LearningState::Off && now() - learningSinceMs >= kLearningMs) learning = {};
         blinkIfBatteryLow();
@@ -119,11 +133,14 @@ struct BoxCore::Impl {
             powerOff();
         }
     }
+    // Shows the Parent that a button combination took effect.
+    void acknowledge() { ledPresenter.overlay(LedPattern::Acknowledge, now(), kAcknowledgeMs); }
     void on(const TrackEnded& e) {
         playback.trackEnded(e.playId);
         showPlayback();
     }
     void on(const ButtonPressed& e) {
+        if (!controlMapping.pressed(e.button, now())) return;
         switch (e.button) {
             case Button::PlayPause: playback.playPause(); break;
             case Button::Prev: playback.previous(); break;
@@ -131,6 +148,7 @@ struct BoxCore::Impl {
         }
         showPlayback();
     }
+    void on(const ButtonReleased& e) { controlMapping.released(e.button, now()); }
     void on(const TrackProgress& e) {
         playback.trackProgress(e.playId, e.elapsedMs, e.durationMs);
         showPlayback();
@@ -238,6 +256,14 @@ void BoxCore::handle(const Event& event) {
     std::visit([this](const auto& e) { impl_->on(e); }, event);
 }
 
+NowPlaying BoxCore::nowPlaying() const {
+    NowPlaying now = impl_->playback.nowPlaying();
+    if (now.state != NowPlaying::State::Stopped) {
+        if (const Card* card = impl_->cardRegistry.find(impl_->playback.card())) now.cardName = card->name;
+    }
+    return now;
+}
+
 bool BoxCore::isFirstRun() const { return impl_->parentAccounts.isFirstRun(); }
 
 SessionResult BoxCore::createFirstParent(const std::string& name, const std::string& password) {
@@ -249,6 +275,12 @@ SessionResult BoxCore::login(const std::string& name, const std::string& passwor
 }
 
 void BoxCore::logout(const std::string& token) { impl_->parentAccounts.logout(token); }
+
+AddParentOutcome BoxCore::addParent(const std::string& name, const std::string& password) {
+    return impl_->parentAccounts.add(name, password);
+}
+
+std::vector<std::string> BoxCore::parentNames() const { return impl_->parentAccounts.names(); }
 
 std::optional<std::string> BoxCore::parentOfSession(const std::string& token) const {
     return impl_->parentAccounts.parentOfSession(token);

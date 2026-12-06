@@ -58,9 +58,9 @@ void Buttons::run() {
 void Buttons::sample(std::uint16_t levels) {
     const std::uint16_t raw = static_cast<std::uint16_t>(~levels) & kButtonMask;  // active low
     if (!baselineTaken_) {
-        // A button held at boot is not a press. The encoder button that woke
-        // the box is usually still held; its release goes to the core,
-        // which ignores a release without a press.
+        // A button held at boot is not a press. Its release still goes to
+        // the core, which ignores a release without a press (e.g. the
+        // encoder button that woke the box).
         pressed_ = candidate_ = raw;
         baselineTaken_ = true;
         return;
@@ -76,6 +76,9 @@ void Buttons::sample(std::uint16_t levels) {
     const std::uint16_t newlyPressed = raw & static_cast<std::uint16_t>(~pressed_);
     const std::uint16_t newlyReleased = pressed_ & static_cast<std::uint16_t>(~raw);
     pressed_ = raw;
+    for (const auto& mapping : kButtons) {
+        if (newlyReleased & mapping.bit) sink_(sanja::ButtonReleased{mapping.button});
+    }
     for (const auto& mapping : kButtons) {
         if (newlyPressed & mapping.bit) sink_(sanja::ButtonPressed{mapping.button});
     }
