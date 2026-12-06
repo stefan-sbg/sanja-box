@@ -198,6 +198,11 @@ folder that holds them.
 4. The box joins it and the app says so. The access point closes a minute
    later. Back on the home Wi-Fi, open `http://sanja-box.local` and log in.
 
+The setup access point closes after 10 minutes without a Parent using the
+Web App (any request with a session, first run or login restarts the 10
+minutes), also on a box with no network saved; Prev + Next held for 5 s open
+it again.
+
 A box with a saved network never opens the access point by itself, so SD
 playback is undisturbed when no known network is in range. Every API call
 except `GET /api/session`, login and first run needs a login, also over the
@@ -218,7 +223,8 @@ in for about a year. Its sections:
   second Parent Account with the same rights; the box has at most two.
   Networks and Parent Accounts can be deleted after a confirmation. Deleting
   the network the box is on moves it to another saved one; deleting the last
-  one opens the setup access point as on a fresh box. Deleting a Parent
+  one opens the setup access point as on a fresh box (it closes after 10
+  minutes without a Parent using the Web App). Deleting a Parent
   Account ends its sessions at once (your own logs you out); the last one can
   only be removed by the button-combination reset.
 
@@ -226,7 +232,7 @@ Button combinations on the box (the ring flashes white when one takes effect):
 
 | Hold | For | Does |
 | --- | --- | --- |
-| Prev + Next | 5 s | Opens the setup access point **Sanja-Box** for 10 minutes, e.g. to add a network on the road. |
+| Prev + Next | 5 s | Opens the setup access point **Sanja-Box** for 10 minutes (without a Parent using the Web App), e.g. to add a network on the road, or again on a box without networks. |
 | Prev + Play-Pause + Next | 10 s | Deletes both Parent Accounts and all sessions; the next visit to the Web App is a first run. Cards, Positions, Wi-Fi networks and the SD card stay. |
 
 A press while another button is already held belongs to a combination and

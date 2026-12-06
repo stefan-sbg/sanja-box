@@ -91,7 +91,7 @@ struct BoxCore::Impl {
         ledPresenter.overlay(LedPattern::Boot, now(), kBootAnimationMs);
         ledPresenter.setBase(LedPattern::Idle);
         volumePolicy.boot();
-        networking.start();
+        networking.start(now());
         activeAtMs = now();
     }
     void on(const CardPlaced& e) {
@@ -154,6 +154,11 @@ struct BoxCore::Impl {
     bool inUse() const {
         return playback.isPlaying() || networking.status().setupAccessPointOpen || learning.state != LearningState::Off ||
                *keepAwakeHolds > 0;
+    }
+    // A Parent uses the Web App: the box and its setup access point stay on.
+    void parentActive() {
+        activeAtMs = now();
+        networking.parentActive(now());
     }
     // Shows the Parent that a button combination took effect.
     void acknowledge() { ledPresenter.overlay(LedPattern::Acknowledge, now(), kAcknowledgeMs); }
@@ -314,11 +319,15 @@ NowPlaying BoxCore::nowPlaying() const {
 bool BoxCore::isFirstRun() const { return impl_->parentAccounts.isFirstRun(); }
 
 SessionResult BoxCore::createFirstParent(const std::string& name, const std::string& password) {
-    return impl_->parentAccounts.createFirst(name, password);
+    SessionResult result = impl_->parentAccounts.createFirst(name, password);
+    if (result.outcome == SessionResult::Outcome::Ok) impl_->parentActive();
+    return result;
 }
 
 SessionResult BoxCore::login(const std::string& name, const std::string& password) {
-    return impl_->parentAccounts.login(name, password);
+    SessionResult result = impl_->parentAccounts.login(name, password);
+    if (result.outcome == SessionResult::Outcome::Ok) impl_->parentActive();
+    return result;
 }
 
 void BoxCore::logout(const std::string& token) { impl_->parentAccounts.logout(token); }
@@ -337,7 +346,7 @@ std::optional<std::string> BoxCore::parentOfSession(const std::string& token) co
 
 std::optional<std::string> BoxCore::useSession(const std::string& token) {
     std::optional<std::string> parent = impl_->parentAccounts.parentOfSession(token);
-    if (parent) impl_->activeAtMs = impl_->now();
+    if (parent) impl_->parentActive();
     return parent;
 }
 
@@ -347,7 +356,9 @@ AddNetworkOutcome BoxCore::addNetwork(const std::string& ssid, const std::string
     return impl_->networking.add(ssid, password);
 }
 
-DeleteNetworkOutcome BoxCore::deleteNetwork(const std::string& ssid) { return impl_->networking.remove(ssid); }
+DeleteNetworkOutcome BoxCore::deleteNetwork(const std::string& ssid) {
+    return impl_->networking.remove(ssid, impl_->now());
+}
 
 std::vector<std::string> BoxCore::savedNetworks() const { return impl_->networking.ssids(); }
 

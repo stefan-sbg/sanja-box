@@ -86,7 +86,9 @@ public:
     AddNetworkOutcome addNetwork(const std::string& ssid, const std::string& password);
     // Forgets a saved network. The box leaves it if connected to it and
     // joins the strongest remaining one; with none left, it opens the setup
-    // access point as on a fresh box.
+    // access point as on a fresh box. The setup access point closes after
+    // 10 minutes without a Parent using the Web App (useSession(), first
+    // run, login), however it was opened.
     DeleteNetworkOutcome deleteNetwork(const std::string& ssid);
     std::vector<std::string> savedNetworks() const;
     NetworkStatus networkStatus() const;
