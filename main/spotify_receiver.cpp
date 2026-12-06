@@ -242,7 +242,16 @@ void SpotifyReceiverAdapter::onEvent(int type, std::uint32_t value, std::uint32_
         case EventType::DEPLETED:
             if (!stopped_.load() && sink_ != nullptr) sink_(sanja::SpotifyContextEnded{});
             break;
-        default: break;  // DISC (another device took over) is ticket #32
+        case EventType::DISC: {
+            // Another device took over the Child's Spotify Account; cspot
+            // has stopped its track player. Nothing reaches the speaker
+            // until the Web API starts a Context on the box again.
+            const bool wasPlaying = !stopped_.exchange(true);
+            paused_ = true;
+            if (wasPlaying && sink_ != nullptr) sink_(sanja::SpotifyTakenOver{});
+            break;
+        }
+        default: break;
     }
 }
 
