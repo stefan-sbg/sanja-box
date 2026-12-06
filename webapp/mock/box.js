@@ -58,14 +58,6 @@ function parseObject(body) {
 }
 
 const isString = (value) => typeof value === 'string';
-// A percent-encoded path segment; undefined if malformed.
-function decoded(segment) {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return undefined;
-  }
-}
 const validAccount = (name, password) =>
   name.length >= 1 && name.length <= 32 && password.length >= 8 && password.length <= 64;
 const isWhole = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
@@ -304,19 +296,6 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       state = 'connecting';
       return json(201, { ssid: input.ssid });
     },
-    // The segment is the SSID, percent-encoded. The box leaves a deleted
-    // network it is on (networkDisconnected); with none left, it opens the
-    // setup access point as on a fresh box.
-    'DELETE /api/wifi/networks/*': ({ segment }) => {
-      const index = networks.findIndex((n) => n.ssid === decoded(segment));
-      if (index < 0) return error(404, 'not-found');
-      networks.splice(index, 1);
-      if (networks.length === 0) {
-        state = 'not-configured';
-        accessPoint = true;
-      }
-      return { status: 204 };
-    },
     'GET /api/parents': () => json(200, { parents: accounts.map(({ name }) => ({ name })) }),
     'POST /api/parents': ({ body }) => {
       const input = parseObject(body);
@@ -326,17 +305,6 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       if (accounts.length >= MAX_PARENTS) return error(409, 'full');
       accounts.push({ name: input.name, password: input.password });
       return json(201, { name: input.name });
-    },
-    // The segment is the Parent's name, percent-encoded. All of the
-    // account's sessions end; deleting one's own logs out.
-    'DELETE /api/parents/*': ({ segment, parent }) => {
-      const name = decoded(segment);
-      const index = accounts.findIndex((a) => a.name === name);
-      if (index < 0) return error(404, 'not-found');
-      if (accounts.length === 1) return error(409, 'last-parent');
-      accounts.splice(index, 1);
-      for (const [token, owner] of sessions) if (owner === name) sessions.delete(token);
-      return name === parent ? { status: 204, setCookie: CLEAR_COOKIE } : { status: 204 };
     },
     'GET /api/status': () => json(200, status()),
     'GET /api/firmware': () => json(200, { version }),
@@ -433,28 +401,6 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       }
       return json(200, { imported: imported.length });
     },
-    'PUT /api/cards/*': ({ body, segment }) => {
-      const uid = normalUid(segment);
-      const card = cardInput(parseObject(body));
-      if (!uid || !card) return error(400, 'invalid');
-      const known = findCard(uid);
-      if (known) {
-        // Reassigning discards the Position on the box; the mock keeps none.
-        Object.assign(known, card);
-      } else {
-        if (cards.length >= MAX_CARDS) return error(409, 'full');
-        cards.push({ uid, ...card });
-      }
-      if (learning.state === 'placed' && learning.uid === uid) learning = { state: 'off' };
-      return json(known ? 200 : 201, cardStatus(findCard(uid)));
-    },
-    'DELETE /api/cards/*': ({ segment }) => {
-      const uid = normalUid(segment);
-      const index = cards.findIndex((c) => c.uid === uid);
-      if (!uid || index < 0) return error(404, 'not-found');
-      cards.splice(index, 1);
-      return { status: 204 };
-    },
     'GET /api/sd/folders': () =>
       json(200, {
         folders: Object.keys(sd)
@@ -482,9 +428,66 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
   const folderExists = (name) => validName(name, MAX_FOLDER_NAME_BYTES) && rootFolders().includes(name);
   const visibleFiles = (name) => (sd[`/${name}`] ?? []).filter((file) => !file.startsWith('.'));
 
-  // SD Folders. Routes with path parameters ({}), which arrive decoded. The
-  // upload route streams on the box; here its body is a string or Buffer.
-  const sdRoutes = [
+  // Routes with path parameters ({}), which arrive decoded. The SD upload
+  // route streams on the box; here its body is a string or Buffer.
+  const paramRoutes = [
+    {
+      // The parameter is the SSID. The box leaves a deleted
+      // network it is on (networkDisconnected); with none left, it opens the
+      // setup access point as on a fresh box.
+      route: 'DELETE /api/wifi/networks/{}',
+      handler: ({ params: [ssid] }) => {
+        const index = networks.findIndex((n) => n.ssid === ssid);
+        if (index < 0) return error(404, 'not-found');
+        networks.splice(index, 1);
+        if (networks.length === 0) {
+          state = 'not-configured';
+          accessPoint = true;
+        }
+        return { status: 204 };
+      },
+    },
+    {
+      // The parameter is the Parent's name. All of the
+      // account's sessions end; deleting one's own logs out.
+      route: 'DELETE /api/parents/{}',
+      handler: ({ params: [name], parent }) => {
+        const index = accounts.findIndex((a) => a.name === name);
+        if (index < 0) return error(404, 'not-found');
+        if (accounts.length === 1) return error(409, 'last-parent');
+        accounts.splice(index, 1);
+        for (const [token, owner] of sessions) if (owner === name) sessions.delete(token);
+        return name === parent ? { status: 204, setCookie: CLEAR_COOKIE } : { status: 204 };
+      },
+    },
+    {
+      route: 'PUT /api/cards/{}',
+      handler: ({ params: [uidHex], body }) => {
+        const uid = normalUid(uidHex);
+        const card = cardInput(parseObject(body));
+        if (!uid || !card) return error(400, 'invalid');
+        const known = findCard(uid);
+        if (known) {
+          // Reassigning discards the Position on the box; the mock keeps none.
+          Object.assign(known, card);
+        } else {
+          if (cards.length >= MAX_CARDS) return error(409, 'full');
+          cards.push({ uid, ...card });
+        }
+        if (learning.state === 'placed' && learning.uid === uid) learning = { state: 'off' };
+        return json(known ? 200 : 201, cardStatus(findCard(uid)));
+      },
+    },
+    {
+      route: 'DELETE /api/cards/{}',
+      handler: ({ params: [uidHex] }) => {
+        const uid = normalUid(uidHex);
+        const index = cards.findIndex((c) => c.uid === uid);
+        if (!uid || index < 0) return error(404, 'not-found');
+        cards.splice(index, 1);
+        return { status: 204 };
+      },
+    },
     {
       route: 'GET /api/sd',
       handler: () =>
@@ -584,28 +587,20 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
     // request: { method, path, cookie, body } -> { status, body?, setCookie?, location? }
     handle({ method, path, cookie, body }) {
       const bare = path.split('?')[0];
-      let key = `${method} ${bare}`;
-      let segment;
-      // A route ending in "/*" matches one more path segment.
-      if (!publicRoutes[key] && !loginRoutes[key]) {
-        const cut = bare.lastIndexOf('/');
-        const wildcard = `${method} ${bare.slice(0, cut)}/*`;
-        segment = bare.slice(cut + 1);
-        if (segment && loginRoutes[wildcard]) key = wildcard;
-      }
+      const key = `${method} ${bare}`;
       const token = sessionToken(cookie);
       const parent = sessions.get(token);
       if (publicRoutes[key]) return publicRoutes[key]({ token, parent, body, path });
       if (loginRoutes[key]) {
         if (parent === undefined) return error(401, 'unauthorized');
-        return loginRoutes[key]({ token, parent, body, path, segment });
+        return loginRoutes[key]({ token, parent, body, path });
       }
-      for (const { route, handler, streamed } of sdRoutes) {
+      for (const { route, handler, streamed } of paramRoutes) {
         const params = match(route, method, bare);
         if (!params) continue;
         if (parent === undefined) return error(401, 'unauthorized');
         if (!streamed && bodyBytes(body) > MAX_BODY_BYTES) return error(413, 'too-large');
-        return handler({ params, body });
+        return handler({ params, body, parent });
       }
       return error(404, 'not-found');
     },
