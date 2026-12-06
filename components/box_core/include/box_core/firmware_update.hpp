@@ -81,4 +81,38 @@ private:
     bool installed_ = false;
 };
 
+// Port: the image that is running, as the bootloader sees it.
+class RunningImage {
+public:
+    virtual ~RunningImage() = default;
+    // True on the first boot of a newly installed image: until it is
+    // confirmed, any reset makes the bootloader return to the previous image.
+    virtual bool awaitingConfirmation() const = 0;
+    // Keeps this image for good.
+    virtual void confirm() = 0;
+    // Marks this image invalid and restarts into the previous one.
+    virtual void rollBack() = 0;
+};
+
+// Decides whether a newly installed image stays. It must pass its self-check
+// (the box started far enough for a Parent to reach the Web App and update
+// again) and then run kStableMs without a reset; a crash or watchdog reset
+// before that sends the bootloader back to the previous image.
+class BootConfirmation {
+public:
+    static constexpr std::uint32_t kStableMs = 30000;
+
+    explicit BootConfirmation(RunningImage& image) : image_(image) {}
+
+    // The result of the start-up self-check, reported once after start-up.
+    void selfCheck(bool passed, std::uint32_t nowMs);
+    // Called regularly with the time since boot.
+    void tick(std::uint32_t nowMs);
+
+private:
+    RunningImage& image_;
+    bool checked_ = false;
+    std::uint32_t checkedAtMs_ = 0;
+};
+
 }  // namespace sanja

@@ -78,4 +78,19 @@ InstallResult FirmwareUpdate::install(std::size_t imageSize, ByteSource& source)
     return {InstallOutcome::Ok, version};
 }
 
+void BootConfirmation::selfCheck(bool passed, std::uint32_t nowMs) {
+    if (!image_.awaitingConfirmation()) return;
+    if (!passed) {
+        image_.rollBack();
+        return;
+    }
+    checked_ = true;
+    checkedAtMs_ = nowMs;
+}
+
+void BootConfirmation::tick(std::uint32_t nowMs) {
+    if (!checked_ || !image_.awaitingConfirmation()) return;
+    if (nowMs - checkedAtMs_ >= kStableMs) image_.confirm();
+}
+
 }  // namespace sanja

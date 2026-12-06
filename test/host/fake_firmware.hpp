@@ -68,4 +68,18 @@ private:
     std::size_t offset_ = 0;
 };
 
+class FakeRunningImage : public RunningImage {
+public:
+    bool awaitingConfirmation() const override { return pending; }
+    void confirm() override {
+        ++confirmed;
+        pending = false;
+    }
+    void rollBack() override { ++rolledBack; }
+
+    bool pending = false;
+    int confirmed = 0;
+    int rolledBack = 0;
+};
+
 }  // namespace sanja::fakes
