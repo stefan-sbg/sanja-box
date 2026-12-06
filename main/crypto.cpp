@@ -12,7 +12,7 @@ namespace {
 
 constexpr const char* kTag = "crypto";
 // Slow enough to make guessing from a stolen flash dump costly, fast enough
-// that a login takes well under a second on the ESP32.
+// that logging in takes well under a second on the ESP32.
 constexpr unsigned int kPbkdf2Iterations = 10000;
 
 std::string toHex(const std::uint8_t* bytes, std::size_t length) {

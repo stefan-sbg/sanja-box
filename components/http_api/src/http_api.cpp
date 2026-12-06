@@ -349,14 +349,14 @@ struct HttpApi::Call {
 struct HttpApi::Route {
     const char* method;
     const char* path;  // a trailing "*" matches one more path segment; "{}" any one segment
-    bool needsLogin;
+    bool needsSession;  // only for a Parent who is logged in
     HttpResponse (HttpApi::*handler)(const HttpApi::Call&);
     bool streamsBody = false;  // an upload: the body comes as a stream
 };
 
 const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::string& pathAndQuery,
                                          std::vector<std::string>* params) {
-    // Every call except session state, login and first run needs a login.
+    // Every call except session state, logging in and first run needs a session.
     static const Route kRoutes[] = {
         {"GET", "/api/session", false, &HttpApi::getSession},
         {"POST", "/api/session", false, &HttpApi::login},
@@ -431,7 +431,7 @@ HttpResponse HttpApi::handle(const HttpRequest& request) {
     const Route* route = findRoute(request.method, request.path, &params);
     if (route == nullptr) return notFound();
     const std::optional<std::string> parent = core_.useSession(sessionToken(request.cookie));
-    if (route->needsLogin && !parent) return unauthorized();
+    if (route->needsSession && !parent) return unauthorized();
     const std::string segment = params.empty() ? "" : params.front();
     return (this->*route->handler)(Call{request, parent, segment, params});
 }

@@ -199,14 +199,14 @@ folder that holds them.
    later. Back on the home Wi-Fi, open `http://sanja-box.local` and log in.
 
 The setup access point closes after 10 minutes without a Parent using the
-Web App (any request with a session, first run or login restarts the 10
+Web App (any request with a session, first run or logging in restarts the 10
 minutes), also on a box with no network saved; Prev + Next held for 5 s open
 it again.
 
 A box with a saved network never opens the access point by itself, so SD
 playback is undisturbed when no known network is in range. Every API call
-except `GET /api/session`, login and first run needs a login, also over the
-access point.
+except `GET /api/session`, logging in and first run needs a session, also
+over the access point.
 
 ## Home-screen app
 
@@ -257,7 +257,7 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `GET /api/spotify` | `{clientId, connection, redirectUri}`; `connection` is `not-configured`, `not-connected` or `connected` |
 | `PUT /api/spotify/client-id` | `{clientId}` (32 hex digits) sets the Client ID of the Parent's Spotify app; another one disconnects |
 | `POST /api/spotify/authorize` | `{boxUrl?}` (e.g. `http://sanja-box.local`) returns `{url}`, the Spotify authorization page to open |
-| `GET /api/spotify/callback?code&state` | from the relay page, no login: the state authenticates it; redirects to `/?spotify=connected`, `wrong-state`, `denied` or `failed` |
+| `GET /api/spotify/callback?code&state` | from the relay page, no session: the state authenticates it; redirects to `/?spotify=connected`, `wrong-state`, `denied` or `failed` |
 | `DELETE /api/spotify` | "Trennen": forgets the tokens, keeps the Client ID |
 | `GET /api/spotify/token` | `{accessToken}`: a short-lived access token, so the Web App can look up a Context's name at Spotify; 409 `not-connected`, 503 `unreachable` |
 | `GET /api/cards` | `{cards: [{uid, name, content, missing}]}` in the order they were added; `content` is `{type: "sd-folder", path}` or `{type: "spotify", uri, name}` (`uri` is `spotify:playlist:…`, `spotify:album:…` or `spotify:show:…`; `name` is the Context's name at Spotify, may be empty); `missing`: the SD Folder is gone or has no MP3s |
@@ -335,7 +335,7 @@ exactly as shown, with the trailing slash), add the Child's account under
 "User Management" (development mode, at most 5 users), enter the Client ID,
 tap "Verbinden" and log in with the Child's account. On iPhone the Spotify
 login opens in a browser window apart from the home-screen app; the result
-page there needs no login, and the app refreshes its status when it is
+page there needs no session, and the app refreshes its status when it is
 back in front.
 
 ## Cards
