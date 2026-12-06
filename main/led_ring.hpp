@@ -17,9 +17,11 @@ public:
     void setProgress(std::uint16_t perMille) override;
     void setVolumeLevel(std::uint8_t volume, std::uint8_t maxVolume) override;
     void setBatteryLevel(std::uint8_t percent) override;
+    void setBrightness(std::uint8_t percent) override;
     void render(std::uint32_t nowMs);
 
 private:
+    std::uint8_t scale(std::uint32_t value) const;
     void fill(std::uint8_t r, std::uint8_t g, std::uint8_t b);
     void drawBootFrame(std::uint32_t elapsedMs);
     void drawProgress();
@@ -36,4 +38,5 @@ private:
     std::uint8_t volume_ = 0;
     std::uint8_t maxVolume_ = 1;
     std::uint8_t batteryPercent_ = 0;
+    std::uint8_t brightnessPercent_ = 100;  // of CONFIG_SANJA_LED_MAX_BRIGHTNESS
 };

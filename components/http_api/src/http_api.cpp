@@ -1,6 +1,7 @@
 #include "http_api/http_api.hpp"
 
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <vector>
@@ -69,6 +70,18 @@ std::optional<std::string> field(const Json& body, const char* key) {
     const cJSON* item = cJSON_GetObjectItemCaseSensitive(body.get(), key);
     if (!cJSON_IsString(item)) return std::nullopt;
     return std::string(item->valuestring);
+}
+
+// Reads a whole-number field within 0..max; nothing if it is missing, not a
+// number, fractional or out of range.
+std::optional<std::uint16_t> integer(const Json& body, const char* key, std::uint16_t max) {
+    const cJSON* item = cJSON_GetObjectItemCaseSensitive(body.get(), key);
+    if (!cJSON_IsNumber(item)) return std::nullopt;
+    const double value = item->valuedouble;
+    if (value < 0 || value > max || value != static_cast<double>(static_cast<std::uint16_t>(value))) {
+        return std::nullopt;
+    }
+    return static_cast<std::uint16_t>(value);
 }
 
 Json parseObject(const std::string& body) {
@@ -269,6 +282,8 @@ HttpResponse HttpApi::handle(const HttpRequest& request) {
         {"PUT", "/api/cards/*", true, &HttpApi::putCard},
         {"DELETE", "/api/cards/*", true, &HttpApi::deleteCard},
         {"GET", "/api/sd/folders", true, &HttpApi::getSdFolders},
+        {"GET", "/api/settings", true, &HttpApi::getSettings},
+        {"PUT", "/api/settings", true, &HttpApi::putSettings},
     };
 
     const std::string path = request.path.substr(0, request.path.find('?'));
@@ -513,6 +528,43 @@ HttpResponse HttpApi::getSdFolders(const Call&) {
         cJSON_AddItemToArray(folders, folder);
     }
     return json(200, body);
+}
+
+HttpResponse HttpApi::getSettings(const Call&) {
+    const Settings settings = core_.settings();
+    Json body(cJSON_CreateObject());
+    cJSON_AddNumberToObject(body.get(), "startVolume", settings.volume.startVolume);
+    cJSON_AddNumberToObject(body.get(), "speakerMaxVolume", settings.volume.speakerMaxVolume);
+    cJSON_AddNumberToObject(body.get(), "headphoneMaxVolume", settings.volume.headphoneMaxVolume);
+    cJSON_AddNumberToObject(body.get(), "maxVolume", kMaxVolume);
+    cJSON_AddNumberToObject(body.get(), "ledBrightness", settings.led.brightnessPercent);
+    cJSON_AddNumberToObject(body.get(), "autoOffMinutes", settings.power.autoOffMinutes);
+    if (const auto battery = core_.batteryPercent()) {
+        cJSON_AddNumberToObject(body.get(), "batteryPercent", *battery);
+    } else {
+        cJSON_AddNullToObject(body.get(), "batteryPercent");
+    }
+    return json(200, body);
+}
+
+HttpResponse HttpApi::putSettings(const Call& call) {
+    const Json body = parseObject(call.request.body);
+    const auto startVolume = integer(body, "startVolume", 255);
+    const auto speakerMaxVolume = integer(body, "speakerMaxVolume", 255);
+    const auto headphoneMaxVolume = integer(body, "headphoneMaxVolume", 255);
+    const auto ledBrightness = integer(body, "ledBrightness", 255);
+    const auto autoOffMinutes = integer(body, "autoOffMinutes", 0xFFFF);
+    if (!startVolume || !speakerMaxVolume || !headphoneMaxVolume || !ledBrightness || !autoOffMinutes) {
+        return invalid();
+    }
+    Settings settings = core_.settings();
+    settings.volume.startVolume = static_cast<std::uint8_t>(*startVolume);
+    settings.volume.speakerMaxVolume = static_cast<std::uint8_t>(*speakerMaxVolume);
+    settings.volume.headphoneMaxVolume = static_cast<std::uint8_t>(*headphoneMaxVolume);
+    settings.led.brightnessPercent = static_cast<std::uint8_t>(*ledBrightness);
+    settings.power.autoOffMinutes = *autoOffMinutes;
+    if (core_.updateSettings(settings) != UpdateSettingsOutcome::Ok) return invalid();
+    return getSettings(call);
 }
 
 }  // namespace sanja

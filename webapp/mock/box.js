@@ -6,6 +6,9 @@
 const COOKIE_ATTRIBUTES = '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict';
 const CLEAR_COOKIE = 'session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict';
 const MAX_NETWORKS = 3;
+const MAX_VOLUME = 30; // the volume scale, as in box_core/settings.hpp
+const MAX_AUTO_OFF_MINUTES = 240;
+const DEFAULT_SETTINGS = { startVolume: 12, speakerMaxVolume: 24, headphoneMaxVolume: 16, ledBrightness: 100, autoOffMinutes: 10 };
 export const SPOTIFY_REDIRECT_URI = 'https://stefan-sbg.github.io/sanja-box/callback/';
 const SPOTIFY_SCOPES =
   'user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative';
@@ -37,6 +40,15 @@ function parseObject(body) {
 const isString = (value) => typeof value === 'string';
 const validAccount = (name, password) =>
   name.length >= 1 && name.length <= 32 && password.length >= 8 && password.length <= 64;
+const isWhole = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+const validSettings = (s) =>
+  isWhole(s.speakerMaxVolume, 1, MAX_VOLUME) &&
+  isWhole(s.headphoneMaxVolume, 1, MAX_VOLUME) &&
+  isWhole(s.startVolume, 1, Math.min(s.speakerMaxVolume, s.headphoneMaxVolume)) &&
+  isWhole(s.ledBrightness, 1, 100) &&
+  isWhole(s.autoOffMinutes, 0, MAX_AUTO_OFF_MINUTES);
+// Charge of the LiFePO4 cell from its voltage; only roughly like the box.
+const batteryPercentAt = (millivolts) => Math.max(0, Math.min(100, Math.round(((millivolts - 2800) * 100) / 600)));
 const validNetwork = (ssid, password) =>
   ssid.length >= 1 && ssid.length <= 32 && (password.length === 0 || (password.length >= 8 && password.length <= 63));
 const validClientId = (clientId) => /^[0-9a-fA-F]{32}$/.test(clientId);
@@ -91,6 +103,9 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
   let state = 'not-configured';
   let accessPoint = true;
   let nextToken = 1;
+  let settings = { ...DEFAULT_SETTINGS };
+  let batteryPercent = null; // until the box has measured the battery
+  const settingsBody = () => ({ ...settings, maxVolume: MAX_VOLUME, batteryPercent });
   const spotify = { clientId: '', connected: false, pending: null }; // pending: { state }
 
   const spotifyStatus = () =>
@@ -168,6 +183,16 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       else networks.push({ ssid: input.ssid, password: input.password });
       state = 'connecting';
       return json(201, { ssid: input.ssid });
+    },
+    'GET /api/settings': () => json(200, settingsBody()),
+    'PUT /api/settings': ({ body }) => {
+      const input = parseObject(body);
+      if (!input) return error(400, 'invalid');
+      const changed = {};
+      for (const key of Object.keys(DEFAULT_SETTINGS)) changed[key] = input[key];
+      if (!validSettings(changed)) return error(400, 'invalid');
+      settings = changed;
+      return json(200, settingsBody());
     },
     'GET /api/spotify': () => spotifyStatus(),
     'DELETE /api/spotify': () => {
@@ -293,9 +318,13 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
     },
 
     // Something the hardware reports, as named in the contract's boxEvent.
-    // details: what the event carries, e.g. { uid } for cardPlaced.
+    // details: what the event carries, e.g. { uid } for cardPlaced or
+    // { millivolts } for batteryMeasured.
     simulate(event, details = {}) {
       switch (event) {
+        case 'batteryMeasured':
+          batteryPercent = batteryPercentAt(details.millivolts);
+          break;
         case 'cardPlaced':
           if (learningNow().state !== 'off') {
             learning = { state: 'placed', uid: details.uid, name: findCard(details.uid)?.name ?? null };

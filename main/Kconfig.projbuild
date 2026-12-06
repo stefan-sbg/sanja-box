@@ -11,6 +11,8 @@ menu "Sanja Box"
         default 48
         help
             Caps the brightness of every pattern so the ring does not glare.
+            The brightness a Parent sets in the Web App is a percentage of
+            this maximum.
 
     config SANJA_ENCODER_COUNTS_PER_DETENT
         int "Encoder counts per detent"

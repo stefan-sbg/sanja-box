@@ -5,7 +5,8 @@
 // To feel like the real box, a saved network "joins" after 2 s, unless its
 // password contains "falsch", which fails. The access point then closes after
 // 60 s, as on the box. After "Card hinzufügen", a Card with a new UID is
-// "placed" after 3 s. The SD card holds a few demo folders.
+// "placed" after 3 s. The SD card holds a few demo folders. The battery reads
+// as a little over half full.
 
 import { createMockBox } from './box.js';
 
@@ -37,6 +38,7 @@ function readBody(req) {
 
 export function mockBox() {
   const box = createMockBox({ sd: DEMO_SD });
+  box.simulate('batteryMeasured', { millivolts: 3280 });
   let closeAccessPoint;
 
   function pretendToJoin(ssid) {

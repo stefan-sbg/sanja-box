@@ -4,7 +4,7 @@
     "Spotify: the box talks to a fake Spotify accounts service that accepts every authorization code except 'ungueltig', which Spotify rejects.",
     "Every scenario starts on a fresh box: no Parent Account, no Wi-Fi network, setup access point open.",
     "scenario.sd (optional): the SD card's folders and their files, e.g. {\"/Bobo\": [\"01.mp3\"]}; their parent folders exist too. Without it the SD card is empty.",
-    "A step either sends a request or delivers a boxEvent (something the hardware reports, e.g. networkConnected; cardPlaced carries the Card's uid).",
+    "A step either sends a request or delivers a boxEvent (something the hardware reports, e.g. networkConnected; cardPlaced carries the Card's uid; batteryMeasured carries the cell voltage in millivolts).",
     "request.session: omitted = send the session cookie from the last response that set one; 'none' = send no cookie; 'invalid' = send a made-up token.",
     "request.body is sent as JSON; request.rawBody is sent as is.",
     "response.session: 'set' = Set-Cookie with a new session token valid for a year; 'cleared' = Set-Cookie that deletes the session; omitted = no Set-Cookie.",
@@ -783,6 +783,116 @@
         {
           "request": { "method": "GET", "path": "/api/spotify" },
           "response": { "status": 200, "body": { "clientId": "fedcba9876543210fedcba9876543210", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "A fresh box shows the default settings and no battery level yet",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/settings" },
+          "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "batteryPercent": null } }
+        }
+      ]
+    },
+    {
+      "name": "A Parent changes the settings",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "ledBrightness": 30, "autoOffMinutes": 0 } },
+          "response": { "status": 200, "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "maxVolume": 30, "ledBrightness": 30, "autoOffMinutes": 0, "batteryPercent": null } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/settings" },
+          "response": { "status": 200, "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "maxVolume": 30, "ledBrightness": 30, "autoOffMinutes": 0, "batteryPercent": null } }
+        }
+      ]
+    },
+    {
+      "name": "Invalid settings are rejected and change nothing",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 18, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 31, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 0, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 0, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 101, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 241 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12.5, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": "12", "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "rawBody": "{nicht json" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/settings" },
+          "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "batteryPercent": null } }
+        }
+      ]
+    },
+    {
+      "name": "The settings show the battery level once the box has measured it",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        { "boxEvent": "batteryMeasured", "millivolts": 3270 },
+        {
+          "request": { "method": "GET", "path": "/api/settings" },
+          "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "batteryPercent": "$number" } }
+        }
+      ]
+    },
+    {
+      "name": "Without a login, the settings are not shown or changed",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/settings", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "session": "none", "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "ledBrightness": 30, "autoOffMinutes": 0 } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
         }
       ]
     },

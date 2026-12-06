@@ -8,6 +8,7 @@
 #include "networking.hpp"
 #include "parent_accounts.hpp"
 #include "playback.hpp"
+#include "settings_rules.hpp"
 #include "spotify_connection.hpp"
 #include "sd_folder.hpp"
 #include "volume_policy.hpp"
@@ -42,18 +43,26 @@ bool isChildInput(const Event& event) {
 }  // namespace
 
 struct BoxCore::Impl {
-    Impl(Ports ports, std::vector<Card> knownCards, const Settings& settings)
+    Impl(Ports ports, std::vector<Card> knownCards, const Settings& defaults)
         : ports(ports),
+          settings(savedOr(ports.storage, defaults)),
           cardRegistry(ports.storage, std::move(knownCards)),
           ledPresenter(ports.led),
           playback(ports.sdFiles, ports.player, ports.storage),
           volumePolicy(ports.audioOutput, settings.volume),
           parentAccounts(ports.storage, ports.crypto),
           networking(ports.storage, ports.network),
-          spotify(ports.storage, ports.crypto, ports.clock, ports.spotifyAccounts, settings.spotify),
-          powerSettings(settings.power) {}
+          spotify(ports.storage, ports.crypto, ports.clock, ports.spotifyAccounts, settings.spotify) {}
+
+    // The Settings a Parent saved, or the defaults if they are missing or
+    // no longer valid.
+    static Settings savedOr(Storage& storage, const Settings& defaults) {
+        const std::optional<Settings> saved = storage.loadSettings();
+        return saved && isValid(*saved) ? withParentSettings(defaults, *saved) : defaults;
+    }
 
     Ports ports;
+    Settings settings;
     CardRegistry cardRegistry;
     LedPresenter ledPresenter;
     Playback playback;
@@ -63,12 +72,12 @@ struct BoxCore::Impl {
     SpotifyConnectionKeeper spotify;
     LearningStatus learning;
     std::uint32_t learningSinceMs = 0;
-    PowerSettings powerSettings;
     std::uint32_t activeAtMs = 0;  // when the box last played or the Child last used it
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
     void on(const Booted&) {
+        ports.led.setBrightness(settings.led.brightnessPercent);
         ledPresenter.overlay(LedPattern::Boot, now(), kBootAnimationMs);
         ledPresenter.setBase(LedPattern::Idle);
         volumePolicy.boot();
@@ -102,8 +111,8 @@ struct BoxCore::Impl {
             powerOff();
         } else if (playback.isPlaying()) {
             activeAtMs = now();
-        } else if (powerSettings.autoOffMinutes != 0 &&
-                   now() - activeAtMs >= std::uint32_t{powerSettings.autoOffMinutes} * kMinuteMs) {
+        } else if (settings.power.autoOffMinutes != 0 &&
+                   now() - activeAtMs >= std::uint32_t{settings.power.autoOffMinutes} * kMinuteMs) {
             powerOff();
         }
     }
@@ -183,6 +192,16 @@ struct BoxCore::Impl {
         *lowBatteryBlinkAtMs = now() + kLowBatteryEveryMs;
     }
 
+    UpdateSettingsOutcome update(const Settings& changed) {
+        if (!isValid(changed)) return UpdateSettingsOutcome::Invalid;
+        if (changed == settings) return UpdateSettingsOutcome::Ok;  // spare the flash
+        settings = withParentSettings(settings, changed);
+        ports.storage.saveSettings(settings);
+        volumePolicy.update(settings.volume);
+        ports.led.setBrightness(settings.led.brightnessPercent);
+        return UpdateSettingsOutcome::Ok;
+    }
+
     // The one way off: the Position is kept before the power goes.
     void powerOff() {
         if (ports.power == nullptr) return;
@@ -234,6 +253,11 @@ std::vector<std::string> BoxCore::savedNetworks() const { return impl_->networki
 
 NetworkStatus BoxCore::networkStatus() const { return impl_->networking.status(); }
 
+Settings BoxCore::settings() const { return impl_->settings; }
+
+UpdateSettingsOutcome BoxCore::updateSettings(const Settings& settings) { return impl_->update(settings); }
+
+std::optional<std::uint8_t> BoxCore::batteryPercent() const { return impl_->battery.percent(); }
 std::vector<CardStatus> BoxCore::cards() {
     std::vector<CardStatus> cards;
     for (const Card& card : impl_->cardRegistry.all()) {

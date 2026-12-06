@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
+import { Settings } from './settings.jsx';
 import { Spotify, SpotifyReturn, spotifyReturn } from './spotify.jsx';
 import { Cards } from './cards.jsx';
 
@@ -174,6 +175,7 @@ function Home({ parent, onLoggedOut }) {
       </p>
       <Cards onUnauthorized={onLoggedOut} />
       <Wifi onUnauthorized={onLoggedOut} />
+      <Settings onUnauthorized={onLoggedOut} />
       <Spotify onUnauthorized={onLoggedOut} />
     </Page>
   );
