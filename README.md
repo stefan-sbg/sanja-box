@@ -1,14 +1,21 @@
 # Sanja Box
 
 Firmware for a child's audio player on ESPuino Complete hardware
-(ESP32-WROVER-E, RC522 reader, Neopixel ring). Placing a Card on the box
+(ESP32-WROVER-E, RC522 reader, Neopixel ring, SD card, MAX98357A amp). Placing a Card on the box
 plays its Content. Domain language: [GLOSSARY.md](GLOSSARY.md). Decisions:
 [docs/adr/](docs/adr/).
 
 Current state: the box boots with a boot animation and flashes green for a
-known Card and red for an unknown one. Known Cards are a hard-coded seed in
-[main/seed_cards.hpp](main/seed_cards.hpp). A fresh box can be set up from a
-phone (see [First-run setup](#first-run-setup)).
+known Card and red for an unknown one. A known Card plays its SD Folder: the
+MP3 files directly in that folder, in file-name order (case is ignored and
+numbers compare by value, so `2 ...` comes before `10 ...`); subfolders,
+other files and hidden files are skipped. Removing the Card pauses, placing
+it again resumes, a different Card switches, and playback stops at the end of
+the folder. Known Cards are a hard-coded seed in
+[main/seed_cards.hpp](main/seed_cards.hpp). The volume is fixed (menuconfig
+"Sanja Box" > audio gain) until the encoder can change it.
+A fresh box can be set up from a phone (see
+[First-run setup](#first-run-setup)).
 
 ## Layout
 
@@ -17,7 +24,8 @@ phone (see [First-run setup](#first-run-setup)).
 | `components/box_core/` | **Box Core**: all behaviour, no ESP-IDF dependencies. Events in (`handle(Event)`), commands out through ports (`include/box_core/ports.hpp`). |
 | `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi). No ESP-IDF dependencies. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
-| `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto) and the task that feeds events to the core. |
+| `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, SD card, MP3 audio player, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto) and the task that feeds events to the core. |
+| `components/minimp3/` | [minimp3](https://github.com/lieff/minimp3) MP3 decoder (CC0), vendored unchanged. |
 | `webapp/` | **Web App** (Preact + Vite, German UI) with the mock box for development (`webapp/mock/`) and its contract tests (`webapp/test/`). |
 | `test/host/` | Host tests (GoogleTest): the Box Core through events and fake ports, and the HTTP API against `api/contract.json`. |
 | `partitions.csv` | 16 MB flash: NVS, two OTA slots (4 MB each), LittleFS (the Web App). |
@@ -130,7 +138,10 @@ Errors are `{error: "<code>"}` with `invalid` (400), `wrong-credentials` and
 
 1. Flash and open the serial monitor.
 2. Place the Card. The log shows `Card placed: 04 A1 B2 ...`.
-3. Add the UID to `main/seed_cards.hpp`, rebuild and flash.
+3. Add the UID and its SD Folder to `main/seed_cards.hpp`, rebuild and flash.
+
+The SD card must be FAT32. An SD Folder path is absolute from the SD root,
+e.g. `SdFolder{"/Bobo"}` for the folder `Bobo` on the card.
 
 ## CI
 

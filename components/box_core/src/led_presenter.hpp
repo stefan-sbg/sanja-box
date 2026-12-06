@@ -15,6 +15,7 @@ public:
     explicit LedPresenter(LedPort& led) : led_(led) {}
 
     void setBase(LedPattern pattern);
+    void setProgress(std::uint16_t perMille);
     void overlay(LedPattern pattern, std::uint32_t nowMs, std::uint32_t durationMs);
     void tick(std::uint32_t nowMs);
 
@@ -30,6 +31,7 @@ private:
     LedPattern base_ = LedPattern::Off;
     std::optional<Overlay> overlay_;
     std::optional<LedPattern> shown_;
+    std::optional<std::uint16_t> progress_;
 };
 
 }  // namespace sanja

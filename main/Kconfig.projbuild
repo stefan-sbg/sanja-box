@@ -12,4 +12,12 @@ menu "Sanja Box"
         help
             Caps the brightness of every pattern so the ring does not glare.
 
+    config SANJA_AUDIO_GAIN_PERCENT
+        int "Fixed audio gain in percent"
+        range 1 100
+        default 30
+        help
+            Scales the decoded audio until the volume can be set with the
+            encoder, so the box does not start at full volume.
+
 endmenu

@@ -4,6 +4,7 @@
 #include "led_presenter.hpp"
 #include "networking.hpp"
 #include "parent_accounts.hpp"
+#include "playback.hpp"
 
 namespace sanja {
 
@@ -17,12 +18,14 @@ struct BoxCore::Impl {
         : ports(ports),
           cardRegistry(std::move(knownCards)),
           ledPresenter(ports.led),
+          playback(ports.sdFiles, ports.player),
           parentAccounts(ports.storage, ports.crypto),
           networking(ports.storage, ports.network) {}
 
     Ports ports;
     CardRegistry cardRegistry;
     LedPresenter ledPresenter;
+    Playback playback;
     ParentAccounts parentAccounts;
     Networking networking;
 
@@ -34,17 +37,44 @@ struct BoxCore::Impl {
         networking.start();
     }
     void on(const CardPlaced& e) {
-        const bool known = cardRegistry.find(e.uid) != nullptr;
-        ledPresenter.overlay(known ? LedPattern::KnownCard : LedPattern::UnknownCard, now(), kCardFlashMs);
+        const Card* card = cardRegistry.find(e.uid);
+        ledPresenter.overlay(card ? LedPattern::KnownCard : LedPattern::UnknownCard, now(), kCardFlashMs);
+        if (card) playback.cardPlaced(*card);
+        showPlayback();
     }
-    void on(const CardRemoved&) {}
+    void on(const CardRemoved&) {
+        playback.cardRemoved();
+        showPlayback();
+    }
     void on(const TimeTick&) {
         ledPresenter.tick(now());
         networking.tick(now());
     }
+    void on(const TrackEnded& e) {
+        playback.trackEnded(e.playId);
+        showPlayback();
+    }
+    void on(const ButtonPressed& e) {
+        switch (e.button) {
+            case Button::PlayPause: playback.playPause(); break;
+            case Button::Prev: playback.previous(); break;
+            case Button::Next: playback.next(); break;
+        }
+        showPlayback();
+    }
+    void on(const TrackProgress& e) {
+        playback.trackProgress(e.playId, e.elapsedMs, e.durationMs);
+        showPlayback();
+    }
     void on(const NetworkConnected&) { networking.connected(now()); }
     void on(const NetworkConnectFailed&) { networking.connectFailed(); }
     void on(const NetworkDisconnected&) { networking.disconnected(); }
+
+    // The ring shows the track progress while a track is playing or paused.
+    void showPlayback() {
+        ledPresenter.setProgress(playback.progressPerMille());
+        ledPresenter.setBase(playback.hasTrack() ? LedPattern::Progress : LedPattern::Idle);
+    }
 };
 
 BoxCore::BoxCore(Ports ports, std::vector<Card> knownCards)

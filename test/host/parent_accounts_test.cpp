@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "box_core/box_core.hpp"
+#include "fake_playback.hpp"
 #include "fakes.hpp"
 
 namespace sanja {
@@ -15,13 +16,16 @@ class ParentAccounts : public ::testing::Test {
 protected:
     FakeLed led;
     FakeClock clock;
+    FakeSdFiles sd;
+    FakePlayer player;
     FakeStorage storage;
     FakeNetwork network;
     FakeCrypto crypto;
     std::unique_ptr<BoxCore> core = makeCore();
 
     std::unique_ptr<BoxCore> makeCore() {
-        return std::make_unique<BoxCore>(BoxCore::Ports{led, clock, storage, network, crypto}, std::vector<Card>{});
+        return std::make_unique<BoxCore>(BoxCore::Ports{led, clock, sd, player, storage, network, crypto},
+                                         std::vector<Card>{});
     }
 
     // Power-cycles the box: a new core on the same Storage.

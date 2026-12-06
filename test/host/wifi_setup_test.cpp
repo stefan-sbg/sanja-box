@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "box_core/box_core.hpp"
+#include "fake_playback.hpp"
 #include "fakes.hpp"
 
 namespace sanja {
@@ -14,6 +15,8 @@ class WifiSetup : public ::testing::Test {
 protected:
     FakeLed led;
     FakeClock clock;
+    FakeSdFiles sd;
+    FakePlayer player;
     FakeStorage storage;
     FakeNetwork network;
     FakeCrypto crypto;
@@ -23,7 +26,8 @@ protected:
     void boot() {
         core.reset();
         network = FakeNetwork{};
-        core = std::make_unique<BoxCore>(BoxCore::Ports{led, clock, storage, network, crypto}, std::vector<Card>{});
+        core = std::make_unique<BoxCore>(BoxCore::Ports{led, clock, sd, player, storage, network, crypto},
+                                         std::vector<Card>{});
         core->handle(Booted{});
     }
 

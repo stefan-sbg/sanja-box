@@ -14,6 +14,7 @@
 
 #include "box_core/box_core.hpp"
 #include "cJSON.h"
+#include "fake_playback.hpp"
 #include "fakes.hpp"
 #include "http_api/http_api.hpp"
 
@@ -123,10 +124,12 @@ class ApiContract : public ::testing::TestWithParam<int> {
 protected:
     FakeLed led;
     FakeClock clock;
+    FakeSdFiles sd;
+    FakePlayer player;
     FakeStorage storage;
     FakeNetwork network;
     FakeCrypto crypto;
-    BoxCore core{BoxCore::Ports{led, clock, storage, network, crypto}, {}};
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, storage, network, crypto}, {}};
     HttpApi api{core};
     std::string sessionToken;
 

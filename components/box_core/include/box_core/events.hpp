@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <variant>
 
 #include "box_core/card.hpp"
@@ -24,6 +25,28 @@ struct CardRemoved {};
 // Periodic tick so the core can run its timers (LED flashes, idle timer, ...).
 struct TimeTick {};
 
+// The Player finished the track it was told to play with this playId.
+struct TrackEnded {
+    std::uint32_t playId;
+};
+
+// The Child's playback buttons on the box.
+enum class Button : std::uint8_t { Prev, PlayPause, Next };
+
+// The Child pressed a button (reported once per press, debounced).
+struct ButtonPressed {
+    Button button;
+};
+
+// How far the Player has got in the track it was told to play with this
+// playId. Reported now and then while the track plays. durationMs is the
+// Player's estimate of the track length, 0 while it does not know it yet.
+struct TrackProgress {
+    std::uint32_t playId;
+    std::uint32_t elapsedMs;
+    std::uint32_t durationMs;
+};
+
 // The Wi-Fi adapter joined one of the saved networks.
 struct NetworkConnected {};
 
@@ -34,7 +57,7 @@ struct NetworkConnectFailed {};
 // The connection to the joined network was lost.
 struct NetworkDisconnected {};
 
-using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, NetworkConnected, NetworkConnectFailed,
-                           NetworkDisconnected>;
+using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, ButtonPressed, TrackProgress,
+                           NetworkConnected, NetworkConnectFailed, NetworkDisconnected>;
 
 }  // namespace sanja

@@ -33,6 +33,9 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../components/http_api http_api)
 
 add_executable(box_core_tests
     card_feedback_test.cpp
+    sd_playback_test.cpp
+    buttons_test.cpp
+    progress_ring_test.cpp
     parent_accounts_test.cpp
     wifi_setup_test.cpp
 )

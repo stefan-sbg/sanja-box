@@ -19,6 +19,8 @@ public:
     struct Ports {
         LedPort& led;
         Clock& clock;
+        SdFiles& sdFiles;
+        Player& player;
         Storage& storage;
         NetworkPort& network;
         Crypto& crypto;

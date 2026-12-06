@@ -37,6 +37,11 @@ void LedRing::show(LedPattern pattern) {
     dirty_ = true;
 }
 
+void LedRing::setProgress(std::uint16_t perMille) {
+    progressPerMille_ = perMille;
+    if (pattern_ == LedPattern::Progress) dirty_ = true;
+}
+
 void LedRing::render(std::uint32_t nowMs) {
     if (strip_ == nullptr) return;
     if (!patternStarted_) {
@@ -54,6 +59,9 @@ void LedRing::render(std::uint32_t nowMs) {
             break;
         case LedPattern::UnknownCard:
             if (dirty_) fill(255, 0, 0);
+            break;
+        case LedPattern::Progress:
+            if (dirty_) drawProgress();
             break;
         case LedPattern::Off:
         case LedPattern::Idle:
@@ -78,5 +86,16 @@ void LedRing::drawBootFrame(std::uint32_t elapsedMs) {
         const std::uint32_t behind = (head + kLedCount - i) % kLedCount;
         const std::uint32_t level = behind < kBootTailLength ? 255 * (kBootTailLength - behind) / kBootTailLength : 0;
         led_strip_set_pixel(strip_, i, scale(level), scale(level * 180 / 255), scale(level * 100 / 255));
+    }
+}
+
+// The ring fills clockwise from LED 0 in a calm blue; the LED at the edge of
+// the fill is dimmed in proportion, so the ring grows smoothly.
+void LedRing::drawProgress() {
+    const std::uint32_t litScaled = std::uint32_t{progressPerMille_} * kLedCount * 255 / 1000;
+    for (std::uint32_t i = 0; i < kLedCount; ++i) {
+        const std::uint32_t start = i * 255;
+        const std::uint32_t level = litScaled >= start + 255 ? 255 : (litScaled > start ? litScaled - start : 0);
+        led_strip_set_pixel(strip_, i, 0, scale(level * 60 / 255), scale(level));
     }
 }

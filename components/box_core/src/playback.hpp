@@ -1,0 +1,53 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "box_core/card.hpp"
+#include "box_core/ports.hpp"
+
+namespace sanja {
+
+// Playback: plays the Content of the Card on the box through the Player,
+// track by track.
+class Playback {
+public:
+    Playback(SdFiles& sdFiles, Player& player) : sdFiles_(sdFiles), player_(player) {}
+
+    void cardPlaced(const Card& card);
+    void cardRemoved();
+    void trackEnded(std::uint32_t playId);
+    void playPause();
+    void next();  // skips to the next track; nothing on the last one
+    // Restarts the current track, or goes to the previous one when the
+    // current track has just started (3 s rule).
+    void previous();
+    void trackProgress(std::uint32_t playId, std::uint32_t elapsedMs, std::uint32_t durationMs);
+
+    // Whether a track is playing or paused.
+    bool hasTrack() const { return state_ != State::Stopped; }
+    // How far the current track has played, 0..1000; 0 without a track.
+    std::uint16_t progressPerMille() const;
+
+private:
+    enum class State { Stopped, Playing, Paused };
+
+    void resume();
+    void playTrack(std::size_t index);
+    void playNextTrack();  // or stop when the Content has ended
+
+    SdFiles& sdFiles_;
+    Player& player_;
+    State state_ = State::Stopped;
+    CardUid cardUid_;  // the Card whose Content is playing or paused
+    std::vector<std::string> tracks_;  // full paths, in play order
+    std::size_t trackIndex_ = 0;
+    std::uint32_t playId_ = 0;   // of the track the Player was last told to play
+    bool trackFinished_ = false;  // the current track ended while paused
+    std::uint32_t elapsedMs_ = 0;   // of the current track, as last reported
+    std::uint32_t durationMs_ = 0;  // of the current track, 0 = unknown
+};
+
+}  // namespace sanja
