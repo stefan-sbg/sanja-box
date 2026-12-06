@@ -19,10 +19,17 @@ public:
     void cardPlaced(const Card& card);
     void cardRemoved();
     void trackEnded(std::uint32_t playId);
+    void playPause();
+    void next();  // skips to the next track; nothing on the last one
+    // Restarts the current track, or goes to the previous one when the
+    // current track has just started (3 s rule).
+    void previous();
+    void trackProgress(std::uint32_t playId, std::uint32_t elapsedMs, std::uint32_t durationMs);
 
 private:
     enum class State { Stopped, Playing, Paused };
 
+    void resume();
     void playTrack(std::size_t index);
     void playNextTrack();  // or stop when the Content has ended
 
@@ -34,6 +41,8 @@ private:
     std::size_t trackIndex_ = 0;
     std::uint32_t playId_ = 0;   // of the track the Player was last told to play
     bool trackFinished_ = false;  // the current track ended while paused
+    std::uint32_t elapsedMs_ = 0;   // of the current track, as last reported
+    std::uint32_t durationMs_ = 0;  // of the current track, 0 = unknown
 };
 
 }  // namespace sanja

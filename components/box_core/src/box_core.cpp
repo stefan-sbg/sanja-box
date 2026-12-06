@@ -37,6 +37,14 @@ struct BoxCore::Impl {
     void on(const CardRemoved&) { playback.cardRemoved(); }
     void on(const TimeTick&) { ledPresenter.tick(now()); }
     void on(const TrackEnded& e) { playback.trackEnded(e.playId); }
+    void on(const ButtonPressed& e) {
+        switch (e.button) {
+            case Button::PlayPause: playback.playPause(); break;
+            case Button::Prev: playback.previous(); break;
+            case Button::Next: playback.next(); break;
+        }
+    }
+    void on(const TrackProgress& e) { playback.trackProgress(e.playId, e.elapsedMs, e.durationMs); }
 };
 
 BoxCore::BoxCore(Ports ports, std::vector<Card> knownCards)

@@ -6,6 +6,9 @@ namespace sanja {
 
 namespace {
 
+// Prev restarts the current track once more than this has played.
+constexpr std::uint32_t kPrevRestartsAfterMs = 3000;
+
 char lower(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
 
 bool endsWithMp3(const std::string& name) {
@@ -73,12 +76,7 @@ std::vector<std::string> tracksOf(const SdFolder& folder, const std::vector<SdEn
 void Playback::cardPlaced(const Card& card) {
     if (state_ == State::Playing && card.uid == cardUid_) return;
     if (state_ == State::Paused && card.uid == cardUid_) {
-        if (trackFinished_) {
-            playNextTrack();
-        } else {
-            state_ = State::Playing;
-            player_.resume();
-        }
+        resume();
         return;
     }
     const auto* folder = std::get_if<SdFolder>(&card.content);
@@ -105,6 +103,41 @@ void Playback::trackEnded(std::uint32_t playId) {
     playNextTrack();
 }
 
+void Playback::playPause() {
+    if (state_ == State::Playing) {
+        state_ = State::Paused;
+        player_.pause();
+    } else if (state_ == State::Paused) {
+        resume();
+    }
+}
+
+void Playback::next() {
+    if (state_ == State::Stopped || trackIndex_ + 1 >= tracks_.size()) return;
+    playTrack(trackIndex_ + 1);
+}
+
+void Playback::previous() {
+    if (state_ == State::Stopped) return;
+    const bool restart = elapsedMs_ > kPrevRestartsAfterMs || trackIndex_ == 0;
+    playTrack(restart ? trackIndex_ : trackIndex_ - 1);
+}
+
+void Playback::trackProgress(std::uint32_t playId, std::uint32_t elapsedMs, std::uint32_t durationMs) {
+    if (state_ == State::Stopped || playId != playId_) return;
+    elapsedMs_ = elapsedMs;
+    durationMs_ = durationMs;
+}
+
+void Playback::resume() {
+    if (trackFinished_) {
+        playNextTrack();
+    } else {
+        state_ = State::Playing;
+        player_.resume();
+    }
+}
+
 void Playback::playNextTrack() {
     if (trackIndex_ + 1 < tracks_.size()) {
         playTrack(trackIndex_ + 1);
@@ -119,6 +152,8 @@ void Playback::playNextTrack() {
 void Playback::playTrack(std::size_t index) {
     trackIndex_ = index;
     trackFinished_ = false;
+    elapsedMs_ = 0;
+    durationMs_ = 0;
     state_ = State::Playing;
     player_.play(tracks_[index], ++playId_);
 }
