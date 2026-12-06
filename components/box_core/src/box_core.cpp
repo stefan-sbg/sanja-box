@@ -16,6 +16,8 @@ constexpr std::uint32_t kCardFlashMs = 600;
 constexpr std::uint32_t kVolumeShownMs = 2000;  // after the last encoder turn
 constexpr std::uint32_t kLongPressMs = 2000;    // holding the encoder this long powers off
 constexpr std::uint32_t kBatteryShownMs = 3000;  // after a tap on the encoder
+constexpr std::uint32_t kLowBatteryBlinkMs = 3000;   // the ring blinks orange this long ...
+constexpr std::uint32_t kLowBatteryEveryMs = 60000;  // ... once a minute while the battery is low
 
 constexpr std::uint32_t kMinuteMs = 60 * 1000;
 
@@ -64,6 +66,7 @@ struct BoxCore::Impl {
     }
     void on(const TimeTick&) {
         ledPresenter.tick(now());
+        blinkIfBatteryLow();
         if (encoderPressedAtMs && now() - *encoderPressedAtMs >= kLongPressMs) {
             powerOff();
         } else if (playback.isPlaying()) {
@@ -108,7 +111,25 @@ struct BoxCore::Impl {
         encoderPressedAtMs.reset();
         if (const auto percent = battery.percent()) ledPresenter.overlayBattery(*percent, now(), kBatteryShownMs);
     }
-    void on(const BatteryMeasured& e) { battery.measured(e.millivolts); }
+    std::optional<std::uint32_t> lowBatteryBlinkAtMs;  // next orange blink while the battery is low
+
+    void on(const BatteryMeasured& e) {
+        battery.measured(e.millivolts);
+        switch (battery.charge()) {
+            case BatteryMonitor::Charge::Critical: powerOff(); return;
+            case BatteryMonitor::Charge::Low:
+                if (!lowBatteryBlinkAtMs) lowBatteryBlinkAtMs = now();
+                break;
+            case BatteryMonitor::Charge::Ok: lowBatteryBlinkAtMs.reset(); break;
+        }
+        blinkIfBatteryLow();
+    }
+
+    void blinkIfBatteryLow() {
+        if (!lowBatteryBlinkAtMs || static_cast<std::int32_t>(now() - *lowBatteryBlinkAtMs) < 0) return;
+        ledPresenter.overlay(LedPattern::BatteryLow, now(), kLowBatteryBlinkMs);
+        *lowBatteryBlinkAtMs = now() + kLowBatteryEveryMs;
+    }
 
     // The one way off: the Position is kept before the power goes.
     void powerOff() {

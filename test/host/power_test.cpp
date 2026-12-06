@@ -239,5 +239,101 @@ TEST_F(PowerTest, AnIdleTimeOfZeroNeverPowersOff) {
     EXPECT_EQ(power.powerOffs, 0);
 }
 
+// Battery
+
+TEST_F(PowerTest, TheBatteryLevelFollowsTheLiFePO4Curve) {
+    boot();
+    const auto levelAt = [&](std::uint16_t millivolts) {
+        battery(millivolts);
+        tap();
+        return led.batteryPercent;
+    };
+
+    EXPECT_EQ(levelAt(3600), 100);  // charging
+    EXPECT_EQ(levelAt(3400), 100);
+    EXPECT_EQ(levelAt(3285), 60);
+    EXPECT_EQ(levelAt(3200), 20);
+    EXPECT_EQ(levelAt(3000), 8);
+    EXPECT_EQ(levelAt(2800), 0);
+    EXPECT_EQ(levelAt(2600), 0);
+}
+
+TEST_F(PowerTest, ATapBeforeTheFirstMeasurementShowsNothing) {
+    boot();
+    advance(5000);
+
+    tap();
+
+    EXPECT_EQ(led.current, LedPattern::Idle);
+}
+
+TEST_F(PowerTest, ALowBatteryBlinksOrangeOnTheRingEveryMinute) {
+    boot();
+    advance(5000);
+
+    battery(3050);
+    battery(3040);
+    battery(3050);
+    EXPECT_EQ(led.current, LedPattern::BatteryLow);
+
+    advance(3000);
+    EXPECT_EQ(led.current, LedPattern::Idle);
+
+    advance(kMinuteMs - 3000);
+    EXPECT_EQ(led.current, LedPattern::BatteryLow);
+}
+
+TEST_F(PowerTest, ASingleLowMeasurementIsOnlyASagUnderLoad) {
+    boot();
+    advance(5000);
+
+    battery(3040);
+    battery(3040);
+    battery(3100);
+    battery(3040);
+    advance(2 * kMinuteMs);
+
+    EXPECT_EQ(led.current, LedPattern::Idle);
+}
+
+TEST_F(PowerTest, ChargingEndsTheLowBattery) {
+    boot();
+    advance(5000);
+    battery(3000);
+    battery(3000);
+    battery(3000);
+    advance(5000);
+
+    battery(3450);
+    advance(2 * kMinuteMs);
+
+    EXPECT_EQ(led.current, LedPattern::Idle);
+}
+
+TEST_F(PowerTest, ACriticalBatterySavesThePositionAndPowersOff) {
+    boot();
+    handle(CardPlaced{kBoboUid});
+    handle(TrackProgress{player.lastPlayId, 12000, 0});
+
+    battery(2900);
+    battery(2880);
+    EXPECT_EQ(power.powerOffs, 0);
+
+    battery(2890);
+    EXPECT_EQ(power.powerOffs, 1);
+    EXPECT_EQ(storage.positions[FakeStorage::key(kBoboUid)], (Position{0, 12000}));
+}
+
+TEST_F(PowerTest, ACriticalMeasurementBetweenHigherOnesDoesNotPowerOff) {
+    boot();
+
+    battery(2880);
+    battery(2880);
+    battery(2950);
+    battery(2880);
+
+    EXPECT_EQ(power.powerOffs, 0);
+}
+
 }  // namespace
 }  // namespace sanja
