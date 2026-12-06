@@ -81,6 +81,14 @@ TEST_F(SdPlayback, PlacingTheSameCardAgainResumes) {
     EXPECT_EQ(player.commands, (Commands{"play /bobo/01 Bobo wacht auf.mp3", "pause", "resume"}));
 }
 
+TEST_F(SdPlayback, TheSameCardReportedAgainWhilePlayingKeepsPlaying) {
+    core.handle(CardPlaced{kBoboUid});
+
+    core.handle(CardPlaced{kBoboUid});  // e.g. the reader missed the removal
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/01 Bobo wacht auf.mp3"}));
+}
+
 TEST_F(SdPlayback, PlacingADifferentCardSwitchesToItsContent) {
     core.handle(CardPlaced{kBoboUid});
     core.handle(CardRemoved{});

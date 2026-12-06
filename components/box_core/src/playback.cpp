@@ -71,6 +71,7 @@ std::vector<std::string> tracksOf(const SdFolder& folder, const std::vector<SdEn
 }  // namespace
 
 void Playback::cardPlaced(const Card& card) {
+    if (state_ == State::Playing && card.uid == cardUid_) return;
     if (state_ == State::Paused && card.uid == cardUid_) {
         if (trackFinished_) {
             playNextTrack();
