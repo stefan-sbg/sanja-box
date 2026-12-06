@@ -83,10 +83,11 @@ void Playback::cardPlaced(const Card& card) {
     }
     const auto* folder = std::get_if<SdFolder>(&card.content);
     if (folder == nullptr) return;
-    tracks_ = tracksOf(*folder, sdFiles_.list(folder->path));
-    if (tracks_.empty()) return;
+    auto tracks = tracksOf(*folder, sdFiles_.list(folder->path));
+    if (tracks.empty()) return;
+    tracks_ = std::move(tracks);
     cardUid_ = card.uid;
-    const Position position = storage_.loadPosition(card.uid).value_or(Position{});
+    const Position position = positionKeeper_.recall(card.uid);
     playTrack(position.trackIndex, position.offsetMs);
 }
 
@@ -94,12 +95,13 @@ void Playback::cardRemoved() {
     if (state_ != State::Playing) return;
     state_ = State::Paused;
     player_.pause();
-    storage_.savePosition(cardUid_, Position{static_cast<std::uint32_t>(trackIndex_), offsetMs_});
+    positionKeeper_.keep(position());
 }
 
 void Playback::positionUpdate(std::uint32_t playId, std::uint32_t offsetMs) {
-    if (state_ == State::Stopped || playId != playId_) return;
+    if (state_ != State::Playing || playId != playId_) return;
     offsetMs_ = offsetMs;
+    positionKeeper_.playing(position());
 }
 
 void Playback::trackEnded(std::uint32_t playId) {
@@ -116,10 +118,11 @@ void Playback::playNextTrack() {
     if (trackIndex_ + 1 < tracks_.size()) {
         playTrack(trackIndex_ + 1);
     } else {
-        // The Content ended.
+        // The Content ended: next time the Card starts from the beginning.
         tracks_.clear();
         state_ = State::Stopped;
         player_.stop();
+        positionKeeper_.forget();
     }
 }
 
@@ -130,5 +133,7 @@ void Playback::playTrack(std::size_t index, std::uint32_t offsetMs) {
     state_ = State::Playing;
     player_.play(tracks_[index], ++playId_, offsetMs);
 }
+
+Position Playback::position() const { return Position{static_cast<std::uint32_t>(trackIndex_), offsetMs_}; }
 
 }  // namespace sanja

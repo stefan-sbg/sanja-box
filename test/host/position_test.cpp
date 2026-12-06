@@ -75,5 +75,52 @@ TEST_F(CardPosition, ACardPlacedAfterAPowerCycleContinuesWhereItWasRemoved) {
     EXPECT_EQ(player.commands, (Commands{"play /bobo/02 b.mp3 @42000"}));
 }
 
+TEST_F(CardPosition, AfterTheContentEndedTheCardStartsFromTheBeginning) {
+    handle(CardPlaced{kBoboUid});
+    playerAt(10000);
+    handle(CardRemoved{});  // saves a Position in the first track
+    handle(CardPlaced{kBoboUid});
+    trackEnds();
+    trackEnds();
+    trackEnds();  // the Content ended
+    handle(CardRemoved{});
+
+    powerCycle();
+    handle(CardPlaced{kBoboUid});
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/01 a.mp3"}));
+}
+
+TEST_F(CardPosition, WhilePlayingThePositionIsSavedEvery30Seconds) {
+    handle(CardPlaced{kBoboUid});
+    for (std::uint32_t ms = 500; ms <= 75000; ms += 500) playerAt(ms);
+
+    powerCycle();  // with the Card still on the box, e.g. the battery was pulled
+    handle(CardPlaced{kBoboUid});
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/01 a.mp3 @60500"}));
+}
+
+TEST_F(CardPosition, ANewTrackIsSavedWhenItStartsPlaying) {
+    handle(CardPlaced{kBoboUid});
+    for (std::uint32_t ms = 500; ms <= 20000; ms += 500) playerAt(ms);
+    trackEnds();
+    playerAt(500);
+
+    powerCycle();
+    handle(CardPlaced{kBoboUid});
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/02 b.mp3 @500"}));
+}
+
+TEST_F(CardPosition, PositionsAreWrittenSparingly) {
+    handle(CardPlaced{kBoboUid});
+    const int writesBefore = storage.writes;
+
+    for (std::uint32_t ms = 500; ms <= 10 * 60 * 1000; ms += 500) playerAt(ms);  // 10 minutes
+
+    EXPECT_LE(storage.writes - writesBefore, 21);
+}
+
 }  // namespace
 }  // namespace sanja

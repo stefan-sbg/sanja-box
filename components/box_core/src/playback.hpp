@@ -7,6 +7,7 @@
 
 #include "box_core/card.hpp"
 #include "box_core/ports.hpp"
+#include "position_keeper.hpp"
 
 namespace sanja {
 
@@ -15,7 +16,7 @@ namespace sanja {
 class Playback {
 public:
     Playback(SdFiles& sdFiles, Player& player, Storage& storage)
-        : sdFiles_(sdFiles), player_(player), storage_(storage) {}
+        : sdFiles_(sdFiles), player_(player), positionKeeper_(storage) {}
 
     void cardPlaced(const Card& card);
     void cardRemoved();
@@ -27,10 +28,11 @@ private:
 
     void playTrack(std::size_t index, std::uint32_t offsetMs = 0);
     void playNextTrack();  // or stop when the Content has ended
+    Position position() const;
 
     SdFiles& sdFiles_;
     Player& player_;
-    Storage& storage_;
+    PositionKeeper positionKeeper_;
     State state_ = State::Stopped;
     CardUid cardUid_;  // the Card whose Content is playing or paused
     std::vector<std::string> tracks_;  // full paths, in play order
