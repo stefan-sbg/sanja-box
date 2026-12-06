@@ -131,4 +131,6 @@ std::optional<std::vector<std::string>> BoxCore::sdFolderFiles(const std::string
     return impl_->sdFolders.files(folder);
 }
 
+SdOutcome BoxCore::createSdFolder(const std::string& folder) { return impl_->sdFolders.create(folder); }
+
 }  // namespace sanja

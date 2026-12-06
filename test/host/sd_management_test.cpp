@@ -79,5 +79,37 @@ TEST_F(SdManagement, AMissingFolderHasNoFiles) {
     EXPECT_EQ(core.sdFolderFiles("Bobo"), std::optional<Strings>{Strings{}});
 }
 
+TEST_F(SdManagement, CreatesAFolder) {
+    EXPECT_EQ(core.createSdFolder("Bobo"), SdOutcome::Ok);
+
+    EXPECT_EQ(folderNames(), (Strings{"Bobo"}));
+    EXPECT_EQ(core.sdFolderFiles("Bobo"), std::optional<Strings>{Strings{}});
+}
+
+TEST_F(SdManagement, FolderNamesMustBePlainVisibleNamesFatAccepts) {
+    for (const std::string& name : Strings{"", "../Bobo", "Bobo/Bonus", "..", ".versteckt", "Bobo.", "Bobo ", "Bo:bo",
+                                   "Bo\\bo", "Bo?bo", "Bo\tbo", std::string(65, 'x')}) {
+        EXPECT_EQ(core.createSdFolder(name), SdOutcome::Invalid) << name;
+    }
+    EXPECT_EQ(core.createSdFolder("Bobo Siebenschläfer"), SdOutcome::Ok);
+    EXPECT_EQ(core.createSdFolder(std::string(64, 'x')), SdOutcome::Ok);
+
+    EXPECT_EQ(folderNames(), (Strings{"Bobo Siebenschläfer", std::string(64, 'x')}));
+}
+
+TEST_F(SdManagement, AFolderCannotBeCreatedTwiceNotEvenInAnotherCase) {
+    sd.folders["/Bobo"] = {};
+
+    EXPECT_EQ(core.createSdFolder("Bobo"), SdOutcome::Exists);
+    EXPECT_EQ(core.createSdFolder("BOBO"), SdOutcome::Exists);
+    EXPECT_EQ(folderNames(), (Strings{"Bobo"}));
+}
+
+TEST_F(SdManagement, ReportsWhenTheSdCardCannotCreateTheFolder) {
+    sd.failWrites = true;
+
+    EXPECT_EQ(core.createSdFolder("Bobo"), SdOutcome::Failed);
+}
+
 }  // namespace
 }  // namespace sanja

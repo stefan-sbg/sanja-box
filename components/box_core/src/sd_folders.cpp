@@ -10,7 +10,21 @@ namespace {
 
 std::string pathOf(const std::string& folder) { return "/" + folder; }
 
+char lower(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
+
+bool sameName(const std::string& a, const std::string& b) {
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return lower(x) == lower(y); });
+}
+
 }  // namespace
+
+std::optional<std::string> SdFolders::find(const std::string& folder) {
+    for (const auto& entry : sdFiles_.list("/")) {
+        if (sameName(entry.name, folder)) return entry.name;
+    }
+    return std::nullopt;
+}
 
 bool SdFolders::exists(const std::string& folder) {
     if (!isValidName(folder, kMaxFolderNameBytes)) return false;
@@ -42,6 +56,12 @@ std::optional<std::vector<std::string>> SdFolders::files(const std::string& fold
     }
     std::sort(names.begin(), names.end(), fileNameLess);
     return names;
+}
+
+SdOutcome SdFolders::create(const std::string& folder) {
+    if (!isValidName(folder, kMaxFolderNameBytes)) return SdOutcome::Invalid;
+    if (find(folder)) return SdOutcome::Exists;
+    return sdFiles_.makeFolder(pathOf(folder)) ? SdOutcome::Ok : SdOutcome::Failed;
 }
 
 }  // namespace sanja

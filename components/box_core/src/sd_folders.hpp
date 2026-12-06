@@ -27,8 +27,12 @@ public:
     // The visible files of an SD Folder in file-name order; nothing if there
     // is no such folder.
     std::optional<std::vector<std::string>> files(const std::string& folder);
+    SdOutcome create(const std::string& folder);
 
 private:
+    // The name of the folder on the SD card that has this name in any case
+    // (FAT ignores case), if there is one.
+    std::optional<std::string> find(const std::string& folder);
     bool exists(const std::string& folder);
 
     SdFiles& sdFiles_;

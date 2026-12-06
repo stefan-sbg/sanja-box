@@ -62,6 +62,8 @@ public:
     // The visible files of an SD Folder, by name, in file-name order;
     // nothing if there is no such folder.
     std::optional<std::vector<std::string>> sdFolderFiles(const std::string& folder);
+    // Creates an empty SD Folder.
+    SdOutcome createSdFolder(const std::string& folder);
 
 private:
     struct Impl;

@@ -15,4 +15,13 @@ struct SdFolderSummary {
     std::size_t tracks = 0;  // MP3 files that play when a Card uses the folder
 };
 
+// Outcome of changing an SD Folder or its files.
+enum class SdOutcome {
+    Ok,
+    Invalid,   // the name breaks the naming rules, or the file is not an MP3
+    NotFound,  // no such folder or file
+    Exists,    // a folder or file of that name is already there
+    Failed,    // the SD card could not do it (missing, full, broken)
+};
+
 }  // namespace sanja

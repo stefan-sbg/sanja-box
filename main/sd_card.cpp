@@ -1,6 +1,7 @@
 #include "sd_card.hpp"
 
 #include <dirent.h>
+#include <sys/stat.h>
 
 #include <driver/sdmmc_host.h>
 #include <esp_log.h>
@@ -48,4 +49,13 @@ std::vector<sanja::SdEntry> SdCard::list(const std::string& folderPath) {
     }
     closedir(dir);
     return entries;
+}
+
+bool SdCard::makeFolder(const std::string& folderPath) {
+    const std::string path = std::string(board::kSdMountPoint) + folderPath;
+    if (mkdir(path.c_str(), 0775) != 0) {
+        ESP_LOGE(kTag, "cannot create %s", path.c_str());
+        return false;
+    }
+    return true;
 }

@@ -29,7 +29,14 @@ public:
         }
         return entries;
     }
+    bool makeFolder(const std::string& folderPath) override {
+        if (failWrites) return false;
+        folders[folderPath];
+        return true;
+    }
+
     std::map<std::string, std::vector<SdEntry>> folders;
+    bool failWrites = false;  // the card is write-protected or broken
 };
 
 // Records what the core told the Player, as readable strings.
