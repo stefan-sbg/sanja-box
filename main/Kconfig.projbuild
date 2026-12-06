@@ -26,4 +26,13 @@ menu "Sanja Box"
         help
             Set this if turning clockwise makes the box quieter.
 
+    config SANJA_BATTERY_OFFSET_MV
+        int "Battery voltage correction (mV)"
+        range -500 500
+        default -40
+        help
+            Added to every battery measurement. Compare the measured voltage
+            in the log ("battery: ... mV") with a multimeter on the cell
+            (without USB) and set the difference.
+
 endmenu

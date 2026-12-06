@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cctype>
 #include <fstream>
 #include <memory>
@@ -131,23 +132,50 @@ protected:
     FakeStorage storage;
     FakeNetwork network;
     FakeCrypto crypto;
-    // The contract's fixture: the box knows the Card "Bobo".
-    const CardUid boboUid{0x04, 0xA1, 0xB2, 0xC3};
-    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto},
-                 {Card{boboUid, "Bobo", SdFolder{"/Bobo"}}}};
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto}, {}};
     HttpApi api{core};
     std::string sessionToken;
 
-    void SetUp() override {
-        sd.folders["/Bobo"] = {SdEntry{"02 Ende.mp3", false}, SdEntry{"01 Anfang.mp3", false}};
-        core.handle(Booted{});
+    void SetUp() override { core.handle(Booted{}); }
+
+    // The SD card of the scenario: {"/Bobo": ["01.mp3"]}, parent folders included.
+    void fillSd(const cJSON* folders) {
+        const cJSON* folder = nullptr;
+        cJSON_ArrayForEach(folder, folders) {
+            const std::string path = folder->string;
+            auto& entries = sd.folders[path];
+            const cJSON* name = nullptr;
+            cJSON_ArrayForEach(name, folder) entries.push_back(SdEntry{name->valuestring, false});
+            for (std::size_t slash = path.rfind('/'); slash != std::string::npos && slash + 1 < path.size();) {
+                const std::string parent = slash == 0 ? "/" : path.substr(0, slash);
+                const std::string child = path.substr(slash + 1, path.find('/', slash + 1) - slash - 1);
+                auto& siblings = sd.folders[parent];
+                bool listed = false;
+                for (const auto& entry : siblings) listed = listed || entry.name == child;
+                if (!listed) siblings.push_back(SdEntry{child, true});
+                if (slash == 0) break;
+                slash = path.rfind('/', slash - 1);
+            }
+        }
     }
 
-    void deliver(const std::string& boxEvent) {
-        if (boxEvent == "knownCardPlaced") {
-            core.handle(CardPlaced{boboUid});
+    static CardUid uidOf(const std::string& hex) {
+        std::uint8_t bytes[CardUid::kMaxLength] = {};
+        const std::size_t length = std::min(hex.size() / 2, CardUid::kMaxLength);
+        for (std::size_t i = 0; i < length; ++i) {
+            bytes[i] = static_cast<std::uint8_t>(std::stoi(hex.substr(2 * i, 2), nullptr, 16));
+        }
+        return CardUid(bytes, length);
+    }
+
+    void deliver(const std::string& boxEvent, const cJSON* step) {
+        if (boxEvent == "cardPlaced") {
+            core.handle(CardPlaced{uidOf(stringOf(step, "uid"))});
         } else if (boxEvent == "cardRemoved") {
             core.handle(CardRemoved{});
+        } else if (boxEvent == "batteryMeasured") {
+            const cJSON* millivolts = cJSON_GetObjectItemCaseSensitive(step, "millivolts");
+            core.handle(BatteryMeasured{static_cast<std::uint16_t>(millivolts->valueint)});
         } else if (boxEvent == "networkConnected") {
             core.handle(NetworkConnected{});
         } else if (boxEvent == "networkConnectFailed") {
@@ -210,13 +238,14 @@ TEST(ApiContractFile, Loads) {
 }
 
 TEST_P(ApiContract, Scenario) {
+    fillSd(cJSON_GetObjectItemCaseSensitive(scenario(GetParam()), "sd"));
     const cJSON* steps = cJSON_GetObjectItemCaseSensitive(scenario(GetParam()), "steps");
     int number = 0;
     const cJSON* step = nullptr;
     cJSON_ArrayForEach(step, steps) {
         ++number;
         if (const cJSON* boxEvent = cJSON_GetObjectItemCaseSensitive(step, "boxEvent")) {
-            deliver(boxEvent->valuestring);
+            deliver(boxEvent->valuestring, step);
             continue;
         }
         const cJSON* request = cJSON_GetObjectItemCaseSensitive(step, "request");

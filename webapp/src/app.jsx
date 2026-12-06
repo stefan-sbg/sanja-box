@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
+import { Cards } from './cards.jsx';
 
 const POLL_MS = 2000;
 
@@ -36,7 +37,7 @@ export function App() {
   return <Home parent={session.parent} onLoggedOut={reload} />;
 }
 
-function Page({ title, children }) {
+export function Page({ title, children }) {
   return (
     <main>
       <h1>{title}</h1>
@@ -45,7 +46,7 @@ function Page({ title, children }) {
   );
 }
 
-function Field({ label, type = 'text', value, onInput, autocomplete, hint }) {
+export function Field({ label, type = 'text', value, onInput, autocomplete, hint }) {
   return (
     <label>
       {label}
@@ -64,7 +65,7 @@ function Field({ label, type = 'text', value, onInput, autocomplete, hint }) {
 }
 
 // Runs an async form action and keeps busy/error state for the form.
-function useSubmit(action, messages) {
+export function useSubmit(action, messages) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submit = async (event) => {
@@ -157,6 +158,7 @@ function Login({ onDone }) {
 // view gets onUnauthorized, to call when the session has ended.
 const SECTIONS = [
   { id: 'jetzt', title: 'Jetzt', View: Jetzt },
+  { id: 'cards', title: 'Cards', View: Cards },
   { id: 'einstellungen', title: 'Einstellungen', View: Settings },
 ];
 
@@ -269,17 +271,15 @@ function Jetzt({ onUnauthorized }) {
       )}
       <dl class="status">
         <dt>Akku</dt>
-        <dd>{status.battery ? <Battery battery={status.battery} /> : <small>noch nicht verfügbar</small>}</dd>
+        <dd>{status.battery ? <Battery battery={status.battery} /> : <small>noch nicht gemessen</small>}</dd>
       </dl>
       {failed && <p class="error">Die Box antwortet gerade nicht.</p>}
     </section>
   );
 }
 
-// The battery field is a placeholder in the contract until the box measures
-// it; show whatever percentage it may carry.
 function Battery({ battery }) {
-  return <span>{battery.percent !== undefined ? `${battery.percent} %` : '–'}</span>;
+  return <span>{battery.percent} %</span>;
 }
 
 function Settings({ parent, onUnauthorized }) {

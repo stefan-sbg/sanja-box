@@ -2,10 +2,12 @@
 # Built as an ESP-IDF component for the firmware and as a plain static
 # library for the host tests (test/host). It must not depend on ESP-IDF.
 set(BOX_CORE_SOURCES
+    src/battery_monitor.cpp
     src/box_core.cpp
     src/card_registry.cpp
     src/led_presenter.cpp
     src/playback.cpp
+    src/sd_folder.cpp
     src/position_keeper.cpp
     src/volume_policy.cpp
     src/networking.cpp

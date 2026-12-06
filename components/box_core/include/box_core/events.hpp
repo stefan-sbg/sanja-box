@@ -74,8 +74,20 @@ struct NetworkConnectFailed {};
 // The connection to the joined network was lost.
 struct NetworkDisconnected {};
 
+// The encoder's push button went down / came up (debounced). The core tells
+// a tap from a long press by the time in between. A release without a press
+// (the button was held at boot, e.g. the press that woke the box) is ignored.
+struct EncoderPressed {};
+struct EncoderReleased {};
+
+// The battery cell's voltage, measured now and then (resting or under load).
+struct BatteryMeasured {
+    std::uint16_t millivolts;
+};
+
 using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, ButtonPressed, ButtonReleased,
                            TrackProgress, EncoderTurned, HeadphonesPlugged, HeadphonesUnplugged, NetworkConnected,
-                           NetworkConnectFailed, NetworkDisconnected>;
+                           NetworkConnectFailed, NetworkDisconnected, EncoderPressed, EncoderReleased,
+                           BatteryMeasured>;
 
 }  // namespace sanja

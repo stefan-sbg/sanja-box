@@ -13,11 +13,17 @@ other files and hidden files are skipped. Removing the Card pauses, placing
 it again resumes, a different Card switches, and playback stops at the end of
 the folder. Each Card's Position (track and offset) is kept in NVS, so a Card
 continues where it stopped, also after a power cycle; once its Content has
-ended it starts from the beginning. Known Cards are a hard-coded seed in
-[main/seed_cards.hpp](main/seed_cards.hpp). Turning the encoder changes the
+ended it starts from the beginning. Parents learn and manage Cards in the
+Web App (see [Cards](#cards)); they are kept in NVS. Turning the encoder changes the
 volume (0..30, starting at 12) and shows it on the ring for two seconds. The
 speaker is limited to 24 and headphones to 16; plugging in headphones switches
 the speaker off and clamps the volume, unplugging switches the speaker back on.
+Holding the encoder button for two seconds powers the box off (deep sleep,
+the Position is saved first); pressing it wakes the box. After 10 minutes
+without playback the box powers off by itself. A tap on the encoder shows the
+battery level on the ring; a low battery (3.05 V, LiFePO4) blinks the ring
+orange once a minute, a critical one (2.90 V) saves the Position and powers
+off. The battery voltage correction is in menuconfig.
 These defaults live in
 [components/box_core/include/box_core/settings.hpp](components/box_core/include/box_core/settings.hpp)
 until the Web App sets them. Encoder direction and counts per detent are in
@@ -31,7 +37,7 @@ A fresh box can be set up from a phone (see
 | Path | What |
 | --- | --- |
 | `components/box_core/` | **Box Core**: all behaviour, no ESP-IDF dependencies. Events in (`handle(Event)`), commands out through ports (`include/box_core/ports.hpp`). |
-| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Parent Accounts, Wi-Fi, status). No ESP-IDF dependencies. |
+| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Parent Accounts, Wi-Fi, Cards, status). No ESP-IDF dependencies. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
 | `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto) and the task that feeds events to the core. |
 | `components/minimp3/` | [minimp3](https://github.com/lieff/minimp3) MP3 decoder (CC0), vendored unchanged. |
@@ -130,10 +136,11 @@ access point.
 
 In Safari on the iPhone, open `http://sanja-box.local`, log in, then
 Share → "Zum Home-Bildschirm". The app then opens full screen and stays logged
-in for about a year. It has two sections:
+in for about a year. Its sections:
 
 - **Jetzt**: the Card and track that play (read-only), and the battery level
-  once the box measures it.
+  once the box has measured it.
+- **Cards**: see [Cards](#cards).
 - **Einstellungen**: Wi-Fi networks (up to 3; the box joins the strongest one
   in range) and Parent Accounts (Elternkonten). A logged-in Parent can add a
   second Parent Account with the same rights; the box has at most two.
@@ -161,22 +168,35 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `DELETE /api/session` | logs out |
 | `GET /api/wifi` | `{networks: [{ssid}], state, accessPoint}`; `state` is `not-configured`, `connecting`, `connected` or `failed` |
 | `POST /api/wifi/networks` | `{ssid, password}` saves a network (at most 3; same SSID replaces) and joins |
+| `GET /api/cards` | `{cards: [{uid, name, content, missing}]}` in the order they were added; `content` is `{type: "sd-folder", path}`; `missing`: the SD Folder is gone or has no MP3s |
+| `PUT /api/cards/{uid}` | `{name, content}` assigns, renames or reassigns a Card (201 new, 200 changed); new Content discards the Position; at most 100 Cards |
+| `DELETE /api/cards/{uid}` | forgets the Card and its Position |
+| `GET /api/cards/learning` | `{state}`: `off`, `waiting`, or `placed` with `uid` and `name` (`null` for a new Card) |
+| `POST /api/cards/learning` | "Card hinzufügen": the next placed Card is held without playing (ends when that Card is saved, on `DELETE`, or after 5 minutes) |
+| `DELETE /api/cards/learning` | stops learning |
+| `GET /api/cards/export` | `{format: "sanja-box-cards", version: 1, cards: [{uid, name, content}]}` |
+| `POST /api/cards/import` | an export; adds its Cards and replaces those with the same UID, all or nothing; `{imported}` |
+| `GET /api/sd/folders` | `{folders: [{path}]}`: the folders with MP3 files, for the Card's folder picker |
 | `GET /api/parents` | `{parents: [{name}]}`, oldest first |
 | `POST /api/parents` | `{name, password}` adds a Parent Account with the same rights (at most 2) |
-| `GET /api/status` | "Jetzt": `{state, card, track, battery}`; `state` is `stopped`, `playing` or `paused`; `card` is `{name}` and `track` is `{name, number, count, elapsedMs, durationMs}`, both `null` when stopped; `battery` is `null` until the box measures it |
+| `GET /api/status` | "Jetzt": `{state, card, track, battery}`; `state` is `stopped`, `playing` or `paused`; `card` is `{name}` and `track` is `{name, number, count, elapsedMs, durationMs}`, both `null` when stopped; `battery` is `null` until the box has measured it, then `{percent}` |
 
 Errors are `{error: "<code>"}` with `invalid` (400), `wrong-credentials` and
 `unauthorized` (401), `not-found` (404), `already-set-up`, `full` and
 `name-taken` (409).
+A UID is upper-case hex without separators, e.g. `04A1B2C3D4E580`.
 
-## Adding a known Card (for now)
+## Cards
 
-1. Flash and open the serial monitor.
-2. Place the Card. The log shows `Card placed: 04 A1 B2 ...`.
-3. Add the UID and its SD Folder to `main/seed_cards.hpp`, rebuild and flash.
+In the Web App, "Card hinzufügen" makes the box wait for a Card: place the
+new Card on the box (it flashes green and does not play), then give it a name
+and pick its SD Folder. From then on it plays when placed. A Card can be
+renamed, given another folder (it then starts from the beginning) or deleted.
+"Cards exportieren" saves all Cards to a file; "Cards importieren" adds them
+back, e.g. after a reset.
 
-The SD card must be FAT32. An SD Folder path is absolute from the SD root,
-e.g. `SdFolder{"/Bobo"}` for the folder `Bobo` on the card.
+The SD card must be FAT32. An SD Folder is any folder with MP3 files, up to
+four levels below the root, e.g. `/Bobo` or `/Hörspiele/Sams`.
 
 ## CI
 

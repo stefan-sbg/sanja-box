@@ -97,5 +97,13 @@ TEST_F(NowPlayingView, NothingPlaysOnceTheContentEnded) {
     EXPECT_EQ(now.cardName, "");
 }
 
+TEST_F(NowPlayingView, TheBatteryLevelIsKnownOnceMeasured) {
+    EXPECT_EQ(core.batteryPercent(), std::nullopt);
+
+    core.handle(BatteryMeasured{3300});
+
+    EXPECT_EQ(core.batteryPercent(), 70);  // LiFePO4 curve point
+}
+
 }  // namespace
 }  // namespace sanja

@@ -21,6 +21,11 @@ public:
     // Shows the volume (out of maxVolume) as an overlay.
     void overlayVolume(std::uint8_t volume, std::uint8_t maxVolume, std::uint32_t nowMs, std::uint32_t durationMs);
 
+    // Shows the battery level (per cent) as an overlay.
+    void overlayBattery(std::uint8_t percent, std::uint32_t nowMs, std::uint32_t durationMs);
+    // Darkens the ring for good: the box powers off.
+    void off();
+
 private:
     struct Overlay {
         LedPattern pattern;

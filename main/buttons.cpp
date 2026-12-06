@@ -25,8 +25,9 @@ constexpr Mapping kButtons[] = {
     {bitOf(board::kChannelPlayPauseButton), sanja::Button::PlayPause},
     {bitOf(board::kChannelNextButton), sanja::Button::Next},
 };
-constexpr std::uint16_t kButtonMask =
-    bitOf(board::kChannelPrevButton) | bitOf(board::kChannelPlayPauseButton) | bitOf(board::kChannelNextButton);
+constexpr std::uint16_t kEncoderButton = bitOf(board::kChannelEncoderButton);
+constexpr std::uint16_t kButtonMask = bitOf(board::kChannelPrevButton) | bitOf(board::kChannelPlayPauseButton) |
+                                      bitOf(board::kChannelNextButton) | kEncoderButton;
 
 }  // namespace
 
@@ -57,8 +58,9 @@ void Buttons::run() {
 void Buttons::sample(std::uint16_t levels) {
     const std::uint16_t raw = static_cast<std::uint16_t>(~levels) & kButtonMask;  // active low
     if (!baselineTaken_) {
-        // A button held at boot is not a press; its release is still
-        // reported, which the core ignores.
+        // A button held at boot is not a press. Its release still goes to
+        // the core, which ignores a release without a press (e.g. the
+        // encoder button that woke the box).
         pressed_ = candidate_ = raw;
         baselineTaken_ = true;
         return;
@@ -80,4 +82,6 @@ void Buttons::sample(std::uint16_t levels) {
     for (const auto& mapping : kButtons) {
         if (newlyPressed & mapping.bit) sink_(sanja::ButtonPressed{mapping.button});
     }
+    if (newlyPressed & kEncoderButton) sink_(sanja::EncoderPressed{});
+    if (newlyReleased & kEncoderButton) sink_(sanja::EncoderReleased{});
 }
