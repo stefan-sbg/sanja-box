@@ -132,5 +132,49 @@ TEST_F(ParentAccounts, TheOldestSessionEndsWhenTooManyAreOpen) {
     EXPECT_EQ(core->parentOfSession(second), "Mama");
 }
 
+TEST_F(ParentAccounts, ALoggedInParentAddsASecondParentWithEqualRights) {
+    core->createFirstParent("Mama", "geheim123");
+
+    EXPECT_EQ(core->addParent("Papa", "papapass1"), AddParentOutcome::Ok);
+
+    const auto result = core->login("Papa", "papapass1");
+    ASSERT_EQ(result.outcome, Outcome::Ok);
+    EXPECT_EQ(core->parentOfSession(result.token), "Papa");
+    EXPECT_EQ(core->parentNames(), (std::vector<std::string>{"Mama", "Papa"}));
+}
+
+TEST_F(ParentAccounts, TheBoxHasAtMostTwoParentAccounts) {
+    core->createFirstParent("Mama", "geheim123");
+    core->addParent("Papa", "papapass1");
+
+    EXPECT_EQ(core->addParent("Oma", "omapass12"), AddParentOutcome::Full);
+    EXPECT_EQ(core->login("Oma", "omapass12").outcome, Outcome::WrongCredentials);
+    EXPECT_EQ(core->parentNames().size(), 2u);
+}
+
+TEST_F(ParentAccounts, TheSecondParentFollowsTheSameRulesAndNeedsItsOwnName) {
+    core->createFirstParent("Mama", "geheim123");
+
+    EXPECT_EQ(core->addParent("Papa", "kurz"), AddParentOutcome::Invalid);
+    EXPECT_EQ(core->addParent("", "papapass1"), AddParentOutcome::Invalid);
+    EXPECT_EQ(core->addParent("Mama", "anderes12"), AddParentOutcome::NameTaken);
+    EXPECT_EQ(core->login("Mama", "anderes12").outcome, Outcome::WrongCredentials);
+    EXPECT_EQ(core->parentNames(), (std::vector<std::string>{"Mama"}));
+}
+
+TEST_F(ParentAccounts, NoSecondParentBeforeFirstRun) {
+    EXPECT_EQ(core->addParent("Papa", "papapass1"), AddParentOutcome::Invalid);
+    EXPECT_TRUE(core->isFirstRun());
+}
+
+TEST_F(ParentAccounts, TheSecondParentSurvivesAReboot) {
+    core->createFirstParent("Mama", "geheim123");
+    core->addParent("Papa", "papapass1");
+
+    reboot();
+
+    EXPECT_EQ(core->login("Papa", "papapass1").outcome, Outcome::Ok);
+}
+
 }  // namespace
 }  // namespace sanja

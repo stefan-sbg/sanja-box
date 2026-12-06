@@ -110,6 +110,12 @@ SessionResult BoxCore::login(const std::string& name, const std::string& passwor
 
 void BoxCore::logout(const std::string& token) { impl_->parentAccounts.logout(token); }
 
+AddParentOutcome BoxCore::addParent(const std::string& name, const std::string& password) {
+    return impl_->parentAccounts.add(name, password);
+}
+
+std::vector<std::string> BoxCore::parentNames() const { return impl_->parentAccounts.names(); }
+
 std::optional<std::string> BoxCore::parentOfSession(const std::string& token) const {
     return impl_->parentAccounts.parentOfSession(token);
 }

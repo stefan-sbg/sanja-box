@@ -46,6 +46,10 @@ public:
     SessionResult createFirstParent(const std::string& name, const std::string& password);
     SessionResult login(const std::string& name, const std::string& password);
     void logout(const std::string& token);
+    // Adds another Parent Account with the same rights (at most two in all).
+    AddParentOutcome addParent(const std::string& name, const std::string& password);
+    // The names of the Parent Accounts, oldest first.
+    std::vector<std::string> parentNames() const;
     // The name of the Parent the session belongs to, or nothing if the token
     // is not a valid session.
     std::optional<std::string> parentOfSession(const std::string& token) const;
