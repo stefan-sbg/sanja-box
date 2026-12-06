@@ -113,6 +113,7 @@ void Playback::trackEnded(std::uint32_t playId) {
 }
 
 void Playback::playPause() {
+    if (takenOver_) return;  // only the Card takes playback back
     if (state_ == State::Playing) {
         pause();
     } else if (state_ == State::Paused) {
@@ -121,7 +122,7 @@ void Playback::playPause() {
 }
 
 void Playback::next() {
-    if (state_ != State::Playing && state_ != State::Paused) return;
+    if ((state_ != State::Playing && state_ != State::Paused) || takenOver_) return;
     if (source_ == Source::Spotify) {
         // The receiver knows where the Context ends; it reports the new track.
         if (state_ == State::Paused) resume();
@@ -133,7 +134,7 @@ void Playback::next() {
 }
 
 void Playback::previous() {
-    if (state_ != State::Playing && state_ != State::Paused) return;
+    if ((state_ != State::Playing && state_ != State::Paused) || takenOver_) return;
     const bool restart = elapsedMs_ > kPrevRestartsAfterMs || trackIndex_ == 0;
     if (source_ == Source::Spotify) {
         if (state_ == State::Paused) resume();
@@ -179,7 +180,7 @@ bool Playback::spotifyStartFailed(std::uint32_t playId) {
 }
 
 void Playback::spotifyTrackPlaying(std::uint32_t trackIndex, std::uint32_t elapsedMs, std::uint32_t durationMs) {
-    if (source_ != Source::Spotify || (state_ != State::Playing && state_ != State::Paused)) return;
+    if (source_ != Source::Spotify || (state_ != State::Playing && state_ != State::Paused) || takenOver_) return;
     trackIndex_ = trackIndex;
     elapsedMs_ = elapsedMs;
     durationMs_ = durationMs;
@@ -187,7 +188,7 @@ void Playback::spotifyTrackPlaying(std::uint32_t trackIndex, std::uint32_t elaps
 }
 
 void Playback::spotifyContextEnded() {
-    if (source_ != Source::Spotify || (state_ != State::Playing && state_ != State::Paused)) return;
+    if (source_ != Source::Spotify || (state_ != State::Playing && state_ != State::Paused) || takenOver_) return;
     contentEnded();
 }
 
