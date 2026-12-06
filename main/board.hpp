@@ -34,6 +34,9 @@ constexpr gpio_num_t kI2sBclk = GPIO_NUM_27;
 constexpr gpio_num_t kI2sLrc = GPIO_NUM_26;
 
 // Expander channels
+constexpr int kChannelPrevButton = 100;       // low = pressed
+constexpr int kChannelPlayPauseButton = 101;  // low = pressed
+constexpr int kChannelNextButton = 102;       // low = pressed
 constexpr int kChannelSpeakerAmpEnable = 113;  // high = speaker amp on
 constexpr int kChannelPeripheralPower = 114;   // low = peripherals (RC522, LEDs, SD, ...) on
 

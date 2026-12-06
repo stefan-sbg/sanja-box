@@ -2,6 +2,7 @@ idf_component_register(
     SRCS
         main.cpp
         audio_player.cpp
+        buttons.cpp
         card_reader.cpp
         led_ring.cpp
         port_expander.cpp
