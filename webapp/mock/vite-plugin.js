@@ -41,6 +41,8 @@ export function mockBox() {
     name: 'sanja-box-mock',
     apply: 'serve',
     configureServer(server) {
+      // So "Jetzt" has something to show: the Card "Bobo" lies on the box.
+      box.simulate('knownCardPlaced');
       server.middlewares.use(async (req, res, next) => {
         if (!req.url.startsWith('/api/')) return next();
         const body = await readBody(req);

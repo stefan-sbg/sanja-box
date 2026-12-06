@@ -153,7 +153,27 @@ function Login({ onDone }) {
   );
 }
 
+// The sections of the logged-in app, in the order of the navigation. Each
+// view gets onUnauthorized, to call when the session has ended.
+const SECTIONS = [
+  { id: 'jetzt', title: 'Jetzt', View: Jetzt },
+  { id: 'einstellungen', title: 'Einstellungen', View: Settings },
+];
+
+// The open section lives in the URL hash, so a reload keeps it.
+function useSection() {
+  const current = () => SECTIONS.find((s) => `#${s.id}` === location.hash) ?? SECTIONS[0];
+  const [section, setSection] = useState(current);
+  useEffect(() => {
+    const onHashChange = () => setSection(current());
+    addEventListener('hashchange', onHashChange);
+    return () => removeEventListener('hashchange', onHashChange);
+  }, []);
+  return section;
+}
+
 function Home({ parent, onLoggedOut }) {
+  const section = useSection();
   const logout = async () => {
     await api.logout().catch(() => {});
     onLoggedOut();
@@ -167,8 +187,187 @@ function Home({ parent, onLoggedOut }) {
           Abmelden
         </button>
       </p>
-      <Wifi onUnauthorized={onLoggedOut} />
+      <nav>
+        {SECTIONS.map((s) => (
+          <a key={s.id} href={`#${s.id}`} class={s === section ? 'active' : ''}>
+            {s.title}
+          </a>
+        ))}
+      </nav>
+      <section.View parent={parent} onUnauthorized={onLoggedOut} />
     </Page>
+  );
+}
+
+// Calls load now and every intervalMs; a 401 ends the session.
+function usePolling(load, intervalMs, onUnauthorized) {
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let stopped = false;
+    const reload = () =>
+      load()
+        .then((d) => {
+          if (stopped) return;
+          setData(d);
+          setFailed(false);
+        })
+        .catch((e) => {
+          if (stopped) return;
+          if (e instanceof ApiError && e.status === 401) onUnauthorized();
+          else setFailed(true);
+        });
+    reload();
+    const timer = setInterval(reload, intervalMs);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, []);
+  return { data, failed };
+}
+
+const STATUS_POLL_MS = 5000;
+
+const PLAY_STATE_TEXT = {
+  playing: 'Spielt',
+  paused: 'Pausiert',
+};
+
+function formatTime(ms) {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+// "Jetzt": what the box is doing, read-only.
+function Jetzt({ onUnauthorized }) {
+  const { data: status, failed } = usePolling(api.status, STATUS_POLL_MS, onUnauthorized);
+
+  if (!status) return <section>{failed ? <p class="error">Die Box antwortet nicht.</p> : <p>Laden …</p>}</section>;
+
+  return (
+    <section>
+      <h2>Jetzt</h2>
+      {status.state === 'stopped' ? (
+        <p>Gerade läuft nichts.</p>
+      ) : (
+        <dl class="status">
+          <dt>Karte</dt>
+          <dd>
+            {status.card.name} <small>{PLAY_STATE_TEXT[status.state]}</small>
+          </dd>
+          <dt>Titel</dt>
+          <dd>
+            {status.track.name}
+            <small>
+              Titel {status.track.number} von {status.track.count}
+              {status.track.durationMs > 0 &&
+                ` · ${formatTime(status.track.elapsedMs)} / ${formatTime(status.track.durationMs)}`}
+            </small>
+          </dd>
+        </dl>
+      )}
+      <dl class="status">
+        <dt>Akku</dt>
+        <dd>{status.battery ? <Battery battery={status.battery} /> : <small>noch nicht verfügbar</small>}</dd>
+      </dl>
+      {failed && <p class="error">Die Box antwortet gerade nicht.</p>}
+    </section>
+  );
+}
+
+// The battery field is a placeholder in the contract until the box measures
+// it; show whatever percentage it may carry.
+function Battery({ battery }) {
+  return <span>{battery.percent !== undefined ? `${battery.percent} %` : '–'}</span>;
+}
+
+function Settings({ parent, onUnauthorized }) {
+  return (
+    <>
+      <Wifi onUnauthorized={onUnauthorized} />
+      <Parents parent={parent} onUnauthorized={onUnauthorized} />
+    </>
+  );
+}
+
+const MAX_PARENTS = 2;
+
+function Parents({ parent, onUnauthorized }) {
+  const [parents, setParents] = useState(null);
+
+  const reload = () =>
+    api
+      .parents()
+      .then((p) => setParents(p.parents))
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 401) onUnauthorized();
+      });
+
+  useEffect(() => {
+    reload();
+  }, []);
+
+  if (!parents) return <section>Laden …</section>;
+
+  return (
+    <section>
+      <h2>Elternkonten</h2>
+      <ul class="networks">
+        {parents.map((p) => (
+          <li key={p.name}>
+            {p.name}
+            {p.name === parent && <small class="inline"> (du)</small>}
+          </li>
+        ))}
+      </ul>
+      {parents.length < MAX_PARENTS && <AddParent onAdded={reload} />}
+      <p>
+        <small>
+          Passwort vergessen? Halte an der Box die Tasten Zurück, Play/Pause und Weiter zusammen 10 Sekunden lang
+          gedrückt, bis der Ring weiß blinkt. Dann sind beide Elternkonten gelöscht und du legst in dieser App ein
+          neues an. Karten und SD-Karte bleiben erhalten.
+        </small>
+      </p>
+    </section>
+  );
+}
+
+function AddParent({ onAdded }) {
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const form = useSubmit(
+    async () => {
+      await api.addParent(name.trim(), password);
+      setName('');
+      setPassword('');
+      await onAdded();
+    },
+    {
+      invalid: 'Bitte einen Namen und ein Passwort mit mindestens 8 Zeichen eingeben.',
+      'name-taken': 'Diesen Namen gibt es schon.',
+      full: 'Es gibt schon zwei Elternkonten.',
+    },
+  );
+
+  return (
+    <form onSubmit={form.submit}>
+      <h3>Zweites Elternkonto anlegen</h3>
+      <p>
+        <small>Das zweite Elternkonto hat dieselben Rechte wie deins.</small>
+      </p>
+      <Field label="Name" value={name} onInput={setName} autocomplete="off" />
+      <Field
+        label="Passwort"
+        type="password"
+        value={password}
+        onInput={setPassword}
+        autocomplete="new-password"
+        hint="Mindestens 8 Zeichen"
+      />
+      {form.error && <p class="error">{form.error}</p>}
+      <button disabled={form.busy}>Elternkonto anlegen</button>
+    </form>
   );
 }
 
@@ -217,7 +416,7 @@ function Wifi({ onUnauthorized }) {
             <a href="http://sanja-box.local/">sanja-box.local</a>. Dort meldest du dich mit deinem Elternkonto an.
           </p>
           <p>
-            <small>Der Einrichtungs-Hotspot der Box schließt sich in einer Minute.</small>
+            <small>Der Einrichtungs-Hotspot der Box schließt sich bald von selbst.</small>
           </p>
         </div>
       ) : (
@@ -231,6 +430,15 @@ function Wifi({ onUnauthorized }) {
         </ul>
       )}
       {wifi.networks.length < 3 && <AddNetwork first={wifi.networks.length === 0} onAdded={reload} />}
+      {wifi.networks.length > 0 && (
+        <p>
+          <small>
+            Die Box verbindet sich mit dem stärksten gespeicherten WLAN in Reichweite. Unterwegs ein WLAN eintragen:
+            Halte an der Box Zurück und Weiter zusammen 5 Sekunden lang gedrückt, bis der Ring weiß blinkt. Die Box
+            öffnet dann 10 Minuten lang den Hotspot „Sanja-Box“.
+          </small>
+        </p>
+      )}
     </section>
   );
 }

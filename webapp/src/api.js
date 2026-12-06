@@ -28,4 +28,7 @@ export const api = {
   logout: () => call('DELETE', '/api/session'),
   wifi: () => call('GET', '/api/wifi'),
   addNetwork: (ssid, password) => call('POST', '/api/wifi/networks', { ssid, password }),
+  parents: () => call('GET', '/api/parents'),
+  addParent: (name, password) => call('POST', '/api/parents', { name, password }),
+  status: () => call('GET', '/api/status'),
 };
