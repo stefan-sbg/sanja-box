@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
+import { Settings } from './settings.jsx';
 import { Spotify, SpotifyReturn, spotifyReturn } from './spotify.jsx';
 import { Cards } from './cards.jsx';
 
@@ -174,9 +175,10 @@ function Home({ parent, onLoggedOut }) {
       </p>
       <Cards onUnauthorized={onLoggedOut} />
       <Wifi onUnauthorized={onLoggedOut} />
+      <Settings onUnauthorized={onLoggedOut} />
       <Spotify onUnauthorized={onLoggedOut} />
       <section>
-        <h2>Einstellungen</h2>
+        <h2>Firmware</h2>
         <Firmware onUnauthorized={onLoggedOut} />
       </section>
     </Page>
@@ -259,7 +261,6 @@ function Firmware({ onUnauthorized }) {
 
   return (
     <form onSubmit={install}>
-      <h3>Firmware</h3>
       <p>Installierte Version: {version ?? '…'}</p>
       {phase === 'uploading' && <progress value={progress ?? 0} max="1" />}
       {phase === 'restarting' && <p>Die Box installiert das Update und startet neu. Bitte warten …</p>}

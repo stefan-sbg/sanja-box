@@ -26,7 +26,10 @@ orange once a minute, a critical one (2.90 V) saves the Position and powers
 off. The battery voltage correction is in menuconfig.
 These defaults live in
 [components/box_core/include/box_core/settings.hpp](components/box_core/include/box_core/settings.hpp)
-until the Web App sets them. Encoder direction and counts per detent are in
+until a Parent changes them under "Einstellungen" in the Web App (speaker and
+headphone limits, start volume, LED brightness, auto-off minutes, 0 = never;
+the battery level is shown there too). Changed settings are kept in NVS and
+apply at once; the start volume applies from the next boot. Encoder direction and counts per detent are in
 menuconfig ("Sanja Box").
 A fresh box can be set up from a phone (see
 [First-run setup](#first-run-setup)). A Parent can connect the Child's Spotify Account
@@ -39,7 +42,7 @@ Spotify Contents comes later.
 | --- | --- |
 | `components/box_core/` | **Box Core**: all behaviour, no ESP-IDF dependencies. Events in (`handle(Event)`), commands out through ports (`include/box_core/ports.hpp`). |
 | `components/box_core/include/box_core/firmware_update.hpp` | **Firmware update**: streams an uploaded image into the inactive OTA slot (`FirmwareUpdate`) and decides whether a new image stays (`BootConfirmation`). Apart from the Box Core, so an upload never holds up playback. |
-| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi, Cards) and the firmware update. No ESP-IDF dependencies. |
+| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi, Cards, settings) and the firmware update. No ESP-IDF dependencies. |
 | `components/web_app/` | The built Web App (`webapp/dist`), embedded in the app image, with a table from URL path to gzipped file. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
 | `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto, OTA) and the task that feeds events to the core. |
@@ -99,7 +102,8 @@ included, lands in `build/sanja-box.bin`; `build/flash_args` lists everything
 a USB flash writes. Set `SANJA_SKIP_WEBAPP=1` to reuse an existing
 `webapp/dist`. Any `idf.py` arguments can be passed,
 e.g. `scripts/build-firmware.sh menuconfig`. Options of the box (LED count,
-maximum LED brightness) are under "Sanja Box" in menuconfig.
+maximum LED brightness, which the Web App's brightness is a percentage of)
+are under "Sanja Box" in menuconfig.
 
 ## Flash (USB)
 
@@ -124,7 +128,7 @@ USB flashing is also the recovery path if an update ever fails (see below).
 
 ## Firmware update
 
-In the Web App, **Einstellungen → Firmware**: choose `build/sanja-box.bin`
+In the Web App, section **Firmware** (below Einstellungen): choose `build/sanja-box.bin`
 and tap "Firmware installieren". The box streams the file into its inactive
 OTA slot, checks it, restarts into it (about 1.5 s after answering) and the
 app reloads itself with the new Web App. Cards, Positions, Parent Accounts,
@@ -198,6 +202,8 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `DELETE /api/session` | logs out |
 | `GET /api/wifi` | `{networks: [{ssid}], state, accessPoint}`; `state` is `not-configured`, `connecting`, `connected` or `failed` |
 | `POST /api/wifi/networks` | `{ssid, password}` saves a network (at most 3; same SSID replaces) and joins |
+| `GET /api/settings` | `{startVolume, speakerMaxVolume, headphoneMaxVolume, maxVolume, ledBrightness, autoOffMinutes, batteryPercent}`; volumes on the scale 0..`maxVolume`, brightness in %, `batteryPercent` is `null` until the battery was measured |
+| `PUT /api/settings` | `{startVolume, speakerMaxVolume, headphoneMaxVolume, ledBrightness, autoOffMinutes}` (all whole numbers) changes the settings and answers like `GET`; `invalid` unless limits are 1..30, the start volume is 1..both limits, brightness 1..100 and auto-off 0..240 |
 | `GET /api/spotify` | `{clientId, connection, redirectUri}`; `connection` is `not-configured`, `not-connected` or `connected` |
 | `PUT /api/spotify/client-id` | `{clientId}` (32 hex digits) sets the Client ID of the Parent's Spotify app; another one disconnects |
 | `POST /api/spotify/authorize` | `{boxUrl?}` (e.g. `http://sanja-box.local`) returns `{url}`, the Spotify authorization page to open |

@@ -7,6 +7,7 @@
 
 #include "box_core/configuration.hpp"
 #include "box_core/card.hpp"
+#include "box_core/settings.hpp"
 
 namespace sanja {
 
@@ -45,6 +46,9 @@ public:
     // What the Battery pattern shows: the charge left, 0..100 per cent.
     // Called before show(Battery).
     virtual void setBatteryLevel(std::uint8_t percent) { (void)percent; }
+    // How bright every pattern is: per cent of the ring's maximum brightness,
+    // 1..100. Called at boot and whenever a Parent changes it.
+    virtual void setBrightness(std::uint8_t percent) { (void)percent; }
 };
 
 // Where the audio comes out. The volume is a level from 0 to kMaxVolume
@@ -141,6 +145,9 @@ public:
     virtual std::vector<WifiNetwork> loadWifiNetworks() = 0;
     virtual void saveWifiNetworks(const std::vector<WifiNetwork>& networks) = 0;
 
+    // Settings a Parent changed; nothing if none were ever saved.
+    virtual std::optional<Settings> loadSettings() = 0;
+    virtual void saveSettings(const Settings& settings) = 0;
     // The connection to the Child's Spotify Account: the Parent's Client ID
     // and the refresh token (empty while not connected).
     virtual SpotifyConnection loadSpotifyConnection() = 0;

@@ -13,6 +13,7 @@ set(BOX_CORE_SOURCES
     src/networking.cpp
     src/parent_accounts.cpp
     src/firmware_update.cpp
+    src/settings_rules.cpp
     src/spotify_connection.cpp
 )
 
