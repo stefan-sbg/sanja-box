@@ -2,8 +2,10 @@
 
 // Fakes for the playback ports (SdFiles, Player, Storage), shared by the host tests.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -41,6 +43,19 @@ public:
         return std::make_unique<Writer>(*this, filePath);
     }
     std::uint64_t freeBytes() override { return free; }
+    bool remove(const std::string& path) override {
+        if (failWrites) return false;
+        if (onRemove) onRemove(path);
+        removed.push_back(path);
+        if (folders.erase(path) > 0) return true;
+        const std::size_t slash = path.rfind('/');
+        auto& entries = folders[path.substr(0, slash)];
+        const std::string name = path.substr(slash + 1);
+        entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const SdEntry& e) { return e.name == name; }),
+                      entries.end());
+        contents.erase(path);
+        return true;
+    }
 
     std::map<std::string, std::vector<SdEntry>> folders;
     std::map<std::string, std::string> contents;  // file path -> bytes, of files written through createFile()
@@ -48,6 +63,8 @@ public:
     bool failWrites = false;  // the card is write-protected or broken
     int writes = 0;           // write() calls on all writers
     int discarded = 0;        // writers destroyed without finish()
+    std::vector<std::string> removed;                  // paths passed to remove()
+    std::function<void(const std::string&)> onRemove;  // called before a path is removed
 
 private:
     class Writer : public SdFileWriter {

@@ -225,5 +225,118 @@ TEST_F(SdManagement, AnUploadTheSdCardCannotWriteLeavesNoFile) {
     EXPECT_EQ(core.sdFolderFiles("Bobo"), std::optional<Strings>{Strings{}});
 }
 
+TEST_F(SdManagement, DeletesAFile) {
+    sd.folders["/Bobo"] = {file("01 a.mp3"), file("02 b.mp3")};
+
+    EXPECT_EQ(core.deleteSdFile("Bobo", "01 a.mp3"), SdOutcome::Ok);
+
+    EXPECT_EQ(sd.removed, (Strings{"/Bobo/01 a.mp3"}));
+    EXPECT_EQ(core.sdFolderFiles("Bobo"), std::optional<Strings>{Strings{"02 b.mp3"}});
+}
+
+TEST_F(SdManagement, DeletesOnlyVisibleFilesThatAreThere) {
+    sd.folders["/Bobo"] = {file("01 a.mp3"), file("._01 a.mp3"), SdEntry{"Bonus", true}};
+    sd.folders["/Pippi"] = {file("01 a.mp3")};
+
+    EXPECT_EQ(core.deleteSdFile("Bobo", "02 b.mp3"), SdOutcome::NotFound);
+    EXPECT_EQ(core.deleteSdFile("Bobo", "._01 a.mp3"), SdOutcome::NotFound);
+    EXPECT_EQ(core.deleteSdFile("Bobo", "Bonus"), SdOutcome::NotFound);
+    EXPECT_EQ(core.deleteSdFile("Bobo", "../Pippi/01 a.mp3"), SdOutcome::NotFound);
+    EXPECT_EQ(core.deleteSdFile("Rumpelstilz", "01 a.mp3"), SdOutcome::NotFound);
+    EXPECT_TRUE(sd.removed.empty());
+}
+
+TEST_F(SdManagement, DeletesAFolderWithEverythingInIt) {
+    sd.folders["/Bobo"] = {file("01 a.mp3")};
+    sd.folders["/Pippi"] = {};
+
+    EXPECT_EQ(core.deleteSdFolder("Bobo"), SdOutcome::Ok);
+
+    EXPECT_EQ(sd.removed, (Strings{"/Bobo"}));
+    EXPECT_EQ(folderNames(), (Strings{"Pippi"}));
+    EXPECT_EQ(core.deleteSdFolder("Bobo"), SdOutcome::NotFound);
+    EXPECT_EQ(core.deleteSdFolder("."), SdOutcome::NotFound);
+    EXPECT_EQ(core.deleteSdFolder(""), SdOutcome::NotFound);
+}
+
+TEST_F(SdManagement, ReportsWhenTheSdCardCannotDelete) {
+    sd.folders["/Bobo"] = {file("01 a.mp3")};
+    sd.failWrites = true;
+
+    EXPECT_EQ(core.deleteSdFile("Bobo", "01 a.mp3"), SdOutcome::Failed);
+    EXPECT_EQ(core.deleteSdFolder("Bobo"), SdOutcome::Failed);
+}
+
+TEST_F(SdManagement, DeletingTheFolderOfThePlayingCardStopsPlaybackFirst) {
+    sd.folders["/Bobo"] = {file("01 a.mp3"), file("02 b.mp3")};
+    sd.onRemove = [&](const std::string& path) { player.commands.push_back("remove " + path); };
+    core.handle(CardPlaced{kBoboUid});
+    clock.now = 5000;  // the Card's flash is over
+    core.handle(TimeTick{});
+    ASSERT_EQ(led.current(), LedPattern::Progress);
+
+    EXPECT_EQ(core.deleteSdFolder("Bobo"), SdOutcome::Ok);
+
+    EXPECT_EQ(player.commands, (Strings{"play /Bobo/01 a.mp3", "stop", "remove /Bobo"}));
+    EXPECT_EQ(led.current(), LedPattern::Idle);
+}
+
+TEST_F(SdManagement, DeletingAFileOfThePausedCardStopsPlaybackFirst) {
+    sd.folders["/Bobo"] = {file("01 a.mp3"), file("02 b.mp3")};
+    sd.onRemove = [&](const std::string& path) { player.commands.push_back("remove " + path); };
+    core.handle(CardPlaced{kBoboUid});
+    core.handle(CardRemoved{});
+
+    EXPECT_EQ(core.deleteSdFile("bobo", "02 b.mp3"), SdOutcome::NotFound);  // names are exact
+    EXPECT_EQ(core.deleteSdFile("Bobo", "02 b.mp3"), SdOutcome::Ok);
+
+    EXPECT_EQ(player.commands, (Strings{"play /Bobo/01 a.mp3", "pause", "stop", "remove /Bobo/02 b.mp3"}));
+}
+
+TEST_F(SdManagement, DeletingAnotherFolderDoesNotDisturbPlayback) {
+    sd.folders["/Bobo"] = {file("01 a.mp3")};
+    sd.folders["/Pippi"] = {file("01 a.mp3")};
+    core.handle(CardPlaced{kBoboUid});
+
+    EXPECT_EQ(core.deleteSdFolder("Pippi"), SdOutcome::Ok);
+
+    EXPECT_EQ(player.commands, (Strings{"play /Bobo/01 a.mp3"}));
+}
+
+TEST_F(SdManagement, AfterDeletingAFileTheCardContinuesAtItsPosition) {
+    sd.folders["/Bobo"] = {file("01 a.mp3"), file("02 b.mp3"), file("03 c.mp3")};
+    core.handle(CardPlaced{kBoboUid});
+    core.handle(TrackEnded{player.lastPlayId});
+    core.handle(TrackProgress{player.lastPlayId, 42000, 180000});
+
+    ASSERT_EQ(core.deleteSdFile("Bobo", "03 c.mp3"), SdOutcome::Ok);
+    core.handle(CardRemoved{});
+    core.handle(CardPlaced{kBoboUid});
+
+    EXPECT_EQ(player.commands.back(), "play /Bobo/02 b.mp3 @42000");
+}
+
+TEST_F(SdManagement, ACardWhoseFolderWasDeletedIsMissingItsContentAndPlaysNothing) {
+    sd.folders["/Bobo"] = {file("01 a.mp3")};
+    const Content bobo = SdFolder{"/Bobo"};
+    EXPECT_FALSE(core.isContentMissing(bobo));
+    core.handle(CardPlaced{kBoboUid});
+
+    ASSERT_EQ(core.deleteSdFolder("Bobo"), SdOutcome::Ok);
+    core.handle(CardRemoved{});
+    core.handle(CardPlaced{kBoboUid});
+    core.handle(TrackEnded{player.lastPlayId});
+
+    EXPECT_TRUE(core.isContentMissing(bobo));
+    EXPECT_EQ(player.commands, (Strings{"play /Bobo/01 a.mp3", "stop"}));
+}
+
+TEST_F(SdManagement, AFolderWithoutTracksCountsAsMissingContentButSpotifyDoesNot) {
+    sd.folders["/Bobo"] = {file("cover.jpg")};
+
+    EXPECT_TRUE(core.isContentMissing(SdFolder{"/Bobo"}));
+    EXPECT_FALSE(core.isContentMissing(SpotifyContext{"spotify:album:4aawyAB9vmqN3uQ7FjRGTy"}));
+}
+
 }  // namespace
 }  // namespace sanja

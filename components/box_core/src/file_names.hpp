@@ -31,4 +31,8 @@ bool isVisible(const SdEntry& entry);
 // not ending in a space or dot (FAT would drop them).
 bool isValidName(const std::string& name, std::size_t maxBytes);
 
+// Whether two names or paths are the same on FAT, which ignores the case of
+// ASCII letters.
+bool sameName(const std::string& a, const std::string& b);
+
 }  // namespace sanja

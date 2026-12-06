@@ -102,6 +102,9 @@ public:
     virtual std::unique_ptr<SdFileWriter> createFile(const std::string& filePath) = 0;
     // Free space on the SD card in bytes; 0 without a card.
     virtual std::uint64_t freeBytes() = 0;
+    // Deletes a file, or a folder with everything in it; false if the SD
+    // card could not (completely).
+    virtual bool remove(const std::string& path) = 0;
 };
 
 // Plays audio tracks. Commands return at once; the Player reports back
@@ -116,7 +119,8 @@ public:
     virtual void play(const std::string& trackPath, std::uint32_t playId, std::uint32_t offsetMs) = 0;
     virtual void pause() = 0;
     virtual void resume() = 0;
-    // Stops and releases the current track.
+    // Stops and releases the current track. Once it returns, the track's
+    // file is closed, so it can be deleted.
     virtual void stop() = 0;
 };
 

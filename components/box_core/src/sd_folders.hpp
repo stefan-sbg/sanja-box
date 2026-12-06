@@ -36,6 +36,17 @@ public:
     SdOutcome upload(const std::string& folder, const std::string& file, ByteSource& content);
     std::uint64_t freeBytes();
 
+    // Deleting goes in two steps, so that playback can let go of the files
+    // first. The path of an existing SD Folder or a visible file in one, by
+    // exact name; nothing if there is none.
+    std::optional<std::string> folderPath(const std::string& folder);
+    std::optional<std::string> filePath(const std::string& folder, const std::string& file);
+    // Deletes a file, or a folder with everything in it.
+    SdOutcome remove(const std::string& path);
+
+    // Whether a folder holds at least one track.
+    bool hasTracks(const std::string& folderPath);
+
 private:
     // Whether the folder holds an entry of this name in any case (FAT
     // ignores case).

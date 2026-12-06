@@ -22,6 +22,7 @@ public:
     // it into place on finish(), so a broken upload never looks like a track.
     std::unique_ptr<sanja::SdFileWriter> createFile(const std::string& filePath) override;
     std::uint64_t freeBytes() override;
+    bool remove(const std::string& path) override;
 
 private:
     sdmmc_card_t* card_ = nullptr;

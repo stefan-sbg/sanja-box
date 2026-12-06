@@ -85,6 +85,12 @@ struct BoxCore::Impl {
     void on(const HeadphonesPlugged&) { volumePolicy.setHeadphones(true); }
     void on(const HeadphonesUnplugged&) { volumePolicy.setHeadphones(false); }
 
+    SdOutcome deleteFromSdFolder(const std::string& folderPath, const std::string& path) {
+        playback.releaseSdFolder(folderPath);
+        showPlayback();
+        return sdFolders.remove(path);
+    }
+
     // The ring shows the track progress while a track is playing or paused.
     void showPlayback() {
         ledPresenter.setProgress(playback.progressPerMille());
@@ -138,5 +144,22 @@ SdOutcome BoxCore::uploadSdFile(const std::string& folder, const std::string& fi
 }
 
 std::uint64_t BoxCore::sdFreeBytes() { return impl_->sdFolders.freeBytes(); }
+
+SdOutcome BoxCore::deleteSdFile(const std::string& folder, const std::string& file) {
+    const auto path = impl_->sdFolders.filePath(folder, file);
+    if (!path) return SdOutcome::NotFound;
+    return impl_->deleteFromSdFolder(*impl_->sdFolders.folderPath(folder), *path);
+}
+
+SdOutcome BoxCore::deleteSdFolder(const std::string& folder) {
+    const auto path = impl_->sdFolders.folderPath(folder);
+    if (!path) return SdOutcome::NotFound;
+    return impl_->deleteFromSdFolder(*path, *path);
+}
+
+bool BoxCore::isContentMissing(const Content& content) {
+    const auto* folder = std::get_if<SdFolder>(&content);
+    return folder != nullptr && !impl_->sdFolders.hasTracks(folder->path);
+}
 
 }  // namespace sanja

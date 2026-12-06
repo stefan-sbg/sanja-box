@@ -1,10 +1,10 @@
 #include "sd_card.hpp"
 
 #include <dirent.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cstdio>
-#include <sys/stat.h>
 
 #include <driver/sdmmc_host.h>
 #include <esp_log.h>
@@ -18,6 +18,24 @@ namespace {
 constexpr const char* kTag = "sd_card";
 
 std::string onCard(const std::string& path) { return std::string(board::kSdMountPoint) + path; }
+
+// Deletes a file, or a folder after everything in it.
+bool removeOnCard(const std::string& path) {
+    struct stat info;
+    if (stat(path.c_str(), &info) != 0) return false;
+    if (!S_ISDIR(info.st_mode)) return unlink(path.c_str()) == 0;
+    DIR* dir = opendir(path.c_str());
+    if (dir == nullptr) return false;
+    bool ok = true;
+    std::vector<std::string> names;
+    while (const dirent* entry = readdir(dir)) {
+        const std::string name = entry->d_name;
+        if (name != "." && name != "..") names.push_back(name);
+    }
+    closedir(dir);
+    for (const auto& name : names) ok = removeOnCard(path + "/" + name) && ok;
+    return rmdir(path.c_str()) == 0 && ok;
+}
 
 class PartFileWriter : public sanja::SdFileWriter {
 public:
@@ -116,4 +134,12 @@ std::uint64_t SdCard::freeBytes() {
     std::uint64_t free = 0;
     if (esp_vfs_fat_info(board::kSdMountPoint, &total, &free) != ESP_OK) return 0;
     return free;
+}
+
+bool SdCard::remove(const std::string& path) {
+    if (!removeOnCard(onCard(path))) {
+        ESP_LOGE(kTag, "cannot delete %s", path.c_str());
+        return false;
+    }
+    return true;
 }

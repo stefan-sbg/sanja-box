@@ -38,6 +38,7 @@ void Playback::cardPlaced(const Card& card) {
     if (state_ == State::Playing) positionKeeper_.keep(position());  // of the Card switched away from
     tracks_ = std::move(tracks);
     cardUid_ = card.uid;
+    folderPath_ = folder->path;
     const Position position = positionKeeper_.recall(card.uid);
     if (position.trackIndex < tracks_.size()) {
         playTrack(position.trackIndex, position.offsetMs);
@@ -95,6 +96,14 @@ void Playback::trackProgress(std::uint32_t playId, std::uint32_t elapsedMs, std:
     elapsedMs_ = elapsedMs;
     durationMs_ = durationMs;
     if (state_ == State::Playing) positionKeeper_.playing(position());
+}
+
+void Playback::releaseSdFolder(const std::string& folderPath) {
+    if (state_ == State::Stopped || !sameName(folderPath_, folderPath)) return;
+    if (!trackFinished_) positionKeeper_.keep(position());
+    tracks_.clear();
+    state_ = State::Stopped;
+    player_.stop();
 }
 
 std::uint16_t Playback::progressPerMille() const {

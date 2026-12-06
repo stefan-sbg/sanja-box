@@ -70,6 +70,14 @@ public:
     SdOutcome uploadSdFile(const std::string& folder, const std::string& file, ByteSource& content);
     // Free space on the SD card in bytes.
     std::uint64_t sdFreeBytes();
+    // Delete a visible file of an SD Folder, or an SD Folder with everything
+    // in it. If the Content playing or paused is that folder, playback stops
+    // first; the Card continues at its Position when placed again.
+    SdOutcome deleteSdFile(const std::string& folder, const std::string& file);
+    SdOutcome deleteSdFolder(const std::string& folder);
+    // Whether a Card with this Content would play nothing: an SD Folder that
+    // does not exist (any more) or holds no tracks. Such a Card is broken.
+    bool isContentMissing(const Content& content);
 
 private:
     struct Impl;

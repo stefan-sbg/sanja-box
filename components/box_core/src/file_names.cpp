@@ -53,6 +53,11 @@ bool isTrack(const SdEntry& entry) {
     return !entry.isFolder && !entry.name.empty() && entry.name.front() != '.' && endsWithMp3(entry.name);
 }
 
+bool sameName(const std::string& a, const std::string& b) {
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return lower(x) == lower(y); });
+}
+
 bool isVisible(const SdEntry& entry) {
     if (entry.name.empty() || entry.name.front() == '.') return false;
     return !(entry.isFolder && entry.name == "System Volume Information");
