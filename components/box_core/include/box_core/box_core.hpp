@@ -26,6 +26,8 @@ public:
         Storage& storage;
         NetworkPort& network;
         Crypto& crypto;
+        // Optional: without a Power port the box never switches itself off.
+        Power* power = nullptr;
     };
 
     // The Cards and the configuration (Parent Accounts, sessions, Wi-Fi

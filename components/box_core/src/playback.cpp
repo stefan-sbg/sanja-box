@@ -95,6 +95,12 @@ void Playback::trackProgress(std::uint32_t playId, std::uint32_t elapsedMs, std:
     if (state_ == State::Playing) positionKeeper_.playing(position());
 }
 
+void Playback::powerOff() {
+    if (state_ == State::Playing) positionKeeper_.keep(position());
+    if (state_ != State::Stopped) player_.stop();
+    state_ = State::Stopped;
+}
+
 std::uint16_t Playback::progressPerMille() const {
     if (state_ == State::Stopped || durationMs_ == 0) return 0;
     // 64 bits: audiobook tracks can be longer than 4.3 million ms / 1000.

@@ -1,5 +1,8 @@
 #include "box_core/box_core.hpp"
 
+#include <optional>
+
+#include "battery_monitor.hpp"
 #include "card_registry.hpp"
 #include "led_presenter.hpp"
 #include "networking.hpp"
@@ -21,6 +24,20 @@ bool sameContent(const Content& a, const Content& b) {
     if (const auto* folder = std::get_if<SdFolder>(&a)) return folder->path == std::get<SdFolder>(b).path;
     return std::get<SpotifyContext>(a).uri == std::get<SpotifyContext>(b).uri;
 }
+
+constexpr std::uint32_t kLongPressMs = 2000;    // holding the encoder this long powers off
+constexpr std::uint32_t kBatteryShownMs = 3000;  // after a tap on the encoder
+constexpr std::uint32_t kLowBatteryBlinkMs = 3000;   // the ring blinks orange this long ...
+constexpr std::uint32_t kLowBatteryEveryMs = 60000;  // ... once a minute while the battery is low
+
+constexpr std::uint32_t kMinuteMs = 60 * 1000;
+
+// What the Child does with the box: each restarts the idle time.
+bool isChildInput(const Event& event) {
+    return std::holds_alternative<CardPlaced>(event) || std::holds_alternative<CardRemoved>(event) ||
+           std::holds_alternative<ButtonPressed>(event) || std::holds_alternative<EncoderTurned>(event) ||
+           std::holds_alternative<EncoderPressed>(event) || std::holds_alternative<EncoderReleased>(event);
+}
 }  // namespace
 
 struct BoxCore::Impl {
@@ -31,7 +48,8 @@ struct BoxCore::Impl {
           playback(ports.sdFiles, ports.player, ports.storage),
           volumePolicy(ports.audioOutput, settings.volume),
           parentAccounts(ports.storage, ports.crypto),
-          networking(ports.storage, ports.network) {}
+          networking(ports.storage, ports.network),
+          powerSettings(settings.power) {}
 
     Ports ports;
     CardRegistry cardRegistry;
@@ -42,6 +60,8 @@ struct BoxCore::Impl {
     Networking networking;
     LearningStatus learning;
     std::uint32_t learningSinceMs = 0;
+    PowerSettings powerSettings;
+    std::uint32_t activeAtMs = 0;  // when the box last played or the Child last used it
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
@@ -50,6 +70,7 @@ struct BoxCore::Impl {
         ledPresenter.setBase(LedPattern::Idle);
         volumePolicy.boot();
         networking.start();
+        activeAtMs = now();
     }
     void on(const CardPlaced& e) {
         const Card* card = cardRegistry.find(e.uid);
@@ -73,6 +94,15 @@ struct BoxCore::Impl {
         ledPresenter.tick(now());
         networking.tick(now());
         if (learning.state != LearningState::Off && now() - learningSinceMs >= kLearningMs) learning = {};
+        blinkIfBatteryLow();
+        if (encoderPressedAtMs && now() - *encoderPressedAtMs >= kLongPressMs) {
+            powerOff();
+        } else if (playback.isPlaying()) {
+            activeAtMs = now();
+        } else if (powerSettings.autoOffMinutes != 0 &&
+                   now() - activeAtMs >= std::uint32_t{powerSettings.autoOffMinutes} * kMinuteMs) {
+            powerOff();
+        }
     }
     void on(const TrackEnded& e) {
         playback.trackEnded(e.playId);
@@ -119,6 +149,46 @@ struct BoxCore::Impl {
         return change;
     }
 
+    std::optional<std::uint32_t> encoderPressedAtMs;  // while the encoder button is held
+    bool poweredOff = false;
+
+    BatteryMonitor battery;
+
+    void on(const EncoderPressed&) { encoderPressedAtMs = now(); }
+    void on(const EncoderReleased&) {
+        if (!encoderPressedAtMs) return;  // held since boot: the press that woke the box
+        encoderPressedAtMs.reset();
+        if (const auto percent = battery.percent()) ledPresenter.overlayBattery(*percent, now(), kBatteryShownMs);
+    }
+    std::optional<std::uint32_t> lowBatteryBlinkAtMs;  // next orange blink while the battery is low
+
+    void on(const BatteryMeasured& e) {
+        battery.measured(e.millivolts);
+        switch (battery.charge()) {
+            case BatteryMonitor::Charge::Critical: powerOff(); return;
+            case BatteryMonitor::Charge::Low:
+                if (!lowBatteryBlinkAtMs) lowBatteryBlinkAtMs = now();
+                break;
+            case BatteryMonitor::Charge::Ok: lowBatteryBlinkAtMs.reset(); break;
+        }
+        blinkIfBatteryLow();
+    }
+
+    void blinkIfBatteryLow() {
+        if (!lowBatteryBlinkAtMs || static_cast<std::int32_t>(now() - *lowBatteryBlinkAtMs) < 0) return;
+        ledPresenter.overlay(LedPattern::BatteryLow, now(), kLowBatteryBlinkMs);
+        *lowBatteryBlinkAtMs = now() + kLowBatteryEveryMs;
+    }
+
+    // The one way off: the Position is kept before the power goes.
+    void powerOff() {
+        if (ports.power == nullptr) return;
+        poweredOff = true;
+        playback.powerOff();
+        ledPresenter.off();
+        ports.power->powerOff();
+    }
+
     // The ring shows the track progress while a track is playing or paused.
     void showPlayback() {
         ledPresenter.setProgress(playback.progressPerMille());
@@ -132,6 +202,8 @@ BoxCore::BoxCore(Ports ports, std::vector<Card> knownCards, Settings settings)
 BoxCore::~BoxCore() = default;
 
 void BoxCore::handle(const Event& event) {
+    if (impl_->poweredOff) return;
+    if (isChildInput(event)) impl_->activeAtMs = impl_->now();
     std::visit([this](const auto& e) { impl_->on(e); }, event);
 }
 

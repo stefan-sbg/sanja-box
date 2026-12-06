@@ -18,6 +18,12 @@ Web App (see [Cards](#cards)); they are kept in NVS. Turning the encoder changes
 volume (0..30, starting at 12) and shows it on the ring for two seconds. The
 speaker is limited to 24 and headphones to 16; plugging in headphones switches
 the speaker off and clamps the volume, unplugging switches the speaker back on.
+Holding the encoder button for two seconds powers the box off (deep sleep,
+the Position is saved first); pressing it wakes the box. After 10 minutes
+without playback the box powers off by itself. A tap on the encoder shows the
+battery level on the ring; a low battery (3.05 V, LiFePO4) blinks the ring
+orange once a minute, a critical one (2.90 V) saves the Position and powers
+off. The battery voltage correction is in menuconfig.
 These defaults live in
 [components/box_core/include/box_core/settings.hpp](components/box_core/include/box_core/settings.hpp)
 until the Web App sets them. Encoder direction and counts per detent are in
