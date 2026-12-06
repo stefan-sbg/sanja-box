@@ -5,6 +5,7 @@
 #include <string>
 
 #include <esp_log.h>
+#include <esp_wifi.h>
 
 #include "web_app/web_app.hpp"
 
@@ -39,6 +40,7 @@ const char* statusLine(int status) {
         case 409: return "409 Conflict";
         case 413: return "413 Payload Too Large";
         case 422: return "422 Unprocessable Content";
+        case 507: return "507 Insufficient Storage";
         default: return "500 Internal Server Error";
     }
 }
@@ -82,10 +84,19 @@ esp_err_t redirect(httpd_req_t* req, const char* location) {
     return httpd_resp_send(req, nullptr, 0);
 }
 
-// An upload's body, straight from the socket.
+// An upload's body, straight from the socket. Wi-Fi power save is off
+// meanwhile: modem sleep roughly halves upload throughput.
 class RequestBody : public sanja::ByteSource {
 public:
-    explicit RequestBody(httpd_req_t* req) : req_(req), remaining_(req->content_len) {}
+    explicit RequestBody(httpd_req_t* req) : req_(req), remaining_(req->content_len) {
+        if (esp_wifi_get_ps(&savedPowerSave_) == ESP_OK) {
+            esp_wifi_set_ps(WIFI_PS_NONE);
+            powerSaveChanged_ = true;
+        }
+    }
+    ~RequestBody() override {
+        if (powerSaveChanged_) esp_wifi_set_ps(savedPowerSave_);
+    }
 
     int read(std::uint8_t* buffer, std::size_t capacity) override {
         if (remaining_ == 0) return 0;
@@ -101,6 +112,8 @@ public:
 private:
     httpd_req_t* req_;
     std::size_t remaining_;
+    wifi_ps_type_t savedPowerSave_ = WIFI_PS_MIN_MODEM;
+    bool powerSaveChanged_ = false;
 };
 
 esp_err_t send(httpd_req_t* req, const sanja::HttpResponse& response) {

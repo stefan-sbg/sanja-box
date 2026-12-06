@@ -4,6 +4,7 @@ import { api, ApiError } from './api.js';
 import { Settings } from './settings.jsx';
 import { Spotify, SpotifyReturn, spotifyReturn } from './spotify.jsx';
 import { Cards } from './cards.jsx';
+import { SdFolders } from './sd.jsx';
 
 const POLL_MS = 2000;
 
@@ -164,6 +165,7 @@ function Login({ onDone }) {
 const SECTIONS = [
   { id: 'jetzt', title: 'Jetzt', View: Jetzt },
   { id: 'cards', title: 'Cards', View: Cards },
+  { id: 'sd', title: 'SD-Karte', View: SdFolders },
   { id: 'einstellungen', title: 'Einstellungen', View: SettingsSection },
 ];
 

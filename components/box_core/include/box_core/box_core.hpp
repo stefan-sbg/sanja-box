@@ -10,6 +10,7 @@
 #include "box_core/events.hpp"
 #include "box_core/now_playing.hpp"
 #include "box_core/ports.hpp"
+#include "box_core/sd.hpp"
 #include "box_core/settings.hpp"
 
 namespace sanja {
@@ -119,6 +120,28 @@ public:
     // The SD Folders a Card can play: folders on the SD card that hold MP3
     // files, as absolute paths in file-name order.
     std::vector<std::string> sdFolders();
+
+    // The SD section: the folders at the SD card's root, as Parents manage
+    // them, named without the leading "/" ("Bobo" for "/Bobo").
+    // All of them in file-name order, also empty ones.
+    std::vector<SdFolderSummary> sdFolderSummaries();
+    // The visible files of an SD Folder, by name, in file-name order;
+    // nothing if there is no such folder.
+    std::optional<std::vector<std::string>> sdFolderFiles(const std::string& folder);
+    // Creates an empty SD Folder.
+    SdOutcome createSdFolder(const std::string& folder);
+    // Accepts an upload of an MP3 of size bytes into an SD Folder, on its
+    // name and size alone; its body then goes through the returned SdUpload,
+    // outside the core. Never replaces an existing file.
+    SdUploadStart startSdUpload(const std::string& folder, const std::string& file, std::size_t size);
+    // Free space on the SD card in bytes.
+    std::uint64_t sdFreeBytes();
+    // Delete a visible file of an SD Folder, or an SD Folder with everything
+    // in it. If the Content playing or paused is that folder, playback stops
+    // first; the Card continues at its Position when placed again. A Card
+    // whose folder is gone shows as missing its Content in cards().
+    SdOutcome deleteSdFile(const std::string& folder, const std::string& file);
+    SdOutcome deleteSdFolder(const std::string& folder);
 
 private:
     struct Impl;

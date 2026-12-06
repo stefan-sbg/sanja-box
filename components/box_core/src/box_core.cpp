@@ -12,6 +12,7 @@
 #include "settings_rules.hpp"
 #include "spotify_connection.hpp"
 #include "sd_folder.hpp"
+#include "sd_folders.hpp"
 #include "volume_policy.hpp"
 
 namespace sanja {
@@ -54,7 +55,8 @@ struct BoxCore::Impl {
           volumePolicy(ports.audioOutput, settings.volume),
           parentAccounts(ports.storage, ports.crypto),
           networking(ports.storage, ports.network),
-          spotify(ports.storage, ports.crypto, ports.clock, ports.spotifyAccounts, settings.spotify) {}
+          spotify(ports.storage, ports.crypto, ports.clock, ports.spotifyAccounts, settings.spotify),
+          sdFolders(ports.sdFiles) {}
 
     // The Settings a Parent saved, or the defaults if they are missing or
     // no longer valid.
@@ -76,6 +78,7 @@ struct BoxCore::Impl {
     LearningStatus learning;
     std::uint32_t learningSinceMs = 0;
     std::uint32_t activeAtMs = 0;  // when the box last played or the Child last used it
+    SdFolders sdFolders;
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
@@ -160,6 +163,12 @@ struct BoxCore::Impl {
     }
     void on(const HeadphonesPlugged&) { volumePolicy.setHeadphones(true); }
     void on(const HeadphonesUnplugged&) { volumePolicy.setHeadphones(false); }
+
+    SdOutcome deleteFromSdFolder(const std::string& folderPath, const std::string& path) {
+        playback.releaseSdFolder(folderPath);
+        showPlayback();
+        return sdFolders.remove(path);
+    }
 
     // The Card's Content changed or the Card is gone: it starts from the
     // beginning, also if it was paused.
@@ -354,5 +363,31 @@ SpotifyCallbackOutcome BoxCore::finishSpotifyAuthorization(const std::string& st
 void BoxCore::disconnectSpotify() { impl_->spotify.disconnect(); }
 
 std::optional<std::string> BoxCore::spotifyAccessToken() { return impl_->spotify.accessToken(); }
+
+std::vector<SdFolderSummary> BoxCore::sdFolderSummaries() { return impl_->sdFolders.list(); }
+
+std::optional<std::vector<std::string>> BoxCore::sdFolderFiles(const std::string& folder) {
+    return impl_->sdFolders.files(folder);
+}
+
+SdOutcome BoxCore::createSdFolder(const std::string& folder) { return impl_->sdFolders.create(folder); }
+
+SdUploadStart BoxCore::startSdUpload(const std::string& folder, const std::string& file, std::size_t size) {
+    return impl_->sdFolders.startUpload(folder, file, size);
+}
+
+std::uint64_t BoxCore::sdFreeBytes() { return impl_->sdFolders.freeBytes(); }
+
+SdOutcome BoxCore::deleteSdFile(const std::string& folder, const std::string& file) {
+    const auto path = impl_->sdFolders.filePath(folder, file);
+    if (!path) return SdOutcome::NotFound;
+    return impl_->deleteFromSdFolder(*impl_->sdFolders.folderPath(folder), *path);
+}
+
+SdOutcome BoxCore::deleteSdFolder(const std::string& folder) {
+    const auto path = impl_->sdFolders.folderPath(folder);
+    if (!path) return SdOutcome::NotFound;
+    return impl_->deleteFromSdFolder(*path, *path);
+}
 
 }  // namespace sanja

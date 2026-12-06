@@ -9,7 +9,7 @@
 
 // The box's web server on port 80:
 // - /api/... goes to the HTTP API (through apiHandler, which serialises
-//   access to the Box Core); uploads (firmware) stream their body through
+//   access to the Box Core); uploads (firmware, SD files) stream their body through
 //   the API's receiveBody outside that lock,
 // - everything else is the Web App, served gzipped from the app image
 //   (components/web_app),
