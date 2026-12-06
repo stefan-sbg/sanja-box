@@ -47,6 +47,16 @@ struct TrackProgress {
     std::uint32_t durationMs;
 };
 
+// The encoder was turned by this many detents; positive = clockwise = louder.
+struct EncoderTurned {
+    std::int16_t detents;
+};
+
+// Headphones were plugged in or pulled out.
+struct HeadphonesPlugged {};
+struct HeadphonesUnplugged {};
+
+
 // The Wi-Fi adapter joined one of the saved networks.
 struct NetworkConnected {};
 
@@ -58,6 +68,7 @@ struct NetworkConnectFailed {};
 struct NetworkDisconnected {};
 
 using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, ButtonPressed, TrackProgress,
-                           NetworkConnected, NetworkConnectFailed, NetworkDisconnected>;
+                           EncoderTurned, HeadphonesPlugged, HeadphonesUnplugged, NetworkConnected,
+                           NetworkConnectFailed, NetworkDisconnected>;
 
 }  // namespace sanja

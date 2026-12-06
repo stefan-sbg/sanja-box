@@ -14,6 +14,7 @@
 
 #include "box_core/box_core.hpp"
 #include "cJSON.h"
+#include "fake_audio_output.hpp"
 #include "fake_playback.hpp"
 #include "fakes.hpp"
 #include "http_api/http_api.hpp"
@@ -126,10 +127,11 @@ protected:
     FakeClock clock;
     FakeSdFiles sd;
     FakePlayer player;
+    FakeAudioOutput audio;
     FakeStorage storage;
     FakeNetwork network;
     FakeCrypto crypto;
-    BoxCore core{BoxCore::Ports{led, clock, sd, player, storage, network, crypto}, {}};
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto}, {}};
     HttpApi api{core};
     std::string sessionToken;
 

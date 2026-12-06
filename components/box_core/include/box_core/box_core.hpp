@@ -9,6 +9,7 @@
 #include "box_core/configuration.hpp"
 #include "box_core/events.hpp"
 #include "box_core/ports.hpp"
+#include "box_core/settings.hpp"
 
 namespace sanja {
 
@@ -21,6 +22,7 @@ public:
         Clock& clock;
         SdFiles& sdFiles;
         Player& player;
+        AudioOutput& audioOutput;
         Storage& storage;
         NetworkPort& network;
         Crypto& crypto;
@@ -28,7 +30,7 @@ public:
 
     // knownCards seeds the Card Registry. The configuration (Parent
     // Accounts, sessions, Wi-Fi networks) is loaded from Storage.
-    BoxCore(Ports ports, std::vector<Card> knownCards);
+    BoxCore(Ports ports, std::vector<Card> knownCards, Settings settings = {});
     ~BoxCore();
     BoxCore(const BoxCore&) = delete;
     BoxCore& operator=(const BoxCore&) = delete;

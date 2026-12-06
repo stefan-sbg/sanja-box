@@ -12,8 +12,14 @@ numbers compare by value, so `2 ...` comes before `10 ...`); subfolders,
 other files and hidden files are skipped. Removing the Card pauses, placing
 it again resumes, a different Card switches, and playback stops at the end of
 the folder. Known Cards are a hard-coded seed in
-[main/seed_cards.hpp](main/seed_cards.hpp). The volume is fixed (menuconfig
-"Sanja Box" > audio gain) until the encoder can change it.
+[main/seed_cards.hpp](main/seed_cards.hpp). Turning the encoder changes the
+volume (0..30, starting at 12) and shows it on the ring for two seconds. The
+speaker is limited to 24 and headphones to 16; plugging in headphones switches
+the speaker off and clamps the volume, unplugging switches the speaker back on.
+These defaults live in
+[components/box_core/include/box_core/settings.hpp](components/box_core/include/box_core/settings.hpp)
+until the Web App sets them. Encoder direction and counts per detent are in
+menuconfig ("Sanja Box").
 A fresh box can be set up from a phone (see
 [First-run setup](#first-run-setup)).
 
@@ -24,7 +30,7 @@ A fresh box can be set up from a phone (see
 | `components/box_core/` | **Box Core**: all behaviour, no ESP-IDF dependencies. Events in (`handle(Event)`), commands out through ports (`include/box_core/ports.hpp`). |
 | `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi). No ESP-IDF dependencies. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
-| `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, SD card, MP3 audio player, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto) and the task that feeds events to the core. |
+| `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto) and the task that feeds events to the core. |
 | `components/minimp3/` | [minimp3](https://github.com/lieff/minimp3) MP3 decoder (CC0), vendored unchanged. |
 | `webapp/` | **Web App** (Preact + Vite, German UI) with the mock box for development (`webapp/mock/`) and its contract tests (`webapp/test/`). |
 | `test/host/` | Host tests (GoogleTest): the Box Core through events and fake ports, and the HTTP API against `api/contract.json`. |

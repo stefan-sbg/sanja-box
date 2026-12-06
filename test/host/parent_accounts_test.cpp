@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "box_core/box_core.hpp"
+#include "fake_audio_output.hpp"
 #include "fake_playback.hpp"
 #include "fakes.hpp"
 
@@ -18,13 +19,14 @@ protected:
     FakeClock clock;
     FakeSdFiles sd;
     FakePlayer player;
+    FakeAudioOutput audio;
     FakeStorage storage;
     FakeNetwork network;
     FakeCrypto crypto;
     std::unique_ptr<BoxCore> core = makeCore();
 
     std::unique_ptr<BoxCore> makeCore() {
-        return std::make_unique<BoxCore>(BoxCore::Ports{led, clock, sd, player, storage, network, crypto},
+        return std::make_unique<BoxCore>(BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto},
                                          std::vector<Card>{});
     }
 

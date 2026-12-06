@@ -36,6 +36,7 @@ add_executable(box_core_tests
     sd_playback_test.cpp
     buttons_test.cpp
     progress_ring_test.cpp
+    volume_test.cpp
     parent_accounts_test.cpp
     wifi_setup_test.cpp
 )
