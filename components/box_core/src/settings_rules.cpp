@@ -17,6 +17,13 @@ bool isValid(const Settings& settings) {
     return limitsValid && startValid && brightnessValid && autoOffValid;
 }
 
+Settings withParentSettings(Settings base, const Settings& parent) {
+    base.volume = parent.volume;
+    base.power = parent.power;
+    base.led = parent.led;
+    return base;
+}
+
 bool operator==(const Settings& a, const Settings& b) {
     return a.volume.startVolume == b.volume.startVolume && a.volume.speakerMaxVolume == b.volume.speakerMaxVolume &&
            a.volume.headphoneMaxVolume == b.volume.headphoneMaxVolume &&

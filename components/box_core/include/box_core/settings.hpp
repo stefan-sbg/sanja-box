@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 namespace sanja {
 
@@ -13,6 +14,13 @@ struct VolumeSettings {
     std::uint8_t startVolume = 12;         // after boot
     std::uint8_t speakerMaxVolume = 24;    // limit while the speaker plays
     std::uint8_t headphoneMaxVolume = 16;  // limit while headphones are plugged in
+};
+
+// Connecting the Child's Spotify Account (ADR 0002).
+struct SpotifySettings {
+    // The relay page on GitHub Pages (pages/callback/). The Parent registers
+    // exactly this URI in their Spotify developer app.
+    std::string redirectUri = "https://stefan-sbg.github.io/sanja-box/callback/";
 };
 
 // When the box switches itself off.
@@ -33,6 +41,7 @@ struct LedSettings {
 // once.
 struct Settings {
     VolumeSettings volume;
+    SpotifySettings spotify;
     PowerSettings power;
     LedSettings led;
 };

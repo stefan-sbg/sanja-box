@@ -9,6 +9,7 @@
 #include "parent_accounts.hpp"
 #include "playback.hpp"
 #include "settings_rules.hpp"
+#include "spotify_connection.hpp"
 #include "sd_folder.hpp"
 #include "volume_policy.hpp"
 
@@ -50,13 +51,14 @@ struct BoxCore::Impl {
           playback(ports.sdFiles, ports.player, ports.storage),
           volumePolicy(ports.audioOutput, settings.volume),
           parentAccounts(ports.storage, ports.crypto),
-          networking(ports.storage, ports.network) {}
+          networking(ports.storage, ports.network),
+          spotify(ports.storage, ports.crypto, ports.clock, ports.spotifyAccounts, settings.spotify) {}
 
     // The Settings a Parent saved, or the defaults if they are missing or
     // no longer valid.
     static Settings savedOr(Storage& storage, const Settings& defaults) {
         const std::optional<Settings> saved = storage.loadSettings();
-        return saved && isValid(*saved) ? *saved : defaults;
+        return saved && isValid(*saved) ? withParentSettings(defaults, *saved) : defaults;
     }
 
     Ports ports;
@@ -67,6 +69,7 @@ struct BoxCore::Impl {
     VolumePolicy volumePolicy;
     ParentAccounts parentAccounts;
     Networking networking;
+    SpotifyConnectionKeeper spotify;
     LearningStatus learning;
     std::uint32_t learningSinceMs = 0;
     std::uint32_t activeAtMs = 0;  // when the box last played or the Child last used it
@@ -192,7 +195,7 @@ struct BoxCore::Impl {
     UpdateSettingsOutcome update(const Settings& changed) {
         if (!isValid(changed)) return UpdateSettingsOutcome::Invalid;
         if (changed == settings) return UpdateSettingsOutcome::Ok;  // spare the flash
-        settings = changed;
+        settings = withParentSettings(settings, changed);
         ports.storage.saveSettings(settings);
         volumePolicy.update(settings.volume);
         ports.led.setBrightness(settings.led.brightnessPercent);
@@ -297,5 +300,27 @@ CardChange BoxCore::importCards(const std::vector<Card>& cards) {
 }
 
 std::vector<std::string> BoxCore::sdFolders() { return playableFolders(impl_->ports.sdFiles); }
+
+}  // namespace sanja
+
+namespace sanja {
+
+bool BoxCore::setSpotifyClientId(const std::string& clientId) { return impl_->spotify.setClientId(clientId); }
+
+SpotifyStatus BoxCore::spotifyStatus() const { return impl_->spotify.status(); }
+
+std::string BoxCore::spotifyRedirectUri() const { return impl_->spotify.redirectUri(); }
+
+SpotifyAuthorization BoxCore::startSpotifyAuthorization(const std::string& boxUrl) {
+    return impl_->spotify.startAuthorization(boxUrl);
+}
+
+SpotifyCallbackOutcome BoxCore::finishSpotifyAuthorization(const std::string& state, const std::string& code) {
+    return impl_->spotify.finishAuthorization(state, code);
+}
+
+void BoxCore::disconnectSpotify() { impl_->spotify.disconnect(); }
+
+std::optional<std::string> BoxCore::spotifyAccessToken() { return impl_->spotify.accessToken(); }
 
 }  // namespace sanja

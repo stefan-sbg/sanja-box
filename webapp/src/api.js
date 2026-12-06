@@ -30,6 +30,11 @@ export const api = {
   addNetwork: (ssid, password) => call('POST', '/api/wifi/networks', { ssid, password }),
   settings: () => call('GET', '/api/settings'),
   saveSettings: (settings) => call('PUT', '/api/settings', settings),
+  spotify: () => call('GET', '/api/spotify'),
+  setSpotifyClientId: (clientId) => call('PUT', '/api/spotify/client-id', { clientId }),
+  // The Spotify authorization page; boxUrl is where the relay page returns to.
+  authorizeSpotify: (boxUrl) => call('POST', '/api/spotify/authorize', { boxUrl }),
+  disconnectSpotify: () => call('DELETE', '/api/spotify'),
   cards: () => call('GET', '/api/cards'),
   // content: { type: 'sd-folder', path }
   saveCard: (uid, name, content) => call('PUT', `/api/cards/${encodeURIComponent(uid)}`, { name, content }),

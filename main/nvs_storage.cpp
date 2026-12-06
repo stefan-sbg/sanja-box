@@ -62,6 +62,7 @@ constexpr const char* kKeyAccounts = "accounts";
 constexpr const char* kKeySessions = "sessions";
 constexpr const char* kKeyWifi = "wifi";
 constexpr const char* kKeySettings = "settings";
+constexpr const char* kKeySpotify = "spotify";
 constexpr const char* kKeyCards = "cards";
 
 struct JsonDeleter {
@@ -111,6 +112,10 @@ const Fields<sanja::ParentAccount> kAccountFields = {
 const Fields<sanja::Session> kSessionFields = {
     {"token", &sanja::Session::token},
     {"parent", &sanja::Session::parentName},
+};
+const Fields<sanja::SpotifyConnection> kSpotifyFields = {
+    {"clientId", &sanja::SpotifyConnection::clientId},
+    {"refresh", &sanja::SpotifyConnection::refreshToken},
 };
 const Fields<sanja::WifiNetwork> kWifiFields = {
     {"ssid", &sanja::WifiNetwork::ssid},
@@ -328,4 +333,13 @@ void NvsStorage::saveSettings(const sanja::Settings& settings) {
     if (text == nullptr) return;
     saveConfig(kKeySettings, text);
     cJSON_free(text);
+}
+
+sanja::SpotifyConnection NvsStorage::loadSpotifyConnection() {
+    const auto stored = fromJson(loadConfig(kKeySpotify), kSpotifyFields);
+    return stored.empty() ? sanja::SpotifyConnection{} : stored.front();
+}
+
+void NvsStorage::saveSpotifyConnection(const sanja::SpotifyConnection& connection) {
+    saveConfig(kKeySpotify, toJson(std::vector<sanja::SpotifyConnection>{connection}, kSpotifyFields));
 }

@@ -87,6 +87,11 @@ public:
     std::vector<WifiNetwork> networks;
     std::optional<Settings> settings;
     int settingsWrites = 0;
+
+    SpotifyConnection loadSpotifyConnection() override { return spotify; }
+    void saveSpotifyConnection(const SpotifyConnection& c) override { spotify = c; }
+
+    SpotifyConnection spotify;
 };
 
 }  // namespace sanja
