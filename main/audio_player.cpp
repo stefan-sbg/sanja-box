@@ -1,5 +1,6 @@
 #include "audio_player.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 #include <esp_check.h>
@@ -21,7 +22,13 @@ constexpr UBaseType_t kTaskPriority = 5;
 constexpr BaseType_t kTaskCore = 1;
 // Often enough that a Card placed again after a power cycle continues
 // within about a second of where it was removed.
-constexpr std::uint32_t kPositionUpdateEveryMs = 500;
+constexpr std::uint32_t kProgressEveryMs = 500;
+
+long fileSize(FILE* file) {
+    if (std::fseek(file, 0, SEEK_END) != 0) return 0;
+    const long size = std::ftell(file);
+    return size > 0 ? size : 0;
+}
 
 // Size of an ID3v2 tag at the start of the file (0 if there is none), so the
 // decoder does not have to scan through embedded cover art.
@@ -130,9 +137,10 @@ void AudioPlayer::openTrack(const char* path, std::uint32_t playId, std::uint32_
     closeTrack();
     playId_ = playId;
     paused_ = false;
-    playedUs_ = 0;
-    reportedMs_ = 0;
     discardFrames_ = 0;
+    consumedBytes_ = 0;
+    playedFrames_ = 0;
+    reportedMs_ = 0;
     file_ = path[0] == '\0' ? nullptr : std::fopen(path, "rb");
     if (file_ == nullptr) {
         ESP_LOGE(kTag, "cannot open %s", path);
@@ -140,9 +148,11 @@ void AudioPlayer::openTrack(const char* path, std::uint32_t playId, std::uint32_
         return;
     }
     ESP_LOGI(kTag, "playing %s at %lu ms", path, static_cast<unsigned long>(offsetMs));
+    const long size = fileSize(file_);
     restartInputAt(0);
     const std::size_t skip = id3v2Size(input_, inputFilled_);
     if (skip > 0) restartInputAt(static_cast<long>(skip));
+    audioBytes_ = size > static_cast<long>(skip) ? static_cast<std::size_t>(size) - skip : 0;
     if (offsetMs > 0) seek(static_cast<long>(skip), offsetMs);
 }
 
@@ -170,8 +180,7 @@ void AudioPlayer::seek(long audioStart, std::uint32_t offsetMs) {
     const std::uint8_t* frame = input_ + info.frame_offset;
     const long firstFrame = audioStart + info.frame_offset;
 
-    std::fseek(file_, 0, SEEK_END);
-    const long fileSize = std::ftell(file_);
+    const long size = fileSize(file_);
 
     // The Xing/Info tag follows the side information of the first frame.
     const bool mpeg1 = (frame[1] & 0x08) != 0;
@@ -196,11 +205,11 @@ void AudioPlayer::seek(long audioStart, std::uint32_t offsetMs) {
         if (flags & 0x1) frames = be32(field), field += 4;
         if (flags & 0x2) bytes = be32(field), field += 4;
         const std::uint8_t* toc = (flags & 0x4) ? field : nullptr;
-        const long audioBytes = bytes > 0 ? static_cast<long>(bytes) : fileSize - audioBegin;
+        const long audioBytes = bytes > 0 ? static_cast<long>(bytes) : size - audioBegin;
         const double durationMs = frames > 0 ? double(frames) * frameSamples * 1000.0 / info.hz : 0.0;
         if (isXing && toc != nullptr && durationMs > 0) {
             if (offsetMs >= durationMs) {
-                target = fileSize;
+                target = size;
             } else {
                 const double percent = offsetMs * 100.0 / durationMs;
                 const int i = static_cast<int>(percent);
@@ -215,8 +224,12 @@ void AudioPlayer::seek(long audioStart, std::uint32_t offsetMs) {
         target = firstFrame + static_cast<long>(std::uint64_t(offsetMs) * info.bitrate_kbps / 8);
     }
 
-    restartInputAt(target < fileSize ? target : fileSize);
-    playedUs_ = std::uint64_t(offsetMs) * 1000;
+    target = std::min(std::max(target, audioStart), size);
+    restartInputAt(target);
+    // Progress continues from the offset; the skipped bytes count as played
+    // so that the track length estimate stays right.
+    playedFrames_ = std::uint64_t(offsetMs) * static_cast<std::uint32_t>(info.hz) / 1000;
+    consumedBytes_ = static_cast<std::size_t>(target - audioStart);
     reportedMs_ = offsetMs;
     discardFrames_ = 2;  // their bit reservoir lies before the seek target
 }
@@ -252,7 +265,7 @@ bool AudioPlayer::decodeFrame() {
         inputFilled_ -= static_cast<std::size_t>(info.frame_bytes);
         std::memmove(input_, input_ + info.frame_bytes, inputFilled_);
         if (samples == 0) continue;  // skipped a non-audio frame
-        countPlayed(samples, info.hz);
+        countFrame(static_cast<std::size_t>(info.frame_bytes), static_cast<std::size_t>(samples), info.hz);
         if (discardFrames_ > 0) {
             --discardFrames_;
             return true;
@@ -277,14 +290,18 @@ bool AudioPlayer::decodeFrame() {
     }
 }
 
-void AudioPlayer::countPlayed(int samples, int hz) {
+// Posts TrackProgress now and then. The track length is estimated from the
+// average bitrate so far, which also works for VBR files without a header.
+void AudioPlayer::countFrame(std::size_t frameBytes, std::size_t frames, int hz) {
     if (hz <= 0) return;
-    playedUs_ += std::uint64_t(samples) * 1000000u / static_cast<std::uint32_t>(hz);
-    const auto playedMs = static_cast<std::uint32_t>(playedUs_ / 1000);
-    if (playedMs - reportedMs_ >= kPositionUpdateEveryMs) {
-        reportedMs_ = playedMs;
-        sink_(sanja::PositionUpdate{playId_, playedMs});
-    }
+    consumedBytes_ += frameBytes;
+    playedFrames_ += frames;
+    const auto elapsedMs = static_cast<std::uint32_t>(playedFrames_ * 1000 / static_cast<std::uint64_t>(hz));
+    if (elapsedMs - reportedMs_ < kProgressEveryMs) return;
+    reportedMs_ = elapsedMs;
+    const std::uint64_t durationMs =
+        std::uint64_t{elapsedMs} * std::max(audioBytes_, consumedBytes_) / consumedBytes_;
+    sink_(sanja::TrackProgress{playId_, elapsedMs, static_cast<std::uint32_t>(durationMs)});
 }
 
 void AudioPlayer::setSampleRate(int hz) {

@@ -20,6 +20,7 @@ enum class LedPattern {
     Idle,         // nothing to report
     KnownCard,    // short green flash: the box knows the placed Card
     UnknownCard,  // short red flash: the box does not know the placed Card
+    Progress,     // the ring filled as far as the current track has played
 };
 
 class LedPort {
@@ -27,6 +28,10 @@ public:
     virtual ~LedPort() = default;
     // Called only when the pattern changes.
     virtual void show(LedPattern pattern) = 0;
+    // How far the current track has played, 0..1000 per mille, for the
+    // Progress pattern. Called only when the level changes, whichever
+    // pattern is shown at the time.
+    virtual void setProgress(std::uint16_t perMille) { (void)perMille; }
 };
 
 // Monotonic milliseconds since boot.
@@ -52,13 +57,13 @@ public:
 };
 
 // Plays audio tracks. Commands return at once; the Player reports back
-// through events (TrackEnded, PositionUpdate).
+// through events (TrackEnded, TrackProgress).
 class Player {
 public:
     virtual ~Player() = default;
     // Starts a track offsetMs into it (0: from its beginning), replacing
     // whatever played before. playId comes back in the TrackEnded and
-    // PositionUpdate events of this track, so the core can ignore reports
+    // TrackProgress events of this track, so the core can ignore reports
     // about tracks it has already moved away from.
     virtual void play(const std::string& trackPath, std::uint32_t playId, std::uint32_t offsetMs) = 0;
     virtual void pause() = 0;

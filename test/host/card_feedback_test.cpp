@@ -15,6 +15,7 @@ void PrintTo(LedPattern pattern, std::ostream* os) {
         case LedPattern::Idle: *os << "Idle"; return;
         case LedPattern::KnownCard: *os << "KnownCard"; return;
         case LedPattern::UnknownCard: *os << "UnknownCard"; return;
+        case LedPattern::Progress: *os << "Progress"; return;
     }
 }
 

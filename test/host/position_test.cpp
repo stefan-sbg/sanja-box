@@ -60,7 +60,7 @@ protected:
 
     void handle(const Event& event) { core->handle(event); }
     void trackEnds() { handle(TrackEnded{player.lastPlayId}); }
-    void playerAt(std::uint32_t offsetMs) { handle(PositionUpdate{player.lastPlayId, offsetMs}); }
+    void playerAt(std::uint32_t offsetMs) { handle(TrackProgress{player.lastPlayId, offsetMs, 0}); }
 };
 
 TEST_F(CardPosition, ACardPlacedAfterAPowerCycleContinuesWhereItWasRemoved) {
@@ -201,13 +201,37 @@ TEST_F(CardPosition, AnUpdateAboutATrackThePlayerWasMovedAwayFromIsIgnored) {
     const auto firstPlayId = player.lastPlayId;
     trackEnds();
     playerAt(4000);
-    handle(PositionUpdate{firstPlayId, 200000});  // was already queued when the next track started
+    handle(TrackProgress{firstPlayId, 200000, 0});  // was already queued when the next track started
     handle(CardRemoved{});
 
     powerCycle();
     handle(CardPlaced{kBoboUid});
 
     EXPECT_EQ(player.commands, (Commands{"play /bobo/02 b.mp3 @4000"}));
+}
+
+TEST_F(CardPosition, PausingWithThePlayPauseButtonSavesThePosition) {
+    handle(CardPlaced{kBoboUid});
+    playerAt(500);
+    playerAt(8000);
+    handle(ButtonPressed{Button::PlayPause});
+
+    powerCycle();  // e.g. the box switches itself off later
+    handle(CardPlaced{kBoboUid});
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/01 a.mp3 @8000"}));
+}
+
+TEST_F(CardPosition, NextSavesTheNewTrackOnceItPlays) {
+    handle(CardPlaced{kBoboUid});
+    playerAt(500);
+    handle(ButtonPressed{Button::Next});
+    playerAt(500);
+
+    powerCycle();
+    handle(CardPlaced{kBoboUid});
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/02 b.mp3 @500"}));
 }
 
 }  // namespace
