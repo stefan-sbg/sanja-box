@@ -269,10 +269,15 @@ struct BoxCore::Impl {
         ports.power->powerOff();
     }
 
-    // The ring shows the track progress while a track is playing or paused.
+    // The ring shows the track progress while a track is playing or paused,
+    // and a hint while another device has taken the Spotify Context over.
     void showPlayback() {
         ledPresenter.setProgress(playback.progressPerMille());
-        ledPresenter.setBase(playback.hasTrack() ? LedPattern::Progress : LedPattern::Idle);
+        if (playback.isTakenOver()) {
+            ledPresenter.setBase(LedPattern::TakenOver);
+        } else {
+            ledPresenter.setBase(playback.hasTrack() ? LedPattern::Progress : LedPattern::Idle);
+        }
     }
 };
 

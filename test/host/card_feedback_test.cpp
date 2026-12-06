@@ -23,6 +23,7 @@ void PrintTo(LedPattern pattern, std::ostream* os) {
         case LedPattern::Acknowledge: *os << "Acknowledge"; return;
         case LedPattern::Battery: *os << "Battery"; return;
         case LedPattern::BatteryLow: *os << "BatteryLow"; return;
+        case LedPattern::TakenOver: *os << "TakenOver"; return;
     }
 }
 

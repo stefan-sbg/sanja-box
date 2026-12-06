@@ -329,6 +329,24 @@ TEST_F(SpotifyPlayback, WhenAnotherDeviceTakesOverTheBoxPausesAndKeepsThePositio
     EXPECT_TRUE(receiver.commands.empty());  // the receiver has let go already
 }
 
+TEST_F(SpotifyPlayback, TheRingShowsAHintUntilTheCardTakesPlaybackBack) {
+    handle(CardPlaced{kSpotifyUid});
+    handle(SpotifyStarted{webApi.lastPlayId});
+    clock.now += 1000;
+    handle(TimeTick{});
+
+    handle(SpotifyTakenOver{});
+    EXPECT_EQ(led.current(), LedPattern::TakenOver);
+    handle(CardRemoved{});
+    EXPECT_EQ(led.current(), LedPattern::TakenOver);
+
+    handle(CardPlaced{kSpotifyUid});
+    handle(SpotifyStarted{webApi.lastPlayId});
+    clock.now += 1000;
+    handle(TimeTick{});
+    EXPECT_EQ(led.current(), LedPattern::Progress);
+}
+
 TEST_F(SpotifyPlayback, PlacingTheCardAgainAfterATakeoverStartsTheContextOnTheBoxAtThePosition) {
     handle(CardPlaced{kSpotifyUid});
     handle(SpotifyStarted{webApi.lastPlayId});
