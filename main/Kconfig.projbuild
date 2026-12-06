@@ -34,4 +34,13 @@ menu "Sanja Box"
             update the box rolls back to the previous image. Only for
             testing the rollback; never ship such an image.
 
+    config SANJA_BATTERY_OFFSET_MV
+        int "Battery voltage correction (mV)"
+        range -500 500
+        default -40
+        help
+            Added to every battery measurement. Compare the measured voltage
+            in the log ("battery: ... mV") with a multimeter on the cell
+            (without USB) and set the difference.
+
 endmenu

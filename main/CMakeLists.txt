@@ -3,6 +3,7 @@ idf_component_register(
         main.cpp
         audio_output.cpp
         audio_player.cpp
+        battery_gauge.cpp
         buttons.cpp
         captive_dns.cpp
         card_reader.cpp
@@ -13,6 +14,7 @@ idf_component_register(
         nvs_storage.cpp
         ota.cpp
         port_expander.cpp
+        power_switch.cpp
         sd_card.cpp
         web_server.cpp
         wifi.cpp
@@ -21,7 +23,7 @@ idf_component_register(
         box_core http_api minimp3 web_app
         esp_driver_gpio esp_driver_i2c esp_driver_i2s esp_driver_pcnt esp_driver_sdmmc esp_driver_spi
         esp_timer app_update esp_app_format fatfs sdmmc
-        esp_wifi esp_netif esp_event esp_http_server nvs_flash mbedtls json lwip
+        esp_wifi esp_netif esp_event esp_http_server nvs_flash mbedtls json lwip esp_adc
 )
 
 # The Web App (webapp/dist) is embedded in the app image by components/web_app.

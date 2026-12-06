@@ -52,8 +52,9 @@ public:
 
 private:
     struct Route;
-    // The route table: which resource answers a method and path.
-    static const Route* findRoute(const std::string& method, const std::string& path);
+    // The route table: which resource answers a method and path, and what
+    // the route's "*" matched (into segment, unless it is null).
+    static const Route* findRoute(const std::string& method, const std::string& path, std::string* segment);
 
     // Resources; the route table in findRoute() maps requests to them.
     HttpResponse getSession(const Call& call);
@@ -62,6 +63,15 @@ private:
     HttpResponse firstRun(const Call& call);
     HttpResponse getWifi(const Call& call);
     HttpResponse addNetwork(const Call& call);
+    HttpResponse getCards(const Call& call);
+    HttpResponse putCard(const Call& call);
+    HttpResponse deleteCard(const Call& call);
+    HttpResponse getLearning(const Call& call);
+    HttpResponse startLearning(const Call& call);
+    HttpResponse stopLearning(const Call& call);
+    HttpResponse exportCards(const Call& call);
+    HttpResponse importCards(const Call& call);
+    HttpResponse getSdFolders(const Call& call);
     HttpResponse getFirmware(const Call& call);
     HttpResponse uploadFirmware(const Call& call);
 

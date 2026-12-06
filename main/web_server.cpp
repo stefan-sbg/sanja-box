@@ -13,7 +13,7 @@ namespace {
 constexpr const char* kTag = "web_server";
 constexpr const char* kHostname = "sanja-box.local";
 constexpr const char* kAccessPointUrl = "http://192.168.4.1/";
-constexpr std::size_t kMaxApiBody = 4096;
+constexpr std::size_t kMaxApiBody = 16384;  // a Cards import of 100 Cards fits
 // A stalled upload gives up after this many receive timeouts (5 s each).
 constexpr int kMaxUploadTimeouts = 6;
 

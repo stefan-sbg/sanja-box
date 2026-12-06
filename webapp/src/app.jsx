@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
+import { Cards } from './cards.jsx';
 
 const POLL_MS = 2000;
 
@@ -36,7 +37,7 @@ export function App() {
   return <Home parent={session.parent} onLoggedOut={reload} />;
 }
 
-function Page({ title, children }) {
+export function Page({ title, children }) {
   return (
     <main>
       <h1>{title}</h1>
@@ -45,7 +46,7 @@ function Page({ title, children }) {
   );
 }
 
-function Field({ label, type = 'text', value, onInput, autocomplete, hint }) {
+export function Field({ label, type = 'text', value, onInput, autocomplete, hint }) {
   return (
     <label>
       {label}
@@ -64,7 +65,7 @@ function Field({ label, type = 'text', value, onInput, autocomplete, hint }) {
 }
 
 // Runs an async form action and keeps busy/error state for the form.
-function useSubmit(action, messages) {
+export function useSubmit(action, messages) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submit = async (event) => {
@@ -167,6 +168,7 @@ function Home({ parent, onLoggedOut }) {
           Abmelden
         </button>
       </p>
+      <Cards onUnauthorized={onLoggedOut} />
       <Wifi onUnauthorized={onLoggedOut} />
       <section>
         <h2>Einstellungen</h2>

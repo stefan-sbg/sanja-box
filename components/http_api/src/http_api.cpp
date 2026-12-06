@@ -1,6 +1,8 @@
 #include "http_api/http_api.hpp"
 
+#include <cstdio>
 #include <memory>
+#include <vector>
 #include <optional>
 
 #include "cJSON.h"
@@ -84,6 +86,90 @@ const char* networkStateName(NetworkState state) {
     return "failed";
 }
 
+// --- Cards ---
+
+constexpr const char* kExportFormat = "sanja-box-cards";
+constexpr int kExportVersion = 1;
+
+// A Card's UID as upper-case hex without separators, e.g. "04A1B2C3D4E580".
+std::string hexOf(const CardUid& uid) {
+    std::string hex;
+    char byte[3];
+    for (std::size_t i = 0; i < uid.length(); ++i) {
+        std::snprintf(byte, sizeof(byte), "%02X", uid.data()[i]);
+        hex += byte;
+    }
+    return hex;
+}
+
+int hexDigit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+// A UID of 4, 7 or 10 bytes in hex (any case); nothing otherwise.
+std::optional<CardUid> uidOf(const std::string& hex) {
+    const std::size_t length = hex.size() / 2;
+    if (hex.size() % 2 != 0 || (length != 4 && length != 7 && length != 10)) return std::nullopt;
+    std::uint8_t bytes[CardUid::kMaxLength];
+    for (std::size_t i = 0; i < length; ++i) {
+        const int high = hexDigit(hex[2 * i]);
+        const int low = hexDigit(hex[2 * i + 1]);
+        if (high < 0 || low < 0) return std::nullopt;
+        bytes[i] = static_cast<std::uint8_t>(high * 16 + low);
+    }
+    return CardUid(bytes, length);
+}
+
+// {"type": "sd-folder", "path": "/Bobo"}. A Spotify Context is
+// {"type": "spotify", "uri": "spotify:album:..."}; it cannot be assigned yet.
+cJSON* contentJson(const Content& content) {
+    cJSON* json = cJSON_CreateObject();
+    if (const auto* folder = std::get_if<SdFolder>(&content)) {
+        cJSON_AddStringToObject(json, "type", "sd-folder");
+        cJSON_AddStringToObject(json, "path", folder->path.c_str());
+    } else {
+        cJSON_AddStringToObject(json, "type", "spotify");
+        cJSON_AddStringToObject(json, "uri", std::get<SpotifyContext>(content).uri.c_str());
+    }
+    return json;
+}
+
+std::optional<Content> contentOf(const cJSON* json) {
+    const cJSON* type = cJSON_GetObjectItemCaseSensitive(json, "type");
+    const cJSON* path = cJSON_GetObjectItemCaseSensitive(json, "path");
+    if (cJSON_IsString(type) && std::string(type->valuestring) == "sd-folder" && cJSON_IsString(path)) {
+        return Content{SdFolder{path->valuestring}};
+    }
+    return std::nullopt;
+}
+
+// {"uid", "name", "content"}: a Card as exported.
+cJSON* cardJson(const Card& card) {
+    cJSON* json = cJSON_CreateObject();
+    cJSON_AddStringToObject(json, "uid", hexOf(card.uid).c_str());
+    cJSON_AddStringToObject(json, "name", card.name.c_str());
+    cJSON_AddItemToObject(json, "content", contentJson(card.content));
+    return json;
+}
+
+// A Card as listed for the Web App: as exported, plus "missing".
+cJSON* cardStatusJson(const CardStatus& status) {
+    cJSON* json = cardJson(status.card);
+    cJSON_AddBoolToObject(json, "missing", status.contentMissing);
+    return json;
+}
+
+// The name and Content of a Card from a JSON object; nothing if malformed.
+std::optional<Card> cardOf(const cJSON* json, const CardUid& uid) {
+    const cJSON* name = cJSON_GetObjectItemCaseSensitive(json, "name");
+    const auto content = contentOf(cJSON_GetObjectItemCaseSensitive(json, "content"));
+    if (!cJSON_IsString(name) || !content) return std::nullopt;
+    return Card{uid, name->valuestring, *content};
+}
+
 HttpResponse loggedIn(int status, const SessionResult& result, const std::string& parent) {
     Json body(cJSON_CreateObject());
     cJSON_AddStringToObject(body.get(), "parent", parent.c_str());
@@ -99,17 +185,19 @@ HttpResponse loggedIn(int status, const SessionResult& result, const std::string
 struct HttpApi::Call {
     const HttpRequest& request;
     const std::optional<std::string>& parent;
+    const std::string& segment;  // what the "*" of the route matched
 };
 
 struct HttpApi::Route {
     const char* method;
-    const char* path;
+    const char* path;  // a trailing "*" matches one more path segment
     bool needsLogin;
     HttpResponse (HttpApi::*handler)(const HttpApi::Call&);
     bool streamsBody = false;  // an upload: the body comes as a stream
 };
 
-const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::string& pathAndQuery) {
+const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::string& pathAndQuery,
+                                         std::string* segment) {
     // Every call except session state, login and first run needs a login.
     static const Route kRoutes[] = {
         {"GET", "/api/session", false, &HttpApi::getSession},
@@ -118,28 +206,50 @@ const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::s
         {"POST", "/api/session/first-run", false, &HttpApi::firstRun},
         {"GET", "/api/wifi", true, &HttpApi::getWifi},
         {"POST", "/api/wifi/networks", true, &HttpApi::addNetwork},
+        {"GET", "/api/cards", true, &HttpApi::getCards},
+        {"GET", "/api/cards/learning", true, &HttpApi::getLearning},
+        {"POST", "/api/cards/learning", true, &HttpApi::startLearning},
+        {"DELETE", "/api/cards/learning", true, &HttpApi::stopLearning},
+        {"GET", "/api/cards/export", true, &HttpApi::exportCards},
+        {"POST", "/api/cards/import", true, &HttpApi::importCards},
+        {"PUT", "/api/cards/*", true, &HttpApi::putCard},
+        {"DELETE", "/api/cards/*", true, &HttpApi::deleteCard},
+        {"GET", "/api/sd/folders", true, &HttpApi::getSdFolders},
         {"GET", "/api/firmware", true, &HttpApi::getFirmware},
         {"POST", "/api/firmware", true, &HttpApi::uploadFirmware, true},
     };
 
     const std::string path = pathAndQuery.substr(0, pathAndQuery.find('?'));
     for (const Route& route : kRoutes) {
-        if (method == route.method && path == route.path) return &route;
+        if (method != route.method) continue;
+        std::string matched;
+        const std::string routePath = route.path;
+        if (routePath.back() == '*') {
+            const std::string prefix = routePath.substr(0, routePath.size() - 1);
+            if (path.rfind(prefix, 0) != 0) continue;
+            matched = path.substr(prefix.size());
+            if (matched.empty() || matched.find('/') != std::string::npos) continue;
+        } else if (path != routePath) {
+            continue;
+        }
+        if (segment != nullptr) *segment = matched;
+        return &route;
     }
     return nullptr;
 }
 
 bool HttpApi::streamsBody(const std::string& method, const std::string& path) {
-    const Route* route = findRoute(method, path);
+    const Route* route = findRoute(method, path, nullptr);
     return route != nullptr && route->streamsBody;
 }
 
 HttpResponse HttpApi::handle(const HttpRequest& request) {
-    const Route* route = findRoute(request.method, request.path);
+    std::string segment;
+    const Route* route = findRoute(request.method, request.path, &segment);
     if (route == nullptr) return notFound();
     const std::optional<std::string> parent = core_.parentOfSession(sessionToken(request.cookie));
     if (route->needsLogin && !parent) return unauthorized();
-    return (this->*route->handler)(Call{request, parent});
+    return (this->*route->handler)(Call{request, parent, segment});
 }
 
 HttpResponse HttpApi::getSession(const Call& call) {
@@ -243,6 +353,108 @@ HttpResponse HttpApi::uploadFirmware(const Call& call) {
         return error(500, "failed");
     };
     return accepted;
+}
+
+HttpResponse HttpApi::getCards(const Call&) {
+    Json body(cJSON_CreateObject());
+    cJSON* cards = cJSON_AddArrayToObject(body.get(), "cards");
+    for (const CardStatus& status : core_.cards()) cJSON_AddItemToArray(cards, cardStatusJson(status));
+    return json(200, body);
+}
+
+HttpResponse HttpApi::putCard(const Call& call) {
+    const auto uid = uidOf(call.segment);
+    const Json body = parseObject(call.request.body);
+    if (!uid || !body) return invalid();
+    const auto card = cardOf(body.get(), *uid);
+    if (!card) return invalid();
+    const CardChange change = core_.saveCard(*card);
+    if (change == CardChange::Full) return error(409, "full");
+    if (change == CardChange::Invalid) return invalid();
+    for (const CardStatus& status : core_.cards()) {
+        if (status.card.uid != *uid) continue;
+        Json saved(cardStatusJson(status));
+        return json(change == CardChange::Created ? 201 : 200, saved);
+    }
+    return notFound();
+}
+
+HttpResponse HttpApi::deleteCard(const Call& call) {
+    const auto uid = uidOf(call.segment);
+    if (!uid || !core_.deleteCard(*uid)) return notFound();
+    return noContent();
+}
+
+HttpResponse HttpApi::getLearning(const Call&) {
+    const LearningStatus learning = core_.learning();
+    Json body(cJSON_CreateObject());
+    switch (learning.state) {
+        case LearningState::Off: cJSON_AddStringToObject(body.get(), "state", "off"); break;
+        case LearningState::Waiting: cJSON_AddStringToObject(body.get(), "state", "waiting"); break;
+        case LearningState::Placed:
+            cJSON_AddStringToObject(body.get(), "state", "placed");
+            cJSON_AddStringToObject(body.get(), "uid", hexOf(learning.uid).c_str());
+            if (learning.knownName) {
+                cJSON_AddStringToObject(body.get(), "name", learning.knownName->c_str());
+            } else {
+                cJSON_AddNullToObject(body.get(), "name");
+            }
+            break;
+    }
+    return json(200, body);
+}
+
+HttpResponse HttpApi::startLearning(const Call& call) {
+    core_.startLearning();
+    return getLearning(call);
+}
+
+HttpResponse HttpApi::stopLearning(const Call&) {
+    core_.stopLearning();
+    return noContent();
+}
+
+HttpResponse HttpApi::exportCards(const Call&) {
+    Json body(cJSON_CreateObject());
+    cJSON_AddStringToObject(body.get(), "format", kExportFormat);
+    cJSON_AddNumberToObject(body.get(), "version", kExportVersion);
+    cJSON* cards = cJSON_AddArrayToObject(body.get(), "cards");
+    for (const CardStatus& status : core_.cards()) cJSON_AddItemToArray(cards, cardJson(status.card));
+    return json(200, body);
+}
+
+HttpResponse HttpApi::importCards(const Call& call) {
+    const Json body = parseObject(call.request.body);
+    const cJSON* items = cJSON_GetObjectItemCaseSensitive(body.get(), "cards");
+    if (!cJSON_IsArray(items)) return invalid();
+    std::vector<Card> cards;
+    const cJSON* item = nullptr;
+    cJSON_ArrayForEach(item, items) {
+        const cJSON* uidText = cJSON_GetObjectItemCaseSensitive(item, "uid");
+        const auto uid = cJSON_IsString(uidText) ? uidOf(uidText->valuestring) : std::nullopt;
+        const auto card = uid ? cardOf(item, *uid) : std::nullopt;
+        if (!card) return invalid();
+        cards.push_back(*card);
+    }
+    switch (core_.importCards(cards)) {
+        case CardChange::Full: return error(409, "full");
+        case CardChange::Invalid: return invalid();
+        default: break;
+    }
+    Json imported(cJSON_CreateObject());
+    cJSON_AddNumberToObject(imported.get(), "imported", static_cast<double>(cards.size()));
+    return json(200, imported);
+}
+
+HttpResponse HttpApi::getSdFolders(const Call&) {
+    Json body(cJSON_CreateObject());
+    cJSON* folders = cJSON_AddArrayToObject(body.get(), "folders");
+    for (const std::string& path : core_.sdFolders()) {
+        cJSON* folder = cJSON_CreateObject();
+        cJSON_AddStringToObject(folder, "path", path.c_str());
+        cJSON_AddItemToArray(folders, folder);
+    }
+    return json(200, body);
 }
 
 }  // namespace sanja

@@ -1,6 +1,8 @@
 #include "nvs_storage.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
@@ -59,6 +61,7 @@ constexpr const char* kConfigNamespace = "sanja";
 constexpr const char* kKeyAccounts = "accounts";
 constexpr const char* kKeySessions = "sessions";
 constexpr const char* kKeyWifi = "wifi";
+constexpr const char* kKeyCards = "cards";
 
 struct JsonDeleter {
     void operator()(cJSON* json) const { cJSON_Delete(json); }
@@ -113,6 +116,66 @@ const Fields<sanja::WifiNetwork> kWifiFields = {
     {"password", &sanja::WifiNetwork::password},
 };
 
+// --- Cards ---
+// [{"uid": "04a1b2c3d4e580", "name": "Bobo", "type": "sd-folder", "path": "/Bobo"}]
+// A Spotify Context will be {"type": "spotify", "uri": "spotify:album:..."}.
+
+std::string hexOf(const sanja::CardUid& uid) {
+    std::string hex;
+    char byte[3];
+    for (std::size_t i = 0; i < uid.length(); ++i) {
+        std::snprintf(byte, sizeof(byte), "%02x", uid.data()[i]);
+        hex += byte;
+    }
+    return hex;
+}
+
+sanja::CardUid uidOf(const std::string& hex) {
+    std::uint8_t bytes[sanja::CardUid::kMaxLength] = {};
+    const std::size_t length = std::min(hex.size() / 2, sanja::CardUid::kMaxLength);
+    for (std::size_t i = 0; i < length; ++i) {
+        bytes[i] = static_cast<std::uint8_t>(std::strtoul(hex.substr(2 * i, 2).c_str(), nullptr, 16));
+    }
+    return sanja::CardUid(bytes, length);
+}
+
+std::string cardsToJson(const std::vector<sanja::Card>& cards) {
+    Json array(cJSON_CreateArray());
+    for (const sanja::Card& card : cards) {
+        cJSON* object = cJSON_CreateObject();
+        cJSON_AddStringToObject(object, "uid", hexOf(card.uid).c_str());
+        cJSON_AddStringToObject(object, "name", card.name.c_str());
+        if (const auto* folder = std::get_if<sanja::SdFolder>(&card.content)) {
+            cJSON_AddStringToObject(object, "type", "sd-folder");
+            cJSON_AddStringToObject(object, "path", folder->path.c_str());
+        } else {
+            cJSON_AddStringToObject(object, "type", "spotify");
+            cJSON_AddStringToObject(object, "uri", std::get<sanja::SpotifyContext>(card.content).uri.c_str());
+        }
+        cJSON_AddItemToArray(array.get(), object);
+    }
+    char* text = cJSON_PrintUnformatted(array.get());
+    std::string result = text != nullptr ? text : "[]";
+    cJSON_free(text);
+    return result;
+}
+
+std::vector<sanja::Card> cardsFromJson(const std::string& text) {
+    std::vector<sanja::Card> cards;
+    Json array(cJSON_Parse(text.c_str()));
+    const cJSON* object = nullptr;
+    cJSON_ArrayForEach(object, array.get()) {
+        auto string = [&](const char* key) {
+            const cJSON* value = cJSON_GetObjectItemCaseSensitive(object, key);
+            return cJSON_IsString(value) ? std::string(value->valuestring) : std::string();
+        };
+        sanja::Card card{uidOf(string("uid")), string("name"), sanja::SdFolder{string("path")}};
+        if (string("type") == "spotify") card.content = sanja::SpotifyContext{string("uri")};
+        if (card.uid.length() > 0) cards.push_back(std::move(card));
+    }
+    return cards;
+}
+
 }  // namespace
 
 esp_err_t NvsStorage::init() {
@@ -160,6 +223,23 @@ void NvsStorage::erasePosition(const sanja::CardUid& card) {
     if (err == ESP_ERR_NVS_NOT_FOUND) return;
     if (err == ESP_OK) err = nvs_commit(positions_);
     if (err != ESP_OK) ESP_LOGE(kTag, "cannot erase Position: %s", esp_err_to_name(err));
+}
+
+std::vector<sanja::Card> NvsStorage::loadCards() {
+    if (!open_) return {};
+    std::size_t length = 0;
+    if (nvs_get_blob(config_, kKeyCards, nullptr, &length) != ESP_OK || length == 0) return {};
+    std::string text(length, '\0');
+    if (nvs_get_blob(config_, kKeyCards, text.data(), &length) != ESP_OK) return {};
+    return cardsFromJson(text);
+}
+
+void NvsStorage::saveCards(const std::vector<sanja::Card>& cards) {
+    if (!open_) return;
+    const std::string text = cardsToJson(cards);
+    esp_err_t err = nvs_set_blob(config_, kKeyCards, text.data(), text.size());
+    if (err == ESP_OK) err = nvs_commit(config_);
+    if (err != ESP_OK) ESP_LOGE(kTag, "cannot save Cards: %s", esp_err_to_name(err));
 }
 
 std::string NvsStorage::loadConfig(const char* key) {

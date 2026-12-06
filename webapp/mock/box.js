@@ -21,6 +21,10 @@ function firmwareVersion(bytes) {
   };
   return text(32 + 48) === 'sanja-box' ? text(32 + 16) : null;
 }
+const MAX_CARDS = 100;
+const LEARNING_MS = 5 * 60 * 1000;
+const EXPORT_FORMAT = 'sanja-box-cards';
+const EXPORT_VERSION = 1;
 
 const json = (status, body) => ({ status, body });
 const error = (status, code) => json(status, { error: code });
@@ -48,7 +52,41 @@ const validAccount = (name, password) =>
 const validNetwork = (ssid, password) =>
   ssid.length >= 1 && ssid.length <= 32 && (password.length === 0 || (password.length >= 8 && password.length <= 63));
 
-export function createMockBox() {
+const byteLength = (text) => new TextEncoder().encode(text).length;
+const fileNameOrder = (a, b) => a.localeCompare(b, 'de', { numeric: true, sensitivity: 'base' });
+const isTrack = (name) => !name.startsWith('.') && name.toLowerCase().endsWith('.mp3') && name.length > 4;
+
+// A UID of 4, 7 or 10 bytes in hex, as upper case; undefined otherwise.
+function normalUid(text) {
+  if (!isString(text) || !/^([0-9a-fA-F]{8}|[0-9a-fA-F]{14}|[0-9a-fA-F]{20})$/.test(text)) return undefined;
+  return text.toUpperCase();
+}
+
+// An absolute path below the SD root, without empty, "." or ".." parts.
+function validSdPath(path) {
+  if (!isString(path) || path.length < 2 || byteLength(path) > 255 || !path.startsWith('/') || path.endsWith('/')) {
+    return false;
+  }
+  return path
+    .slice(1)
+    .split('/')
+    .every((part) => part !== '' && part !== '.' && part !== '..');
+}
+
+// { name, content } from a request; undefined if malformed or invalid.
+function cardInput(input) {
+  if (!input || !isString(input.name)) return undefined;
+  const { content } = input;
+  if (content === null || typeof content !== 'object' || content.type !== 'sd-folder') return undefined;
+  if (input.name.length === 0 || byteLength(input.name) > 64 || !validSdPath(content.path)) return undefined;
+  return { name: input.name, content: { type: 'sd-folder', path: content.path } };
+}
+
+const sameContent = (a, b) => a.type === b.type && a.path === b.path && a.uri === b.uri;
+
+// options.sd: the SD card's folders and their files, { '/Bobo': ['01.mp3'] }.
+// options.now: the clock in milliseconds (for the learning timeout).
+export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
   const accounts = []; // { name, password }
   const sessions = new Map(); // token -> parent name
   const networks = []; // { ssid, password }
@@ -57,6 +95,17 @@ export function createMockBox() {
   let nextToken = 1;
   let version = MOCK_FIRMWARE_VERSION;
   let installed = null; // version of an uploaded image waiting for the restart
+  const cards = []; // { uid, name, content }, in the order they were added
+  let learning = { state: 'off' }; // and uid, name when placed; since
+  let learningSince = 0;
+
+  const tracksIn = (path) => (sd[path] ?? []).filter(isTrack);
+  const cardStatus = (card) => ({ ...card, missing: tracksIn(card.content.path).length === 0 });
+  const findCard = (uid) => cards.find((c) => c.uid === uid);
+  function learningNow() {
+    if (learning.state !== 'off' && now() - learningSince >= LEARNING_MS) learning = { state: 'off' };
+    return learning;
+  }
 
   function startSession(status, name) {
     const token = `mock-${nextToken++}-${Math.random().toString(16).slice(2)}`;
@@ -116,23 +165,105 @@ export function createMockBox() {
       installed = uploaded;
       return json(202, { version: uploaded });
     },
+    'GET /api/cards': () => json(200, { cards: cards.map(cardStatus) }),
+    'GET /api/cards/learning': () => json(200, learningNow()),
+    'POST /api/cards/learning': () => {
+      learning = { state: 'waiting' };
+      learningSince = now();
+      return json(200, learning);
+    },
+    'DELETE /api/cards/learning': () => {
+      learning = { state: 'off' };
+      return { status: 204 };
+    },
+    'GET /api/cards/export': () =>
+      json(200, {
+        format: EXPORT_FORMAT,
+        version: EXPORT_VERSION,
+        cards: cards.map(({ uid, name, content }) => ({ uid, name, content })),
+      }),
+    'POST /api/cards/import': ({ body }) => {
+      const input = parseObject(body);
+      if (!input || !Array.isArray(input.cards)) return error(400, 'invalid');
+      const imported = [];
+      for (const item of input.cards) {
+        const uid = normalUid(item?.uid);
+        const card = cardInput(item);
+        if (!uid || !card) return error(400, 'invalid');
+        imported.push({ uid, ...card });
+      }
+      const newUids = new Set(imported.map((c) => c.uid).filter((uid) => !findCard(uid)));
+      if (cards.length + newUids.size > MAX_CARDS) return error(409, 'full');
+      for (const card of imported) {
+        const known = findCard(card.uid);
+        if (known) Object.assign(known, card);
+        else cards.push(card);
+      }
+      return json(200, { imported: imported.length });
+    },
+    'PUT /api/cards/*': ({ body, segment }) => {
+      const uid = normalUid(segment);
+      const card = cardInput(parseObject(body));
+      if (!uid || !card) return error(400, 'invalid');
+      const known = findCard(uid);
+      if (known) {
+        // Reassigning discards the Position on the box; the mock keeps none.
+        Object.assign(known, card);
+      } else {
+        if (cards.length >= MAX_CARDS) return error(409, 'full');
+        cards.push({ uid, ...card });
+      }
+      if (learning.state === 'placed' && learning.uid === uid) learning = { state: 'off' };
+      return json(known ? 200 : 201, cardStatus(findCard(uid)));
+    },
+    'DELETE /api/cards/*': ({ segment }) => {
+      const uid = normalUid(segment);
+      const index = cards.findIndex((c) => c.uid === uid);
+      if (!uid || index < 0) return error(404, 'not-found');
+      cards.splice(index, 1);
+      return { status: 204 };
+    },
+    'GET /api/sd/folders': () =>
+      json(200, {
+        folders: Object.keys(sd)
+          .filter((path) => !path.split('/').some((part) => part.startsWith('.')) && tracksIn(path).length > 0)
+          .sort(fileNameOrder)
+          .map((path) => ({ path })),
+      }),
   };
 
   return {
     // request: { method, path, cookie, body } -> { status, body?, setCookie? }
     handle({ method, path, cookie, body }) {
-      const key = `${method} ${path.split('?')[0]}`;
+      const bare = path.split('?')[0];
+      let key = `${method} ${bare}`;
+      let segment;
+      // A route ending in "/*" matches one more path segment.
+      if (!publicRoutes[key] && !loginRoutes[key]) {
+        const cut = bare.lastIndexOf('/');
+        const wildcard = `${method} ${bare.slice(0, cut)}/*`;
+        segment = bare.slice(cut + 1);
+        if (segment && loginRoutes[wildcard]) key = wildcard;
+      }
       const token = sessionToken(cookie);
       const parent = sessions.get(token);
       if (publicRoutes[key]) return publicRoutes[key]({ token, parent, body });
       if (!loginRoutes[key]) return error(404, 'not-found');
       if (parent === undefined) return error(401, 'unauthorized');
-      return loginRoutes[key]({ token, parent, body });
+      return loginRoutes[key]({ token, parent, body, segment });
     },
 
     // Something the hardware reports, as named in the contract's boxEvent.
-    simulate(event) {
+    // details: what the event carries, e.g. { uid } for cardPlaced.
+    simulate(event, details = {}) {
       switch (event) {
+        case 'cardPlaced':
+          if (learningNow().state !== 'off') {
+            learning = { state: 'placed', uid: details.uid, name: findCard(details.uid)?.name ?? null };
+          }
+          break;
+        case 'cardRemoved':
+          break;
         case 'networkConnected':
           state = 'connected';
           break;

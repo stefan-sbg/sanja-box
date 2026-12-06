@@ -96,6 +96,65 @@ button.link {
   padding: 0.25rem 1rem;
 }
 
+section + section {
+  margin-top: 1rem;
+}
+
+select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.6rem;
+  font: inherit;
+  font-weight: normal;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+}
+
+button.secondary {
+  background: none;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+button.danger {
+  background: var(--error);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.cards {
+  list-style: none;
+  padding: 0;
+}
+
+.cards li {
+  border-top: 1px solid var(--border);
+  padding: 0.6rem 0;
+}
+
+.cards li .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.cards .missing {
+  color: var(--error);
+  font-weight: 600;
+}
+
+.hidden {
+  display: none;
+}
+
 .networks {
   padding-left: 1.2rem;
 }
