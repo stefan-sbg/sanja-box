@@ -10,6 +10,7 @@ set(BOX_CORE_SOURCES
     src/volume_policy.cpp
     src/networking.cpp
     src/parent_accounts.cpp
+    src/firmware_update.cpp
 )
 
 if(ESP_PLATFORM)
