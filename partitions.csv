@@ -1,6 +1,8 @@
 # Sanja Box partition table for 16 MB flash (ESP32-WROVER-E).
 # Two OTA slots for firmware updates with rollback, NVS for Cards, Positions
-# and settings, LittleFS for the Web App files.
+# and settings. The Web App is part of the app image; the LittleFS partition
+# is unused for now (kept so the table, which an OTA update cannot change,
+# stays the same on every box).
 # Name,    Type, SubType,  Offset,   Size
 nvs,       data, nvs,      0x9000,   0x14000
 otadata,   data, ota,      0x1d000,  0x2000

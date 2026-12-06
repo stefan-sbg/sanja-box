@@ -50,7 +50,7 @@ jobs:
       SANJA_IN_CONTAINER: "1"
     steps:
       - uses: actions/checkout@v4
-      - name: Get the built Web App for the LittleFS image
+      - name: Get the built Web App to embed in the firmware
         uses: actions/download-artifact@v4
         with:
           name: webapp-dist
@@ -68,5 +68,4 @@ jobs:
             build/bootloader/bootloader.bin
             build/partition_table/partition-table.bin
             build/ota_data_initial.bin
-            build/littlefs.bin
             build/flash_args

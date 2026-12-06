@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the Web App into webapp/dist (gzipped), which the firmware build packs
-# into the LittleFS image. Uses the local npm if there is one (Node >= 22),
+# Builds the Web App into webapp/dist (gzipped), which the firmware build
+# embeds in the app image (components/web_app). Uses the local npm if there is one (Node >= 22),
 # otherwise the node:22 Docker image.
 # Usage: scripts/build-webapp.sh
 set -euo pipefail

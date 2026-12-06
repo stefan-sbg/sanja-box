@@ -28,6 +28,8 @@ export const api = {
   logout: () => call('DELETE', '/api/session'),
   wifi: () => call('GET', '/api/wifi'),
   addNetwork: (ssid, password) => call('POST', '/api/wifi/networks', { ssid, password }),
+  firmware: () => call('GET', '/api/firmware'),
+  uploadFirmware,
   settings: () => call('GET', '/api/settings'),
   saveSettings: (settings) => call('PUT', '/api/settings', settings),
   spotify: () => call('GET', '/api/spotify'),
@@ -46,3 +48,30 @@ export const api = {
   importCards: (data) => call('POST', '/api/cards/import', data),
   sdFolders: () => call('GET', '/api/sd/folders'),
 };
+
+// Sends a firmware image (.bin) as the raw request body, so the box can
+// stream it into flash. XHR rather than fetch, because only XHR reports
+// upload progress. onProgress gets 0..1.
+function uploadFirmware(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/firmware');
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress?.(e.loaded / e.total);
+    };
+    xhr.onload = () => {
+      let data;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        data = undefined;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new ApiError(xhr.status, data?.error));
+    };
+    xhr.onerror = () => reject(new ApiError(0, 'network'));
+    xhr.send(file);
+  });
+}

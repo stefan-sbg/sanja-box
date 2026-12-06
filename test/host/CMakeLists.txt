@@ -43,6 +43,8 @@ add_executable(box_core_tests
     spotify_connection_test.cpp
     cards_test.cpp
     power_test.cpp
+    firmware_update_test.cpp
+    boot_confirmation_test.cpp
     settings_test.cpp
 )
 target_link_libraries(box_core_tests PRIVATE box_core GTest::gtest_main)

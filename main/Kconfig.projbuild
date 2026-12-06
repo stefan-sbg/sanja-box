@@ -28,6 +28,14 @@ menu "Sanja Box"
         help
             Set this if turning clockwise makes the box quieter.
 
+    config SANJA_ROLLBACK_TEST
+        bool "Build a deliberately broken image (rollback test)"
+        default n
+        help
+            The image fails its start-up self-check, so after a firmware
+            update the box rolls back to the previous image. Only for
+            testing the rollback; never ship such an image.
+
     config SANJA_SPOTIFY_REDIRECT_URI
         string "Spotify redirect URI (the relay page on GitHub Pages)"
         default "https://stefan-sbg.github.io/sanja-box/callback/"

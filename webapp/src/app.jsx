@@ -177,7 +177,117 @@ function Home({ parent, onLoggedOut }) {
       <Wifi onUnauthorized={onLoggedOut} />
       <Settings onUnauthorized={onLoggedOut} />
       <Spotify onUnauthorized={onLoggedOut} />
+      <section>
+        <h2>Firmware</h2>
+        <Firmware onUnauthorized={onLoggedOut} />
+      </section>
     </Page>
+  );
+}
+
+const RESTART_POLL_MS = 2000;
+// A new image boots, checks itself and may roll back (two restarts).
+const RESTART_TIMEOUT_MS = 120_000;
+
+const FIRMWARE_ERRORS = {
+  'not-firmware': 'Diese Datei ist keine Firmware für die Sanja Box. Bitte die Datei sanja-box.bin wählen.',
+  'too-large': 'Die Datei ist zu groß für die Box.',
+  incomplete: 'Die Übertragung ist abgebrochen. Bitte nochmal versuchen.',
+  broken: 'Die Firmware-Datei ist beschädigt. Die Box läuft unverändert weiter.',
+  restarting: 'Die Box startet gerade neu. Bitte kurz warten.',
+  network: 'Die Verbindung zur Box ist abgebrochen. Bitte nochmal versuchen.',
+};
+
+function Firmware({ onUnauthorized }) {
+  const [version, setVersion] = useState(null);
+  const [file, setFile] = useState(null);
+  const [progress, setProgress] = useState(null); // 0..1 while uploading
+  const [phase, setPhase] = useState('idle'); // idle | uploading | restarting | done | rolled-back | lost
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api
+      .firmware()
+      .then((f) => setVersion(f.version))
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 401) onUnauthorized();
+      });
+  }, []);
+
+  // After the upload the box restarts. Wait until it answers again, then
+  // load the Web App afresh: the new firmware brings its own.
+  const waitForRestart = (oldVersion, newVersion) => {
+    const started = Date.now();
+    const poll = async () => {
+      try {
+        const now = await api.firmware();
+        // By 10 s the old firmware has certainly restarted (after 1.5 s).
+        const restarted = Date.now() - started > 10_000;
+        if (now.version === newVersion && (newVersion !== oldVersion || restarted)) {
+          setPhase('done');
+          setTimeout(() => window.location.reload(), 1500);
+          return;
+        }
+        // The box answers with its old version once it has rolled back.
+        if (now.version === oldVersion && restarted) {
+          setPhase('rolled-back');
+          return;
+        }
+      } catch {
+        // still restarting
+      }
+      if (Date.now() - started > RESTART_TIMEOUT_MS) setPhase('lost');
+      else setTimeout(poll, RESTART_POLL_MS);
+    };
+    setTimeout(poll, RESTART_POLL_MS);
+  };
+
+  const install = async (event) => {
+    event.preventDefault();
+    if (!file) return;
+    setError('');
+    setPhase('uploading');
+    setProgress(0);
+    try {
+      const result = await api.uploadFirmware(file, setProgress);
+      setPhase('restarting');
+      waitForRestart(version, result.version);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return onUnauthorized();
+      setPhase('idle');
+      setError(FIRMWARE_ERRORS[e?.code] ?? 'Das Update hat nicht geklappt. Bitte nochmal versuchen.');
+    }
+  };
+
+  return (
+    <form onSubmit={install}>
+      <p>Installierte Version: {version ?? '…'}</p>
+      {phase === 'uploading' && <progress value={progress ?? 0} max="1" />}
+      {phase === 'restarting' && <p>Die Box installiert das Update und startet neu. Bitte warten …</p>}
+      {phase === 'done' && <p class="success">Update installiert. Die App lädt neu …</p>}
+      {phase === 'rolled-back' && (
+        <p class="error">
+          Die neue Firmware ist nicht richtig gestartet. Die Box läuft wieder mit Version {version}.
+        </p>
+      )}
+      {phase === 'lost' && (
+        <p class="error">
+          Die Box meldet sich nicht mehr. Bitte die Seite neu laden. Hilft das nicht, die Box per USB neu
+          bespielen (siehe Anleitung).
+        </p>
+      )}
+      {error && <p class="error">{error}</p>}
+      {(phase === 'idle' || phase === 'rolled-back') && (
+        <>
+          <label>
+            Firmware-Datei (sanja-box.bin)
+            <input type="file" accept=".bin,application/octet-stream" onChange={(e) => setFile(e.currentTarget.files[0] ?? null)} />
+          </label>
+          <small>Karten, Positionen und Einstellungen bleiben erhalten. Die Box startet dabei neu.</small>
+          <button disabled={!file}>Firmware installieren</button>
+        </>
+      )}
+    </form>
   );
 }
 

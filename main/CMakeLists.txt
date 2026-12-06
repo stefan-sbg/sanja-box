@@ -12,6 +12,7 @@ idf_component_register(
         headphone_jack.cpp
         led_ring.cpp
         nvs_storage.cpp
+        ota.cpp
         port_expander.cpp
         power_switch.cpp
         sd_card.cpp
@@ -20,18 +21,10 @@ idf_component_register(
         wifi.cpp
     INCLUDE_DIRS .
     REQUIRES
-        box_core http_api minimp3
+        box_core http_api minimp3 web_app
         esp_driver_gpio esp_driver_i2c esp_driver_i2s esp_driver_pcnt esp_driver_sdmmc esp_driver_spi
-        esp_timer app_update fatfs sdmmc
+        esp_timer app_update esp_app_format fatfs sdmmc
         esp_wifi esp_netif esp_event esp_http_server esp_http_client nvs_flash mbedtls json lwip esp_adc
 )
 
-# The Web App (webapp/, built and gzipped into webapp/dist) becomes the
-# LittleFS image that `idf.py flash` writes next to the firmware.
-set(WEBAPP_DIST ${CMAKE_CURRENT_LIST_DIR}/../webapp/dist)
-if(NOT EXISTS ${WEBAPP_DIST}/index.html.gz)
-    message(FATAL_ERROR
-        "The Web App is not built (${WEBAPP_DIST}/index.html.gz is missing). "
-        "Run scripts/build-webapp.sh first; scripts/build-firmware.sh does this for you.")
-endif()
-littlefs_create_partition_image(littlefs ${WEBAPP_DIST} FLASH_IN_PROJECT)
+# The Web App (webapp/dist) is embedded in the app image by components/web_app.
