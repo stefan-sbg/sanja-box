@@ -14,12 +14,14 @@ class LedRing : public sanja::LedPort {
 public:
     esp_err_t init();
     void show(sanja::LedPattern pattern) override;
+    void setProgress(std::uint16_t perMille) override;
     void setVolumeLevel(std::uint8_t volume, std::uint8_t maxVolume) override;
     void render(std::uint32_t nowMs);
 
 private:
     void fill(std::uint8_t r, std::uint8_t g, std::uint8_t b);
     void drawBootFrame(std::uint32_t elapsedMs);
+    void drawProgress();
     void drawVolume();
 
     led_strip_handle_t strip_ = nullptr;
@@ -27,6 +29,7 @@ private:
     std::uint32_t patternStartMs_ = 0;
     bool patternStarted_ = false;
     bool dirty_ = true;
+    std::uint16_t progressPerMille_ = 0;
     std::uint8_t volume_ = 0;
     std::uint8_t maxVolume_ = 1;
 };

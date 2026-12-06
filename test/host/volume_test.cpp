@@ -155,6 +155,19 @@ TEST_F(Volume, TheRingGoesBackTwoSecondsAfterTheLastTurn) {
     EXPECT_EQ(led.current, LedPattern::Idle);
 }
 
+TEST_F(Volume, WhileATrackPlaysTheRingGoesBackToTheProgress) {
+    sd.folders["/bobo"] = {SdEntry{"01 Bobo.mp3", false}};
+    boot();
+    core->handle(CardPlaced{kBoboUid});
+    advance(1000);
+
+    turn(1);
+    EXPECT_EQ(led.current, LedPattern::Volume);
+
+    advance(2000);
+    EXPECT_EQ(led.current, LedPattern::Progress);
+}
+
 TEST_F(Volume, TurningAtTheLimitStillShowsTheVolume) {
     boot();
     turn(10);

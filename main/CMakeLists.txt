@@ -3,6 +3,7 @@ idf_component_register(
         main.cpp
         audio_output.cpp
         audio_player.cpp
+        buttons.cpp
         card_reader.cpp
         encoder.cpp
         headphone_jack.cpp

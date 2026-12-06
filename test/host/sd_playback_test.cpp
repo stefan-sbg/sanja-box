@@ -13,7 +13,6 @@ namespace {
 class NullLed : public LedPort {
 public:
     void show(LedPattern) override {}
-    void setVolumeLevel(std::uint8_t, std::uint8_t) override {}
 };
 
 class FakeClock : public Clock {

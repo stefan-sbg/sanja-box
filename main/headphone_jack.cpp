@@ -1,5 +1,7 @@
 #include "headphone_jack.hpp"
 
+#include <cstdint>
+
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
@@ -11,10 +13,10 @@ constexpr int kStableReads = 3;  // a change must last 150 ms (plug bounce)
 }  // namespace
 
 esp_err_t HeadphoneJack::init() {
-    bool high = true;
-    const esp_err_t err = expander_.readInput(board::kChannelHeadphoneDetect, high);
-    plugged_ = err == ESP_OK && !high;
-    return err;
+    bool plugged = false;
+    if (!read(plugged)) return ESP_FAIL;
+    plugged_ = plugged;
+    return ESP_OK;
 }
 
 esp_err_t HeadphoneJack::start(EventSink sink) {
@@ -27,9 +29,9 @@ esp_err_t HeadphoneJack::start(EventSink sink) {
 void HeadphoneJack::taskEntry(void* arg) { static_cast<HeadphoneJack*>(arg)->run(); }
 
 bool HeadphoneJack::read(bool& plugged) {
-    bool high = true;
-    if (expander_.readInput(board::kChannelHeadphoneDetect, high) != ESP_OK) return false;
-    plugged = !high;
+    std::uint16_t levels = 0;
+    if (expander_.readInputs(levels) != ESP_OK) return false;
+    plugged = (levels & (1u << (board::kChannelHeadphoneDetect - 100))) == 0;  // active low
     return true;
 }
 

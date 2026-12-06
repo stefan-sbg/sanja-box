@@ -14,6 +14,7 @@
 #include "audio_output.hpp"
 #include "audio_player.hpp"
 #include "box_core/box_core.hpp"
+#include "buttons.hpp"
 #include "card_reader.hpp"
 #include "encoder.hpp"
 #include "headphone_jack.hpp"
@@ -41,6 +42,7 @@ LedRing ledRing;
 CardReader cardReader;
 SdCard sdCard;
 AudioPlayer audioPlayer;
+Buttons buttons;
 AudioOut audioOut{audioPlayer, portExpander};
 HeadphoneJack headphoneJack{portExpander};
 Encoder encoder;
@@ -84,6 +86,9 @@ extern "C" void app_main(void) {
 
     if (cardReader.start(postEvent) != ESP_OK) {
         ESP_LOGE(kTag, "RC522 card reader did not start");
+    }
+    if (buttons.start(portExpander, postEvent) != ESP_OK) {
+        ESP_LOGE(kTag, "buttons did not start");
     }
     if (headphoneJack.start(postEvent) != ESP_OK) {
         ESP_LOGE(kTag, "headphone detection did not start");

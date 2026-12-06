@@ -38,6 +38,9 @@ constexpr gpio_num_t kEncoderClk = GPIO_NUM_34;
 constexpr gpio_num_t kEncoderDt = GPIO_NUM_39;
 
 // Expander channels
+constexpr int kChannelPrevButton = 100;       // low = pressed
+constexpr int kChannelPlayPauseButton = 101;  // low = pressed
+constexpr int kChannelNextButton = 102;       // low = pressed
 constexpr int kChannelHeadphoneDetect = 108;   // low = headphones plugged in
 constexpr int kChannelSpeakerAmpEnable = 113;  // high = speaker amp on
 constexpr int kChannelPeripheralPower = 114;   // low = peripherals (RC522, LEDs, SD, ...) on

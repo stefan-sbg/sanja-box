@@ -4,15 +4,14 @@
 #include <esp_err.h>
 
 // PCA9555 port expander: switches the peripheral power line and the speaker
-// amp, and reads inputs such as headphone detection. Channels follow
-// board.hpp (100..115).
+// amp, and reads the buttons and headphone detection.
 class PortExpander {
 public:
     esp_err_t init();
     esp_err_t setOutput(int channel, bool high);
-    // Reads the level of an input channel. Safe to call from another task
-    // than setOutput (the I2C driver serialises bus access).
-    esp_err_t readInput(int channel, bool& high);
+    // Levels of all 16 channels, bit n = channel 100 + n. Reading also
+    // releases the expander's INT line.
+    esp_err_t readInputs(uint16_t& levels);
 
 private:
     esp_err_t writeRegister(uint8_t reg, uint8_t value);

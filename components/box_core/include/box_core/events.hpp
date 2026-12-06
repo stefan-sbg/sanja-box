@@ -30,6 +30,23 @@ struct TrackEnded {
     std::uint32_t playId;
 };
 
+// The Child's playback buttons on the box.
+enum class Button : std::uint8_t { Prev, PlayPause, Next };
+
+// The Child pressed a button (reported once per press, debounced).
+struct ButtonPressed {
+    Button button;
+};
+
+// How far the Player has got in the track it was told to play with this
+// playId. Reported now and then while the track plays. durationMs is the
+// Player's estimate of the track length, 0 while it does not know it yet.
+struct TrackProgress {
+    std::uint32_t playId;
+    std::uint32_t elapsedMs;
+    std::uint32_t durationMs;
+};
+
 // The encoder was turned by this many detents; positive = clockwise = louder.
 struct EncoderTurned {
     std::int16_t detents;
@@ -39,7 +56,7 @@ struct EncoderTurned {
 struct HeadphonesPlugged {};
 struct HeadphonesUnplugged {};
 
-using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, EncoderTurned, HeadphonesPlugged,
-                           HeadphonesUnplugged>;
+using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, ButtonPressed, TrackProgress,
+                           EncoderTurned, HeadphonesPlugged, HeadphonesUnplugged>;
 
 }  // namespace sanja

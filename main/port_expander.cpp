@@ -42,16 +42,17 @@ esp_err_t PortExpander::setOutput(int channel, bool high) {
     return writeRegister(kRegConfig0 + port, direction_[port]);
 }
 
-esp_err_t PortExpander::readInput(int channel, bool& high) {
-    const int port = (channel - 100) / 8;
-    const uint8_t reg = kRegInput0 + port;
-    uint8_t value = 0;
-    ESP_RETURN_ON_ERROR(i2c_master_transmit_receive(device_, &reg, 1, &value, 1, kTimeoutMs), "expander", "input");
-    high = (value & (1u << ((channel - 100) % 8))) != 0;
-    return ESP_OK;
-}
-
 esp_err_t PortExpander::writeRegister(uint8_t reg, uint8_t value) {
     const uint8_t data[2] = {reg, value};
     return i2c_master_transmit(device_, data, sizeof(data), kTimeoutMs);
+}
+
+esp_err_t PortExpander::readInputs(uint16_t& levels) {
+    // One two-byte read from input port 0 auto-increments to input port 1.
+    const uint8_t reg = kRegInput0;
+    uint8_t data[2] = {};
+    ESP_RETURN_ON_ERROR(i2c_master_transmit_receive(device_, &reg, 1, data, sizeof(data), kTimeoutMs), "expander",
+                        "input");
+    levels = static_cast<uint16_t>(data[0] | (data[1] << 8));
+    return ESP_OK;
 }

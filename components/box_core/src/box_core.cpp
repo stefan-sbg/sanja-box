@@ -38,16 +38,42 @@ struct BoxCore::Impl {
         const Card* card = cardRegistry.find(e.uid);
         ledPresenter.overlay(card ? LedPattern::KnownCard : LedPattern::UnknownCard, now(), kCardFlashMs);
         if (card) playback.cardPlaced(*card);
+        showPlayback();
     }
-    void on(const CardRemoved&) { playback.cardRemoved(); }
+    void on(const CardRemoved&) {
+        playback.cardRemoved();
+        showPlayback();
+    }
     void on(const TimeTick&) { ledPresenter.tick(now()); }
-    void on(const TrackEnded& e) { playback.trackEnded(e.playId); }
+    void on(const TrackEnded& e) {
+        playback.trackEnded(e.playId);
+        showPlayback();
+    }
+    void on(const ButtonPressed& e) {
+        switch (e.button) {
+            case Button::PlayPause: playback.playPause(); break;
+            case Button::Prev: playback.previous(); break;
+            case Button::Next: playback.next(); break;
+        }
+        showPlayback();
+    }
+    void on(const TrackProgress& e) {
+        playback.trackProgress(e.playId, e.elapsedMs, e.durationMs);
+        showPlayback();
+    }
+
     void on(const EncoderTurned& e) {
         volumePolicy.turn(e.detents);
         ledPresenter.overlayVolume(volumePolicy.volume(), volumePolicy.limit(), now(), kVolumeShownMs);
     }
     void on(const HeadphonesPlugged&) { volumePolicy.setHeadphones(true); }
     void on(const HeadphonesUnplugged&) { volumePolicy.setHeadphones(false); }
+
+    // The ring shows the track progress while a track is playing or paused.
+    void showPlayback() {
+        ledPresenter.setProgress(playback.progressPerMille());
+        ledPresenter.setBase(playback.hasTrack() ? LedPattern::Progress : LedPattern::Idle);
+    }
 };
 
 BoxCore::BoxCore(Ports ports, std::vector<Card> knownCards, Settings settings)
