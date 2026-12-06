@@ -94,4 +94,8 @@ void BootConfirmation::tick(std::uint32_t nowMs) {
     if (nowMs - checkedAtMs_ >= kStableMs) image_.confirm();
 }
 
+void BootConfirmation::poweringOff() {
+    if (checked_ && image_.awaitingConfirmation()) image_.confirm();
+}
+
 }  // namespace sanja

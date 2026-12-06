@@ -31,7 +31,8 @@ public:
     SdOutcome create(const std::string& folder);
     // Accepts an upload of a new MP3 into an SD Folder: an existing file is
     // never replaced.
-    SdUploadStart startUpload(const std::string& folder, const std::string& file, std::size_t size);
+    SdUploadStart startUpload(const std::string& folder, const std::string& file, std::size_t size,
+                              KeepAwake keepAwake);
     std::uint64_t freeBytes();
 
     // Deleting goes in two steps, so that playback can let go of the files

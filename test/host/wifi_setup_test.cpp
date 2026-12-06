@@ -50,6 +50,31 @@ TEST_F(WifiSetup, FreshBoxOpensTheSetupAccessPoint) {
     EXPECT_TRUE(network.joining.empty());
 }
 
+TEST_F(WifiSetup, TheSetupAccessPointOfAFreshBoxClosesAfterTenMinutesWithoutAParent) {
+    boot();
+
+    advance(10 * 60 * 1000 - 1);
+    EXPECT_TRUE(network.accessPointOpen);
+
+    advance(1);
+    EXPECT_FALSE(network.accessPointOpen);
+    EXPECT_FALSE(core->networkStatus().setupAccessPointOpen);
+    EXPECT_EQ(state(), NetworkState::NotConfigured);
+}
+
+TEST_F(WifiSetup, AParentUsingTheWebAppKeepsTheSetupAccessPointOpen) {
+    boot();
+    advance(9 * 60 * 1000);
+    const std::string session = core->createFirstParent("Mama", "geheim123").token;
+    advance(9 * 60 * 1000);
+    core->useSession(session);
+
+    advance(10 * 60 * 1000 - 1);
+    EXPECT_TRUE(network.accessPointOpen);
+    advance(1);
+    EXPECT_FALSE(network.accessPointOpen);
+}
+
 TEST_F(WifiSetup, BoxWithASavedNetworkJoinsItWithoutAccessPoint) {
     storage.networks = {WifiNetwork{"Zuhause", "wlanpass1"}};
 
@@ -112,7 +137,7 @@ TEST_F(WifiSetup, AccessPointStaysOpenWhenJoiningFails) {
     core->addNetwork("Zuhause", "vertippt1");
 
     core->handle(NetworkConnectFailed{});
-    advance(10 * 60 * 1000);
+    advance(9 * 60 * 1000);
 
     EXPECT_EQ(state(), NetworkState::Failed);
     EXPECT_TRUE(network.accessPointOpen) << "the Parent can correct the password";
@@ -210,9 +235,11 @@ TEST_F(WifiSetup, DeletingTheLastNetworkOpensTheSetupAccessPointAsOnAFreshBox) {
     EXPECT_TRUE(network.accessPointOpen);
     EXPECT_EQ(state(), NetworkState::NotConfigured);
     core->handle(NetworkDisconnected{});
-    advance(60 * 60 * 1000);
+    advance(10 * 60 * 1000 - 1);
     EXPECT_EQ(state(), NetworkState::NotConfigured);
-    EXPECT_TRUE(core->networkStatus().setupAccessPointOpen) << "it stays open until a network is added";
+    EXPECT_TRUE(core->networkStatus().setupAccessPointOpen);
+    advance(1);
+    EXPECT_FALSE(core->networkStatus().setupAccessPointOpen) << "as on a fresh box, after 10 minutes";
 }
 
 TEST_F(WifiSetup, DeletingAnUnknownNetworkChangesNothing) {

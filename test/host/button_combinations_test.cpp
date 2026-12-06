@@ -202,14 +202,26 @@ TEST_F(ButtonCombinations, AButtonHeldAtBootIsNotPartOfACombination) {
     EXPECT_FALSE(network.accessPointOpen);
 }
 
-TEST_F(ButtonCombinations, AnAccessPointOpenedOnDemandStaysOpenWhenTheLastNetworkIsDeleted) {
+TEST_F(ButtonCombinations, DeletingTheLastNetworkKeepsTheAccessPointOpenTenMinutesFromThen) {
     holdPrevAndNext(5'000);
     ASSERT_TRUE(network.accessPointOpen);
+    advance(8 * kMinute);
 
     core->deleteNetwork("Zuhause");
-    advance(60 * kMinute);
+    advance(10 * kMinute - 100);
+    EXPECT_TRUE(network.accessPointOpen) << "as on a fresh box";
+    advance(100);
+    EXPECT_FALSE(network.accessPointOpen);
+}
 
-    EXPECT_TRUE(network.accessPointOpen) << "as on a fresh box, until a network is added";
+TEST_F(ButtonCombinations, HoldingPrevAndNextReopensTheAccessPointOfABoxWithoutNetworks) {
+    core->deleteNetwork("Zuhause");
+    advance(10 * kMinute);
+    ASSERT_FALSE(network.accessPointOpen);
+
+    holdPrevAndNext(5'000);
+
+    EXPECT_TRUE(network.accessPointOpen);
 }
 
 }  // namespace

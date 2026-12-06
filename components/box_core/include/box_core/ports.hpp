@@ -280,4 +280,13 @@ public:
     virtual void startContext(const SpotifyStart& start) = 0;
 };
 
+// Everything the box needs for Spotify: the accounts service (connecting
+// the Child's Spotify Account), the box's own Spotify Connect receiver and
+// the Spotify Web API that starts Contexts on it.
+struct SpotifyPorts {
+    SpotifyAccounts& accounts;
+    SpotifyReceiver& receiver;
+    SpotifyWebApi& webApi;
+};
+
 }  // namespace sanja

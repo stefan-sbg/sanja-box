@@ -71,7 +71,6 @@ Wifi wifi;
 WebServer webServer;
 std::mutex coreMutex;
 BatteryGauge batteryGauge;
-PowerSwitch powerSwitch{portExpander, ledRing};
 sanja::BoxCore* runningCore = nullptr;
 // Before restarting into a new firmware, pause and keep the Position, as
 // when the Card is taken off; the reader finds the Card again after the
@@ -82,6 +81,13 @@ OtaSlot otaSlot([] {
     runningCore->handle(sanja::CardRemoved{});
 });
 OtaRunningImage runningImage;
+// After a firmware update: the new image stays only if it can keep its
+// data and serve the Web App (so a Parent can update again), and then
+// runs stably for a while; otherwise the box returns to the old image.
+sanja::BootConfirmation bootConfirmation{runningImage};
+// Waking from deep sleep boots afresh: an image that passed its self-check
+// is kept before the box sleeps, or the bootloader would roll it back.
+PowerSwitch powerSwitch{portExpander, ledRing, [] { bootConfirmation.poweringOff(); }};
 
 void postEvent(const sanja::Event& event) {
     if (xQueueSend(events, &event, 0) != pdTRUE) {
@@ -121,10 +127,8 @@ extern "C" void app_main(void) {
     settings.spotify.redirectUri = CONFIG_SANJA_SPOTIFY_REDIRECT_URI;
     // Spotify token requests block the web server task for up to a few
     // seconds while it holds coreMutex (only when connecting or refreshing).
-    sanja::BoxCore::Ports ports{ledRing,   systemClock, sdCard, audioPlayer,    audioOut,
-                                storage,   wifi,        crypto, &powerSwitch,   &spotifyAccounts};
-    ports.spotifyReceiver = &spotifyReceiver;
-    ports.spotifyWebApi = &spotifyWebApi;
+    sanja::BoxCore::Ports ports{ledRing, systemClock, sdCard, audioPlayer, audioOut, storage, wifi, crypto, &powerSwitch,
+                                sanja::SpotifyPorts{spotifyAccounts, spotifyReceiver, spotifyWebApi}};
     static sanja::BoxCore core(ports, {}, settings);
     runningCore = &core;
     static sanja::FirmwareUpdate firmwareUpdate(otaSlot, runningFirmwareVersion());
@@ -153,9 +157,9 @@ extern "C" void app_main(void) {
     // without holding it while Spotify's accounts service answers.
     {
         std::lock_guard<std::mutex> lock(coreMutex);
-        const std::string clientId = CONFIG_SANJA_SPOTIFY_RECEIVER_CLIENT_ID;
-        spotifyReceiver.setAppCredentials(clientId.empty() ? core.spotifyStatus().clientId : clientId,
-                                          CONFIG_SANJA_SPOTIFY_RECEIVER_CLIENT_SECRET);
+        // The Parent's developer app; its Client Secret is set locally in
+        // menuconfig (docs/adr/0003).
+        spotifyReceiver.setAppCredentials(core.spotifyStatus().clientId, CONFIG_SANJA_SPOTIFY_RECEIVER_CLIENT_SECRET);
     }
     if (spotifyReceiver.start(
             postEvent, [] { return storage.loadSpotifyReceiverCredentials(); },
@@ -163,17 +167,17 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "Spotify Connect receiver did not start");
     }
     const esp_err_t apiErr = spotifyWebApi.start(postEvent, []() -> std::optional<std::string> {
-        std::optional<sanja::SpotifyConnection> refresh;
+        sanja::SpotifyToken token;
         {
             std::lock_guard<std::mutex> lock(coreMutex);
-            if (auto token = core.spotifyValidAccessToken()) return token;
-            refresh = core.spotifyRefreshRequest();
+            token = core.spotifyToken();
         }
-        if (!refresh) return std::nullopt;
-        const sanja::SpotifyTokenGrant grant = spotifyAccounts.refresh(refresh->clientId, refresh->refreshToken);
+        if (!token.refresh) return token.accessToken;
+        const sanja::SpotifyTokenGrant grant =
+            spotifyAccounts.refresh(token.refresh->clientId, token.refresh->refreshToken);
         std::lock_guard<std::mutex> lock(coreMutex);
-        core.spotifyRefreshAnswered(*refresh, grant);
-        return core.spotifyValidAccessToken();
+        core.spotifyRefreshAnswered(*token.refresh, grant);
+        return core.spotifyToken().accessToken;
     });
     if (apiErr != ESP_OK) ESP_LOGE(kTag, "Spotify Web API task did not start");
 
@@ -203,10 +207,6 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "battery measurement did not start");
     }
 
-    // After a firmware update: the new image stays only if it can keep its
-    // data and serve the Web App (so a Parent can update again), and then
-    // runs stably for a while; otherwise the box returns to the old image.
-    static sanja::BootConfirmation bootConfirmation(runningImage);
 #ifdef CONFIG_SANJA_ROLLBACK_TEST
     const bool rollbackTest = true;
 #else

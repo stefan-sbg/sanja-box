@@ -55,14 +55,15 @@ SdOutcome SdFolders::create(const std::string& folder) {
     return sdFiles_.makeFolder(pathOf(folder)) ? SdOutcome::Ok : SdOutcome::Failed;
 }
 
-SdUploadStart SdFolders::startUpload(const std::string& folder, const std::string& file, std::size_t size) {
+SdUploadStart SdFolders::startUpload(const std::string& folder, const std::string& file, std::size_t size,
+                                     KeepAwake keepAwake) {
     if (!isValidName(file, kMaxFileNameBytes) || !endsWithMp3(file)) return {SdOutcome::Invalid, nullptr};
     if (!exists(folder)) return {SdOutcome::NotFound, nullptr};
     if (contains(pathOf(folder), file)) return {SdOutcome::Exists, nullptr};
     if (size > sdFiles_.freeBytes()) return {SdOutcome::NoSpace, nullptr};
     auto writer = sdFiles_.createFile(pathOf(folder) + "/" + file);
     if (!writer) return {SdOutcome::Failed, nullptr};
-    return {SdOutcome::Ok, std::make_unique<SdUpload>(std::move(writer), size)};
+    return {SdOutcome::Ok, std::make_unique<SdUpload>(std::move(writer), size, std::move(keepAwake))};
 }
 
 SdOutcome SdUpload::receive(ByteSource& body) {

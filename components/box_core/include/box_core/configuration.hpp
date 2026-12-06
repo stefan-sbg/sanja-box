@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 
 namespace sanja {
@@ -82,6 +83,14 @@ struct NetworkStatus {
 struct SpotifyConnection {
     std::string clientId;
     std::string refreshToken;
+};
+
+// An access token for the Spotify Web API, as far as the box has one
+// without asking Spotify: the token if it is still valid, else the refresh
+// request to send to Spotify's accounts service. Neither while not connected.
+struct SpotifyToken {
+    std::optional<std::string> accessToken;
+    std::optional<SpotifyConnection> refresh;
 };
 
 enum class SpotifyConnectionState {

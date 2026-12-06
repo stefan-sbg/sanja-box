@@ -56,8 +56,8 @@ TEST_F(NowPlayingView, ShowsTheCardAndTrackThatPlay) {
     EXPECT_EQ(now.trackName, "01 Anfang.mp3");
     EXPECT_EQ(now.trackNumber, 1u);
     EXPECT_EQ(now.trackCount, 2u);
-    EXPECT_EQ(now.elapsedMs, 42'000u);
-    EXPECT_EQ(now.durationMs, 180'000u);
+    EXPECT_EQ(now.time.elapsedMs, 42'000u);
+    EXPECT_EQ(now.time.durationMs, 180'000u);
 }
 
 TEST_F(NowPlayingView, FollowsTheNextTrack) {

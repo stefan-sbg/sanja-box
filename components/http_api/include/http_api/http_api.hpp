@@ -35,8 +35,9 @@ struct HttpResponse {
 
 // The HTTP API: a thin JSON adapter over the Box Core's configuration input.
 // It owns no state and no rules beyond HTTP itself: routing, JSON, the
-// session cookie and "every call except session and first-run needs a
-// login" (the Spotify callback is authenticated by its state instead). The contract it fulfils is api/contract.json.
+// session cookie and "every call except session and first run needs a
+// session" (the Spotify callback is authenticated by its state instead).
+// The contract it fulfils is api/contract.json.
 //
 // Not thread-safe: the caller serialises access to the Box Core.
 class HttpApi {
@@ -55,8 +56,8 @@ public:
 private:
     struct Route;
     // The route table: which resource answers a method and path, and what
-    // the route's "*" or "{}" segments matched (into params, unless it is
-    // null; "{}" segments percent-decoded).
+    // the route's "{}" segments matched, percent-decoded (into params,
+    // unless it is null).
     static const Route* findRoute(const std::string& method, const std::string& path,
                                   std::vector<std::string>* params);
 

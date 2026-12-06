@@ -194,6 +194,7 @@ TEST_F(SettingsTest, TheBrightnessChangesAtOnce) {
 }
 
 TEST_F(SettingsTest, ALongerAutoOffTimeAppliesToTheRunningIdleTime) {
+    storage.networks = {WifiNetwork{"Zuhause", "geheim123"}};  // no setup access point keeps it on
     boot();
     advance(9 * kMinuteMs);
 

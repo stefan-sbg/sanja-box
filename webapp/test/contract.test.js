@@ -91,6 +91,13 @@ for (const scenario of contract.scenarios) {
 
       assert.equal(actual.location, expected.location, `${label}: Location`);
 
+      if (expected.authorizationUrl) {
+        const [base, query = ''] = actual.body.url.split('?');
+        assert.equal(base, expected.authorizationUrl.base, `${label}: authorization URL`);
+        const why = mismatch(expected.authorizationUrl.query, Object.fromEntries(new URLSearchParams(query)), 'query');
+        assert.equal(why, null, `${label}: ${why}`);
+      }
+
       if (expected.session === 'set') {
         const token = sessionCookieValue(actual.setCookie);
         assert.ok(token, `${label}: expected a session cookie, got ${actual.setCookie}`);

@@ -10,6 +10,7 @@
 #include "box_core/box_core.hpp"
 #include "fake_audio_output.hpp"
 #include "fake_playback.hpp"
+#include "fake_spotify.hpp"
 #include "fakes.hpp"
 
 namespace sanja {
@@ -50,11 +51,15 @@ protected:
     FakeNetwork network;
     FakeCrypto crypto;
     FakeSpotifyAccounts spotify;
+    FakeSpotifyReceiver receiver;
+    FakeSpotifyWebApi webApi;
     std::unique_ptr<BoxCore> core = makeCore();
 
     std::unique_ptr<BoxCore> makeCore() {
         auto made = std::make_unique<BoxCore>(
-            BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, nullptr, &spotify}, std::vector<Card>{});
+            BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, nullptr,
+                           SpotifyPorts{spotify, receiver, webApi}},
+            std::vector<Card>{});
         made->handle(Booted{});
         return made;
     }
@@ -326,22 +331,22 @@ TEST_F(SpotifyConnect, AValidAccessTokenIsGivenWithoutAskingSpotify) {
     connect();
     clock.now += 50 * kMinute;
 
-    EXPECT_EQ(core->spotifyValidAccessToken(), "access-abc");
-    EXPECT_EQ(core->spotifyRefreshRequest(), std::nullopt);
+    EXPECT_EQ(core->spotifyToken().accessToken, "access-abc");
+    EXPECT_EQ(core->spotifyToken().refresh, std::nullopt);
 }
 
 TEST_F(SpotifyConnect, AnExpiredAccessTokenIsRefreshedByWhoeverAsks) {
     connect();
     clock.now += 60 * kMinute;
-    EXPECT_EQ(core->spotifyValidAccessToken(), std::nullopt);
+    EXPECT_EQ(core->spotifyToken().accessToken, std::nullopt);
 
-    const auto request = core->spotifyRefreshRequest();
+    const auto request = core->spotifyToken().refresh;
     ASSERT_TRUE(request.has_value());
     EXPECT_EQ(request->clientId, kClientId);
     EXPECT_EQ(request->refreshToken, "refresh-abc");
     core->spotifyRefreshAnswered(*request, SpotifyTokenGrant{SpotifyTokenGrant::Outcome::Ok, "access-neu", "", 3600});
 
-    EXPECT_EQ(core->spotifyValidAccessToken(), "access-neu");
+    EXPECT_EQ(core->spotifyToken().accessToken, "access-neu");
     EXPECT_TRUE(spotify.calls.size() == 1u);  // only the code exchange; the core did not ask Spotify itself
 }
 
@@ -349,7 +354,7 @@ TEST_F(SpotifyConnect, ARejectedRefreshDisconnects) {
     connect();
     clock.now += 60 * kMinute;
 
-    core->spotifyRefreshAnswered(*core->spotifyRefreshRequest(), SpotifyTokenGrant{SpotifyTokenGrant::Outcome::Rejected, {}, {}, 0});
+    core->spotifyRefreshAnswered(*core->spotifyToken().refresh, SpotifyTokenGrant{SpotifyTokenGrant::Outcome::Rejected, {}, {}, 0});
 
     EXPECT_EQ(core->spotifyStatus().state, State::NotConnected);
 }
@@ -357,19 +362,20 @@ TEST_F(SpotifyConnect, ARejectedRefreshDisconnects) {
 TEST_F(SpotifyConnect, ARefreshAnsweredAfterDisconnectingIsIgnored) {
     connect();
     clock.now += 60 * kMinute;
-    const auto request = core->spotifyRefreshRequest();
+    const auto request = core->spotifyToken().refresh;
 
     core->disconnectSpotify();
     core->spotifyRefreshAnswered(*request, SpotifyTokenGrant{SpotifyTokenGrant::Outcome::Ok, "access-neu", "refresh-neu", 3600});
 
     EXPECT_EQ(core->spotifyStatus().state, State::NotConnected);
-    EXPECT_EQ(core->spotifyValidAccessToken(), std::nullopt);
+    EXPECT_EQ(core->spotifyToken().accessToken, std::nullopt);
 }
 
 TEST_F(SpotifyConnect, NotConnectedHasNothingToRefresh) {
     core->setSpotifyClientId(kClientId);
 
-    EXPECT_EQ(core->spotifyRefreshRequest(), std::nullopt);
+    EXPECT_EQ(core->spotifyToken().accessToken, std::nullopt);
+    EXPECT_EQ(core->spotifyToken().refresh, std::nullopt);
 }
 
 }  // namespace

@@ -58,5 +58,28 @@ TEST(BootConfirmation, NothingIsDecidedBeforeTheSelfCheck) {
     EXPECT_EQ(image.rolledBack, 0);
 }
 
+TEST(BootConfirmation, ANewImageThatPassedItsSelfCheckIsKeptWhenTheBoxPowersOffEarly) {
+    FakeRunningImage image;
+    image.pending = true;
+    BootConfirmation confirmation(image);
+
+    confirmation.selfCheck(true, 1000);
+    confirmation.poweringOff();
+
+    EXPECT_EQ(image.confirmed, 1) << "waking from deep sleep must not roll back a healthy image";
+    EXPECT_EQ(image.rolledBack, 0);
+}
+
+TEST(BootConfirmation, PoweringOffBeforeTheSelfCheckDecidesNothing) {
+    FakeRunningImage image;
+    image.pending = true;
+    BootConfirmation confirmation(image);
+
+    confirmation.poweringOff();
+
+    EXPECT_EQ(image.confirmed, 0);
+    EXPECT_EQ(image.rolledBack, 0);
+}
+
 }  // namespace
 }  // namespace sanja

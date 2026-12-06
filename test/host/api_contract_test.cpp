@@ -18,6 +18,7 @@
 #include "fake_audio_output.hpp"
 #include "fake_firmware.hpp"
 #include "fake_playback.hpp"
+#include "fake_spotify.hpp"
 #include "fakes.hpp"
 #include "firmware_image.hpp"
 #include "http_api/http_api.hpp"
@@ -65,6 +66,34 @@ std::string print(const cJSON* json) {
     std::string result = text != nullptr ? text : "<null>";
     cJSON_free(text);
     return result;
+}
+
+// "a=1&b=x%20y" as a JSON object of decoded strings ("+" is a space).
+cJSON* queryOf(const std::string& query) {
+    const auto decoded = [](const std::string& text) {
+        std::string value;
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            if (text[i] == '%' && i + 2 < text.size()) {
+                value += static_cast<char>(std::stoi(text.substr(i + 1, 2), nullptr, 16));
+                i += 2;
+            } else {
+                value += text[i] == '+' ? ' ' : text[i];
+            }
+        }
+        return value;
+    };
+    cJSON* object = cJSON_CreateObject();
+    std::size_t start = 0;
+    while (start < query.size()) {
+        std::size_t end = query.find('&', start);
+        if (end == std::string::npos) end = query.size();
+        const std::string pair = query.substr(start, end - start);
+        const std::size_t equals = pair.find('=');
+        cJSON_AddStringToObject(object, decoded(pair.substr(0, equals)).c_str(),
+                                equals == std::string::npos ? "" : decoded(pair.substr(equals + 1)).c_str());
+        start = end + 1;
+    }
+    return object;
 }
 
 // Does actual match the expected shape? Reports the first mismatch in why.
@@ -135,7 +164,11 @@ protected:
     FakeNetwork network;
     FakeCrypto crypto;
     FakeSpotifyAccounts spotify;
-    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, nullptr, &spotify}, {}};
+    FakeSpotifyReceiver receiver;
+    FakeSpotifyWebApi webApi;
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, nullptr,
+                                SpotifyPorts{spotify, receiver, webApi}},
+                 {}};
     FakeFirmwareSlot firmwareSlot = [] {
         FakeFirmwareSlot slot;
         slot.capacityBytes = 0x400000;  // an OTA slot in partitions.csv
@@ -254,6 +287,16 @@ protected:
         }
 
         EXPECT_EQ(actual.location, stringOf(response, "location"));
+
+        if (const cJSON* expected = cJSON_GetObjectItemCaseSensitive(response, "authorizationUrl")) {
+            JsonPtr actualBody(cJSON_Parse(actual.body.c_str()));
+            const std::string url = stringOf(actualBody.get(), "url");
+            const std::size_t question = url.find('?');
+            EXPECT_EQ(url.substr(0, question), stringOf(expected, "base"));
+            JsonPtr query(queryOf(question == std::string::npos ? "" : url.substr(question + 1)));
+            std::string why;
+            EXPECT_TRUE(matches(cJSON_GetObjectItemCaseSensitive(expected, "query"), query.get(), "query", why)) << why;
+        }
 
         const std::string cookie = stringOf(response, "session");
         if (cookie == "set") {

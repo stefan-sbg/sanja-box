@@ -12,6 +12,7 @@
     "boxEvent sdCardFull: the SD card has no free space left; on a fresh box it has plenty.",
     "request.path: '{state}' is replaced by the state parameter of the authorization URL (body.url) in the last response that had one.",
     "response.location: the Location header of a redirect; omitted = none.",
+    "response.authorizationUrl {base, query}: body.url split at '?': the part before it equals base, and its query parameters, percent-decoded ('+' = space), match query like a body.",
     "status.battery is null until the box has measured its battery, then {percent}. boxEvent batteryMeasured carries the cell's millivolts."
   ],
   "scenarios": [
@@ -718,6 +719,38 @@
       ]
     },
     {
+      "name": "The authorization URL asks Spotify for playback and playlists, with PKCE and the registered redirect URI",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": {} },
+          "response": {
+            "status": 200,
+            "body": { "url": "$string" },
+            "authorizationUrl": {
+              "base": "https://accounts.spotify.com/authorize",
+              "query": {
+                "response_type": "code",
+                "client_id": "0123456789abcdef0123456789abcdef",
+                "redirect_uri": "https://stefan-sbg.github.io/sanja-box/callback/",
+                "code_challenge_method": "S256",
+                "code_challenge": "$string",
+                "state": "$string",
+                "scope": "user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "A callback whose state does not match is rejected",
       "steps": [
         {
@@ -889,6 +922,19 @@
         {
           "request": { "method": "GET", "path": "/api/settings" },
           "response": { "status": 200, "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "maxVolume": 30, "ledBrightness": 30, "autoOffMinutes": 0, "batteryPercent": null } }
+        }
+      ]
+    },
+    {
+      "name": "The volume limits go up to the box's maximum volume",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 30, "speakerMaxVolume": 30, "headphoneMaxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 240 } },
+          "response": { "status": 200, "body": { "startVolume": 30, "speakerMaxVolume": 30, "headphoneMaxVolume": 30, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 240, "batteryPercent": null } }
         }
       ]
     },

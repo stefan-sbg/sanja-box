@@ -155,22 +155,22 @@ void SpotifyConnectionKeeper::disconnect() {
 }
 
 std::optional<std::string> SpotifyConnectionKeeper::accessToken() {
-    if (auto token = validAccessToken()) return token;
-    const auto request = refreshRequest();
-    if (!request || accounts_ == nullptr) return std::nullopt;
-    refreshAnswered(*request, accounts_->refresh(request->clientId, request->refreshToken));
+    const SpotifyToken known = token();
+    if (!known.refresh || accounts_ == nullptr) return known.accessToken;
+    refreshAnswered(*known.refresh, accounts_->refresh(known.refresh->clientId, known.refresh->refreshToken));
     return validAccessToken();
+}
+
+SpotifyToken SpotifyConnectionKeeper::token() const {
+    if (auto valid = validAccessToken()) return {valid, std::nullopt};
+    if (connection_.refreshToken.empty()) return {};
+    return {std::nullopt, connection_};
 }
 
 std::optional<std::string> SpotifyConnectionKeeper::validAccessToken() const {
     if (connection_.refreshToken.empty() || !access_) return std::nullopt;
     if (clock_.nowMs() - access_->obtainedAtMs >= access_->validForMs) return std::nullopt;
     return access_->token;
-}
-
-std::optional<SpotifyConnection> SpotifyConnectionKeeper::refreshRequest() const {
-    if (connection_.refreshToken.empty() || validAccessToken()) return std::nullopt;
-    return connection_;
 }
 
 void SpotifyConnectionKeeper::refreshAnswered(const SpotifyConnection& request, const SpotifyTokenGrant& grant) {

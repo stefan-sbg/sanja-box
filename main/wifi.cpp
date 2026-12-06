@@ -54,7 +54,7 @@ void Wifi::openSetupAccessPoint() {
     std::strncpy(reinterpret_cast<char*>(config.ap.ssid), kAccessPointSsid, sizeof(config.ap.ssid));
     config.ap.ssid_len = std::strlen(kAccessPointSsid);
     config.ap.channel = 1;
-    config.ap.authmode = WIFI_AUTH_OPEN;  // open by design; the API needs a login once accounts exist
+    config.ap.authmode = WIFI_AUTH_OPEN;  // open by design; the API needs a session once Parent Accounts exist
     config.ap.max_connection = 4;
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &config));

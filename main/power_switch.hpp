@@ -1,5 +1,8 @@
 #pragma once
 
+#include <functional>
+#include <utility>
+
 #include "box_core/ports.hpp"
 #include "led_ring.hpp"
 #include "port_expander.hpp"
@@ -11,7 +14,10 @@
 // encoder button is pressed. Waking boots the box afresh.
 class PowerSwitch : public sanja::Power {
 public:
-    PowerSwitch(PortExpander& expander, LedRing& ledRing) : expander_(expander), ledRing_(ledRing) {}
+    // beforeSleep runs just before deep sleep, e.g. to keep a newly installed
+    // firmware image that has passed its self-check.
+    PowerSwitch(PortExpander& expander, LedRing& ledRing, std::function<void()> beforeSleep)
+        : expander_(expander), ledRing_(ledRing), beforeSleep_(std::move(beforeSleep)) {}
 
     // Does not return.
     void powerOff() override;
@@ -25,4 +31,5 @@ private:
 
     PortExpander& expander_;
     LedRing& ledRing_;
+    std::function<void()> beforeSleep_;
 };

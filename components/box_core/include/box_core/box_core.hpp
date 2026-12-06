@@ -8,6 +8,7 @@
 #include "box_core/card.hpp"
 #include "box_core/configuration.hpp"
 #include "box_core/events.hpp"
+#include "box_core/keep_awake.hpp"
 #include "box_core/now_playing.hpp"
 #include "box_core/ports.hpp"
 #include "box_core/sd.hpp"
@@ -30,12 +31,9 @@ public:
         Crypto& crypto;
         // Optional: without a Power port the box never switches itself off.
         Power* power = nullptr;
-        // Spotify's accounts service; without it, connecting always fails.
-        SpotifyAccounts* spotifyAccounts = nullptr;
-        // The box's Spotify Connect receiver and the Spotify Web API; without
-        // them, Cards with a Spotify Context flash red.
-        SpotifyReceiver* spotifyReceiver = nullptr;
-        SpotifyWebApi* spotifyWebApi = nullptr;
+        // Optional: without Spotify, connecting the Child's Spotify Account
+        // fails and Cards with a Spotify Context flash red.
+        std::optional<SpotifyPorts> spotify = std::nullopt;
     };
 
     // The Cards and the configuration (Parent Accounts, sessions, Wi-Fi
@@ -72,12 +70,22 @@ public:
     // The name of the Parent the session belongs to, or nothing if the token
     // is not a valid session.
     std::optional<std::string> parentOfSession(const std::string& token) const;
+    // A Parent uses the Web App with this session: the same as
+    // parentOfSession(), and a valid session restarts the idle time, so the
+    // box does not switch itself off while a Parent works in the Web App.
+    std::optional<std::string> useSession(const std::string& token);
+    // Holds off auto-off while the returned object lives, for Parent work
+    // outside the core such as a firmware upload. Safe to release from any
+    // task.
+    KeepAwake keepAwake();
 
     // Wi-Fi.
     AddNetworkOutcome addNetwork(const std::string& ssid, const std::string& password);
     // Forgets a saved network. The box leaves it if connected to it and
     // joins the strongest remaining one; with none left, it opens the setup
-    // access point as on a fresh box.
+    // access point as on a fresh box. The setup access point closes after
+    // 10 minutes without a Parent using the Web App (useSession(), first
+    // run, logging in), however it was opened.
     DeleteNetworkOutcome deleteNetwork(const std::string& ssid);
     std::vector<std::string> savedNetworks() const;
     NetworkStatus networkStatus() const;
@@ -108,15 +116,14 @@ public:
     void disconnectSpotify();
     // A valid access token for the Spotify Web API, refreshed when it has
     // expired; nothing if not connected or Spotify cannot be reached. May
-    // block for a token request.
+    // block for a token request (the Web App asks for it).
     std::optional<std::string> spotifyAccessToken();
     // The same without blocking, for tasks that must not hold the core
     // while Spotify answers (the Spotify Web API adapter): a valid access
     // token, or else the refresh request to send to Spotify's accounts
     // service themselves, handing the answer back with
-    // spotifyRefreshAnswered(). Nothing to refresh when not connected.
-    std::optional<std::string> spotifyValidAccessToken() const;
-    std::optional<SpotifyConnection> spotifyRefreshRequest() const;
+    // spotifyRefreshAnswered().
+    SpotifyToken spotifyToken() const;
     // Ignored if the connection has changed since the request was taken.
     void spotifyRefreshAnswered(const SpotifyConnection& request, const SpotifyTokenGrant& grant);
     // Cards.
@@ -152,7 +159,8 @@ public:
     SdOutcome createSdFolder(const std::string& folder);
     // Accepts an upload of an MP3 of size bytes into an SD Folder, on its
     // name and size alone; its body then goes through the returned SdUpload,
-    // outside the core. Never replaces an existing file.
+    // outside the core, which keeps the box awake. Never replaces an existing
+    // file.
     SdUploadStart startSdUpload(const std::string& folder, const std::string& file, std::size_t size);
     // Free space on the SD card in bytes.
     std::uint64_t sdFreeBytes();

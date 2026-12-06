@@ -8,8 +8,8 @@ namespace {
 // After the box joined a network during setup, the access point stays open
 // this long so the phone on it can still learn the box's new address.
 constexpr std::uint32_t kAccessPointGraceMs = 60'000;
-// An access point opened on demand closes after this long.
-constexpr std::uint32_t kOnDemandAccessPointMs = 10 * 60'000;
+// An access point closes after this long without a Parent using the Web App.
+constexpr std::uint32_t kUnusedAccessPointMs = 10 * 60'000;
 constexpr std::size_t kMaxNetworks = 3;
 constexpr std::size_t kMaxSsidLength = 32;
 // WPA2 passphrases have 8 to 63 characters; open networks have none.
@@ -31,9 +31,9 @@ bool isValidNetwork(const std::string& ssid, const std::string& password) {
 Networking::Networking(Storage& storage, NetworkPort& network)
     : storage_(storage), network_(network), networks_(storage.loadWifiNetworks()) {}
 
-void Networking::start() {
+void Networking::start(std::uint32_t nowMs) {
     if (networks_.empty()) {
-        openAccessPoint();
+        openAccessPoint(nowMs);
     } else {
         join();
     }
@@ -55,7 +55,7 @@ AddNetworkOutcome Networking::add(const std::string& ssid, const std::string& pa
     return AddNetworkOutcome::Ok;
 }
 
-DeleteNetworkOutcome Networking::remove(const std::string& ssid) {
+DeleteNetworkOutcome Networking::remove(const std::string& ssid, std::uint32_t nowMs) {
     const auto saved =
         std::find_if(networks_.begin(), networks_.end(), [&](const WifiNetwork& n) { return n.ssid == ssid; });
     if (saved == networks_.end()) return DeleteNetworkOutcome::NotFound;
@@ -66,11 +66,11 @@ DeleteNetworkOutcome Networking::remove(const std::string& ssid) {
     // NetworkConnected, so the state stays until then.
     network_.join(networks_);
     if (networks_.empty()) {
-        // As on a fresh box: the access point stays open until a network is added.
+        // As on a fresh box, also if it was opened on demand.
         state_ = NetworkState::NotConfigured;
         closeAccessPointAtMs_.reset();
-        onDemandClosesAtMs_.reset();
-        if (!accessPointOpen_) openAccessPoint();
+        onDemand_ = false;
+        openAccessPoint(nowMs);
     }
     return DeleteNetworkOutcome::Ok;
 }
@@ -83,7 +83,7 @@ std::vector<std::string> Networking::ssids() const {
 
 void Networking::connected(std::uint32_t nowMs) {
     state_ = NetworkState::Connected;
-    if (accessPointOpen_ && !onDemandClosesAtMs_) closeAccessPointAtMs_ = nowMs + kAccessPointGraceMs;
+    if (accessPointOpen_ && !onDemand_) closeAccessPointAtMs_ = nowMs + kAccessPointGraceMs;
 }
 
 void Networking::connectFailed() {
@@ -96,13 +96,17 @@ void Networking::disconnected() {
 }
 
 void Networking::tick(std::uint32_t nowMs) {
-    if (reached(closeAccessPointAtMs_, nowMs) || reached(onDemandClosesAtMs_, nowMs)) closeAccessPoint();
+    if (reached(closeAccessPointAtMs_, nowMs) || reached(unusedClosesAtMs_, nowMs)) closeAccessPoint();
 }
 
 void Networking::openAccessPointOnDemand(std::uint32_t nowMs) {
     closeAccessPointAtMs_.reset();
-    onDemandClosesAtMs_ = nowMs + kOnDemandAccessPointMs;
-    if (!accessPointOpen_) openAccessPoint();
+    onDemand_ = true;
+    openAccessPoint(nowMs);
+}
+
+void Networking::parentActive(std::uint32_t nowMs) {
+    if (accessPointOpen_) unusedClosesAtMs_ = nowMs + kUnusedAccessPointMs;
 }
 
 void Networking::join() {
@@ -110,14 +114,18 @@ void Networking::join() {
     network_.join(networks_);
 }
 
-void Networking::openAccessPoint() {
+// Opens the access point, or keeps it open another 10 minutes.
+void Networking::openAccessPoint(std::uint32_t nowMs) {
+    unusedClosesAtMs_ = nowMs + kUnusedAccessPointMs;
+    if (accessPointOpen_) return;
     accessPointOpen_ = true;
     network_.openSetupAccessPoint();
 }
 
 void Networking::closeAccessPoint() {
     closeAccessPointAtMs_.reset();
-    onDemandClosesAtMs_.reset();
+    unusedClosesAtMs_.reset();
+    onDemand_ = false;
     accessPointOpen_ = false;
     network_.closeSetupAccessPoint();
 }

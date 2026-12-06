@@ -20,7 +20,9 @@ speaker is limited to 24 and headphones to 16; plugging in headphones switches
 the speaker off and clamps the volume, unplugging switches the speaker back on.
 Holding the encoder button for two seconds powers the box off (deep sleep,
 the Position is saved first); pressing it wakes the box. After 10 minutes
-without playback the box powers off by itself. A tap on the encoder shows the
+without playback the box powers off by itself; the Child using the box, a
+Parent using the Web App, an open setup access point, learning a Card and
+SD or firmware uploads count as use too. A tap on the encoder shows the
 battery level on the ring; a low battery (3.05 V, LiFePO4) blinks the ring
 orange once a minute, a critical one (2.90 V) saves the Position and powers
 off. The battery voltage correction is in menuconfig.
@@ -155,7 +157,9 @@ Card that is playing is paused and its Position saved before the restart.
   invalid and restarts into the previous image; a crash or watchdog reset
   before it is confirmed makes the bootloader return to the previous image
   (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). The Web App then reports that
-  the box runs the old version again.
+  the box runs the old version again. Powering off (long press, critical
+  battery, auto-off) within those 30 s keeps an image that has passed its
+  self-check, since waking from deep sleep boots afresh.
 - **Testing the rollback.** Build an image with "Build a deliberately broken
   image (rollback test)" enabled under "Sanja Box" in menuconfig and install
   it from the Web App: the box must come back with the previous version.
@@ -194,10 +198,15 @@ folder that holds them.
 4. The box joins it and the app says so. The access point closes a minute
    later. Back on the home Wi-Fi, open `http://sanja-box.local` and log in.
 
+The setup access point closes after 10 minutes without a Parent using the
+Web App (any request with a session, first run or logging in restarts the 10
+minutes), also on a box with no network saved; Prev + Next held for 5 s open
+it again.
+
 A box with a saved network never opens the access point by itself, so SD
 playback is undisturbed when no known network is in range. Every API call
-except `GET /api/session`, login and first run needs a login, also over the
-access point.
+except `GET /api/session`, logging in and first run needs a session, also
+over the access point.
 
 ## Home-screen app
 
@@ -214,7 +223,8 @@ in for about a year. Its sections:
   second Parent Account with the same rights; the box has at most two.
   Networks and Parent Accounts can be deleted after a confirmation. Deleting
   the network the box is on moves it to another saved one; deleting the last
-  one opens the setup access point as on a fresh box. Deleting a Parent
+  one opens the setup access point as on a fresh box (it closes after 10
+  minutes without a Parent using the Web App). Deleting a Parent
   Account ends its sessions at once (your own logs you out); the last one can
   only be removed by the button-combination reset.
 
@@ -222,7 +232,7 @@ Button combinations on the box (the ring flashes white when one takes effect):
 
 | Hold | For | Does |
 | --- | --- | --- |
-| Prev + Next | 5 s | Opens the setup access point **Sanja-Box** for 10 minutes, e.g. to add a network on the road. |
+| Prev + Next | 5 s | Opens the setup access point **Sanja-Box** for 10 minutes (without a Parent using the Web App), e.g. to add a network on the road, or again on a box without networks. |
 | Prev + Play-Pause + Next | 10 s | Deletes both Parent Accounts and all sessions; the next visit to the Web App is a first run. Cards, Positions, Wi-Fi networks and the SD card stay. |
 
 A press while another button is already held belongs to a combination and
@@ -247,7 +257,7 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `GET /api/spotify` | `{clientId, connection, redirectUri}`; `connection` is `not-configured`, `not-connected` or `connected` |
 | `PUT /api/spotify/client-id` | `{clientId}` (32 hex digits) sets the Client ID of the Parent's Spotify app; another one disconnects |
 | `POST /api/spotify/authorize` | `{boxUrl?}` (e.g. `http://sanja-box.local`) returns `{url}`, the Spotify authorization page to open |
-| `GET /api/spotify/callback?code&state` | from the relay page, no login: the state authenticates it; redirects to `/?spotify=connected`, `wrong-state`, `denied` or `failed` |
+| `GET /api/spotify/callback?code&state` | from the relay page, no session: the state authenticates it; redirects to `/?spotify=connected`, `wrong-state`, `denied` or `failed` |
 | `DELETE /api/spotify` | "Trennen": forgets the tokens, keeps the Client ID |
 | `GET /api/spotify/token` | `{accessToken}`: a short-lived access token, so the Web App can look up a Context's name at Spotify; 409 `not-connected`, 503 `unreachable` |
 | `GET /api/cards` | `{cards: [{uid, name, content, missing}]}` in the order they were added; `content` is `{type: "sd-folder", path}` or `{type: "spotify", uri, name}` (`uri` is `spotify:playlist:…`, `spotify:album:…` or `spotify:show:…`; `name` is the Context's name at Spotify, may be empty); `missing`: the SD Folder is gone or has no MP3s |
@@ -325,7 +335,7 @@ exactly as shown, with the trailing slash), add the Child's account under
 "User Management" (development mode, at most 5 users), enter the Client ID,
 tap "Verbinden" and log in with the Child's account. On iPhone the Spotify
 login opens in a browser window apart from the home-screen app; the result
-page there needs no login, and the app refreshes its status when it is
+page there needs no session, and the app refreshes its status when it is
 back in front.
 
 ## Cards
@@ -369,9 +379,12 @@ then `PUT /me/player/play` with the context URI, the track offset and the
 position, and turns shuffle and repeat off. These Web API calls run in their
 own task, so the box never waits for Spotify.
 
-cspot fetches audio with an access token from a Spotify developer app's
-client credentials: set "Spotify developer app Client Secret" (and, if it is
-not the Parent's app, its Client ID) under "Sanja Box" in menuconfig.
+cspot fetches audio with an access token from the client credentials of the
+Parent's Spotify developer app: set its "Spotify developer app Client Secret"
+under "Sanja Box" in menuconfig. The secret stays on your machine and the
+box (never in the repository, the API or the log), but a firmware image you
+build contains it in plain text, so do not share your `.bin` files
+([ADR 0003](docs/adr/0003-spotify-receiver-client-secret.md)).
 
 Not verified on hardware yet (ticket #17): that cspot plays audio with
 today's Spotify, the track index of a Context as cspot reports it, the
