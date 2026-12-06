@@ -60,7 +60,7 @@ for (const scenario of contract.scenarios) {
 
     scenario.steps.forEach((step, index) => {
       if (step.boxEvent) {
-        box.simulate(step.boxEvent);
+        box.simulate(step.boxEvent, step);
         return;
       }
       const { request, response: expected } = step;

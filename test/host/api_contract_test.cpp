@@ -137,8 +137,11 @@ protected:
 
     void SetUp() override { core.handle(Booted{}); }
 
-    void deliver(const std::string& boxEvent) {
-        if (boxEvent == "networkConnected") {
+    void deliver(const std::string& boxEvent, const cJSON* step) {
+        if (boxEvent == "batteryMeasured") {
+            const cJSON* millivolts = cJSON_GetObjectItemCaseSensitive(step, "millivolts");
+            core.handle(BatteryMeasured{static_cast<std::uint16_t>(millivolts->valueint)});
+        } else if (boxEvent == "networkConnected") {
             core.handle(NetworkConnected{});
         } else if (boxEvent == "networkConnectFailed") {
             core.handle(NetworkConnectFailed{});
@@ -206,7 +209,7 @@ TEST_P(ApiContract, Scenario) {
     cJSON_ArrayForEach(step, steps) {
         ++number;
         if (const cJSON* boxEvent = cJSON_GetObjectItemCaseSensitive(step, "boxEvent")) {
-            deliver(boxEvent->valuestring);
+            deliver(boxEvent->valuestring, step);
             continue;
         }
         const cJSON* request = cJSON_GetObjectItemCaseSensitive(step, "request");

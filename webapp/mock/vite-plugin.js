@@ -4,7 +4,7 @@
 //
 // To feel like the real box, a saved network "joins" after 2 s, unless its
 // password contains "falsch", which fails. The access point then closes after
-// 60 s, as on the box.
+// 60 s, as on the box. The battery reads as a little over half full.
 
 import { createMockBox } from './box.js';
 
@@ -23,6 +23,7 @@ function readBody(req) {
 
 export function mockBox() {
   const box = createMockBox();
+  box.simulate('batteryMeasured', { millivolts: 3280 });
   let closeAccessPoint;
 
   function pretendToJoin(ssid) {
