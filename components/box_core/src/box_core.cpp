@@ -2,6 +2,8 @@
 
 #include "card_registry.hpp"
 #include "led_presenter.hpp"
+#include "networking.hpp"
+#include "parent_accounts.hpp"
 #include "playback.hpp"
 #include "volume_policy.hpp"
 
@@ -19,13 +21,17 @@ struct BoxCore::Impl {
           cardRegistry(std::move(knownCards)),
           ledPresenter(ports.led),
           playback(ports.sdFiles, ports.player, ports.storage),
-          volumePolicy(ports.audioOutput, settings.volume) {}
+          volumePolicy(ports.audioOutput, settings.volume),
+          parentAccounts(ports.storage, ports.crypto),
+          networking(ports.storage, ports.network) {}
 
     Ports ports;
     CardRegistry cardRegistry;
     LedPresenter ledPresenter;
     Playback playback;
     VolumePolicy volumePolicy;
+    ParentAccounts parentAccounts;
+    Networking networking;
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
@@ -33,6 +39,7 @@ struct BoxCore::Impl {
         ledPresenter.overlay(LedPattern::Boot, now(), kBootAnimationMs);
         ledPresenter.setBase(LedPattern::Idle);
         volumePolicy.boot();
+        networking.start();
     }
     void on(const CardPlaced& e) {
         const Card* card = cardRegistry.find(e.uid);
@@ -44,7 +51,10 @@ struct BoxCore::Impl {
         playback.cardRemoved();
         showPlayback();
     }
-    void on(const TimeTick&) { ledPresenter.tick(now()); }
+    void on(const TimeTick&) {
+        ledPresenter.tick(now());
+        networking.tick(now());
+    }
     void on(const TrackEnded& e) {
         playback.trackEnded(e.playId);
         showPlayback();
@@ -61,6 +71,9 @@ struct BoxCore::Impl {
         playback.trackProgress(e.playId, e.elapsedMs, e.durationMs);
         showPlayback();
     }
+    void on(const NetworkConnected&) { networking.connected(now()); }
+    void on(const NetworkConnectFailed&) { networking.connectFailed(); }
+    void on(const NetworkDisconnected&) { networking.disconnected(); }
 
     void on(const EncoderTurned& e) {
         volumePolicy.turn(e.detents);
@@ -84,5 +97,29 @@ BoxCore::~BoxCore() = default;
 void BoxCore::handle(const Event& event) {
     std::visit([this](const auto& e) { impl_->on(e); }, event);
 }
+
+bool BoxCore::isFirstRun() const { return impl_->parentAccounts.isFirstRun(); }
+
+SessionResult BoxCore::createFirstParent(const std::string& name, const std::string& password) {
+    return impl_->parentAccounts.createFirst(name, password);
+}
+
+SessionResult BoxCore::login(const std::string& name, const std::string& password) {
+    return impl_->parentAccounts.login(name, password);
+}
+
+void BoxCore::logout(const std::string& token) { impl_->parentAccounts.logout(token); }
+
+std::optional<std::string> BoxCore::parentOfSession(const std::string& token) const {
+    return impl_->parentAccounts.parentOfSession(token);
+}
+
+AddNetworkOutcome BoxCore::addNetwork(const std::string& ssid, const std::string& password) {
+    return impl_->networking.add(ssid, password);
+}
+
+std::vector<std::string> BoxCore::savedNetworks() const { return impl_->networking.ssids(); }
+
+NetworkStatus BoxCore::networkStatus() const { return impl_->networking.status(); }
 
 }  // namespace sanja

@@ -8,6 +8,8 @@ set(BOX_CORE_SOURCES
     src/playback.cpp
     src/position_keeper.cpp
     src/volume_policy.cpp
+    src/networking.cpp
+    src/parent_accounts.cpp
 )
 
 if(ESP_PLATFORM)

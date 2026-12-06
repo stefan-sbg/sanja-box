@@ -56,7 +56,19 @@ struct EncoderTurned {
 struct HeadphonesPlugged {};
 struct HeadphonesUnplugged {};
 
+
+// The Wi-Fi adapter joined one of the saved networks.
+struct NetworkConnected {};
+
+// The Wi-Fi adapter could not join any saved network (none in range, wrong
+// password, ...). It keeps trying in the background.
+struct NetworkConnectFailed {};
+
+// The connection to the joined network was lost.
+struct NetworkDisconnected {};
+
 using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, ButtonPressed, TrackProgress,
-                           EncoderTurned, HeadphonesPlugged, HeadphonesUnplugged>;
+                           EncoderTurned, HeadphonesPlugged, HeadphonesUnplugged, NetworkConnected,
+                           NetworkConnectFailed, NetworkDisconnected>;
 
 }  // namespace sanja

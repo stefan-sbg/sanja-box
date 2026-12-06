@@ -5,8 +5,30 @@ on:
   pull_request:
 
 jobs:
+  webapp:
+    name: Web App contract tests and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: webapp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+      - run: npm ci
+      - name: Contract tests (mock server against api/contract.json)
+        run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webapp-dist
+          path: webapp/dist
+
   host-tests:
-    name: Box Core host tests
+    name: Box Core host tests and API contract tests
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.1
     env:
@@ -21,12 +43,18 @@ jobs:
 
   firmware:
     name: Firmware build
+    needs: webapp
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.1
     env:
       SANJA_IN_CONTAINER: "1"
     steps:
       - uses: actions/checkout@v4
+      - name: Get the built Web App for the LittleFS image
+        uses: actions/download-artifact@v4
+        with:
+          name: webapp-dist
+          path: webapp/dist
       - name: Build firmware
         shell: bash
         run: |
@@ -40,4 +68,5 @@ jobs:
             build/bootloader/bootloader.bin
             build/partition_table/partition-table.bin
             build/ota_data_initial.bin
+            build/littlefs.bin
             build/flash_args

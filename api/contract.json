@@ -1,0 +1,247 @@
+{
+  "about": [
+    "HTTP API contract of the Sanja Box: the one definition both the box (components/http_api, checked by test/host/api_contract_test.cpp) and the mock server (webapp/mock, checked by webapp/test/contract.test.js) must satisfy.",
+    "Every scenario starts on a fresh box: no Parent Account, no Wi-Fi network, setup access point open.",
+    "A step either sends a request or delivers a boxEvent (something the hardware reports, e.g. networkConnected).",
+    "request.session: omitted = send the session cookie from the last response that set one; 'none' = send no cookie; 'invalid' = send a made-up token.",
+    "request.body is sent as JSON; request.rawBody is sent as is.",
+    "response.session: 'set' = Set-Cookie with a new session token valid for a year; 'cleared' = Set-Cookie that deletes the session; omitted = no Set-Cookie.",
+    "response.body: omitted = no body. Objects must have exactly the listed keys. '$string', '$boolean' and '$number' match any value of that type."
+  ],
+  "scenarios": [
+    {
+      "name": "A fresh box is in first run",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/session" },
+          "response": { "status": 200, "body": { "firstRun": true, "loggedIn": false } }
+        }
+      ]
+    },
+    {
+      "name": "First run creates the first Parent Account and logs it in",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/session" },
+          "response": { "status": 200, "body": { "firstRun": false, "loggedIn": true, "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/session", "session": "none" },
+          "response": { "status": 200, "body": { "firstRun": false, "loggedIn": false } }
+        }
+      ]
+    },
+    {
+      "name": "First run can only happen once",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "session": "none", "body": { "name": "Fremder", "password": "uebernahme1" } },
+          "response": { "status": 409, "body": { "error": "already-set-up" } }
+        }
+      ]
+    },
+    {
+      "name": "First run rejects a short password or malformed input",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "kurz" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "rawBody": "{nicht json" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/session" },
+          "response": { "status": 200, "body": { "firstRun": true, "loggedIn": false } }
+        }
+      ]
+    },
+    {
+      "name": "A Parent logs in and out",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session", "session": "none", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 200, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/session" },
+          "response": { "status": 204, "session": "cleared" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/session" },
+          "response": { "status": 200, "body": { "firstRun": false, "loggedIn": false } }
+        }
+      ]
+    },
+    {
+      "name": "Login with a wrong password is rejected",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session", "session": "none", "body": { "name": "Mama", "password": "falsch123" } },
+          "response": { "status": 401, "body": { "error": "wrong-credentials" } }
+        }
+      ]
+    },
+    {
+      "name": "Without a login, API calls are rejected, also during first run",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/wifi", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "session": "none", "body": { "ssid": "Zuhause", "password": "wlanpass1" } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/session", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi", "session": "invalid" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "A fresh box shows its setup access point and no networks",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [], "state": "not-configured", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "The Parent enters the home Wi-Fi and the box joins it",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "wlanpass1" } },
+          "response": { "status": 201, "body": { "ssid": "Zuhause" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }], "state": "connecting", "accessPoint": true } }
+        },
+        { "boxEvent": "networkConnected" },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }], "state": "connected", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "A wrong Wi-Fi password shows as failed and can be corrected",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "vertippt1" } },
+          "response": { "status": 201, "body": { "ssid": "Zuhause" } }
+        },
+        { "boxEvent": "networkConnectFailed" },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }], "state": "failed", "accessPoint": true } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "richtig12" } },
+          "response": { "status": 201, "body": { "ssid": "Zuhause" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }], "state": "connecting", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "Wi-Fi input is validated and at most three networks are saved",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "", "password": "wlanpass1" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "kurz" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "wlanpass1" } },
+          "response": { "status": 201, "body": { "ssid": "Zuhause" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Oma", "password": "" } },
+          "response": { "status": 201, "body": { "ssid": "Oma" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Ferienhaus", "password": "wlanpass3" } },
+          "response": { "status": 201, "body": { "ssid": "Ferienhaus" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Nachbar", "password": "wlanpass4" } },
+          "response": { "status": 409, "body": { "error": "full" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }, { "ssid": "Oma" }, { "ssid": "Ferienhaus" }], "state": "connecting", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "Unknown API paths are not found",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/gibtsnicht", "session": "none" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/session", "session": "none" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        }
+      ]
+    }
+  ]
+}

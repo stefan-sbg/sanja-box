@@ -1,7 +1,9 @@
 // Firmware entry point: wires the hardware adapters to the Box Core.
 // Adapters post events into one queue; this task feeds them to the core,
-// together with a TimeTick every few milliseconds.
+// together with a TimeTick every few milliseconds. The web server calls the
+// core from its own task, so every call into the core holds coreMutex.
 
+#include <mutex>
 #include <type_traits>
 
 #include <esp_log.h>
@@ -18,11 +20,15 @@
 #include "card_reader.hpp"
 #include "encoder.hpp"
 #include "headphone_jack.hpp"
+#include "crypto.hpp"
+#include "http_api/http_api.hpp"
 #include "led_ring.hpp"
 #include "nvs_storage.hpp"
 #include "port_expander.hpp"
 #include "sd_card.hpp"
 #include "seed_cards.hpp"
+#include "web_server.hpp"
+#include "wifi.hpp"
 
 namespace {
 
@@ -48,7 +54,11 @@ AudioOut audioOut{audioPlayer, portExpander};
 HeadphoneJack headphoneJack{portExpander};
 Encoder encoder;
 SystemClock systemClock;
-NvsStorage nvsStorage;
+NvsStorage storage;
+EspCrypto crypto;
+Wifi wifi;
+WebServer webServer;
+std::mutex coreMutex;
 
 void postEvent(const sanja::Event& event) {
     if (xQueueSend(events, &event, 0) != pdTRUE) {
@@ -70,6 +80,9 @@ extern "C" void app_main(void) {
     vTaskDelay(pdMS_TO_TICKS(50));  // let the peripherals settle
 
     ESP_ERROR_CHECK(ledRing.init());
+    // Without NVS the box still plays; Positions and settings are then not kept.
+    if (storage.init() != ESP_OK) ESP_LOGE(kTag, "NVS storage did not start");
+    ESP_ERROR_CHECK(wifi.init(postEvent));
 
     // Without an SD card the box still runs; SD Folders then play nothing.
     sdCard.mount();
@@ -77,17 +90,27 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "audio player did not start");
     }
 
-    // Without NVS the box still plays; Positions are then not remembered.
-    if (nvsStorage.init() != ESP_OK) ESP_LOGE(kTag, "NVS storage did not start");
-
-    static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer, audioOut, nvsStorage}, seedCards());
-    // Headphones plugged in at boot are reported before Booted, so the
-    // speaker never comes on.
-    if (headphoneJack.init() != ESP_OK) {
-        ESP_LOGE(kTag, "cannot read headphone detection");
+    static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer, audioOut, storage, wifi, crypto},
+                               seedCards());
+    static sanja::HttpApi api(core);
+    {
+        std::lock_guard<std::mutex> lock(coreMutex);
+        // Headphones plugged in at boot are reported before Booted, so the
+        // speaker never comes on.
+        if (headphoneJack.init() != ESP_OK) {
+            ESP_LOGE(kTag, "cannot read headphone detection");
+        }
+        if (headphoneJack.plugged()) core.handle(sanja::HeadphonesPlugged{});
+        core.handle(sanja::Booted{});
     }
-    if (headphoneJack.plugged()) core.handle(sanja::HeadphonesPlugged{});
-    core.handle(sanja::Booted{});
+
+    const esp_err_t webErr = webServer.start([](const sanja::HttpRequest& request) {
+        std::lock_guard<std::mutex> lock(coreMutex);
+        return api.handle(request);
+    });
+    if (webErr != ESP_OK) {
+        ESP_LOGE(kTag, "web server did not start: %s", esp_err_to_name(webErr));
+    }
 
     if (cardReader.start(postEvent) != ESP_OK) {
         ESP_LOGE(kTag, "RC522 card reader did not start");
@@ -107,10 +130,12 @@ extern "C" void app_main(void) {
 
     sanja::Event event;
     for (;;) {
-        if (xQueueReceive(events, &event, kTickPeriod) == pdTRUE) {
-            core.handle(event);
+        const bool received = xQueueReceive(events, &event, kTickPeriod) == pdTRUE;
+        {
+            std::lock_guard<std::mutex> lock(coreMutex);
+            if (received) core.handle(event);
+            core.handle(sanja::TimeTick{});
         }
-        core.handle(sanja::TimeTick{});
         ledRing.render(systemClock.nowMs());
     }
 }
