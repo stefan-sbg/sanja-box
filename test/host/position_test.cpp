@@ -122,5 +122,93 @@ TEST_F(CardPosition, PositionsAreWrittenSparingly) {
     EXPECT_LE(storage.writes - writesBefore, 21);
 }
 
+TEST_F(CardPosition, SwitchingCardsWithoutARemovalKeepsThePreviousCardsPosition) {
+    handle(CardPlaced{kBoboUid});
+    playerAt(500);
+    playerAt(12000);
+    handle(CardPlaced{kPippiUid});  // the reader missed the removal
+
+    powerCycle();
+    handle(CardPlaced{kBoboUid});
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/01 a.mp3 @12000"}));
+}
+
+TEST_F(CardPosition, EachCardHasItsOwnPosition) {
+    handle(CardPlaced{kBoboUid});
+    trackEnds();
+    playerAt(7000);
+    handle(CardRemoved{});
+    handle(CardPlaced{kPippiUid});
+    playerAt(3000);
+    handle(CardRemoved{});
+
+    handle(CardPlaced{kBoboUid});
+
+    EXPECT_EQ(player.commands.back(), "play /bobo/02 b.mp3 @7000");
+}
+
+TEST_F(CardPosition, APositionBeyondTheFolderAfterFilesWereRemovedStartsFromTheBeginning) {
+    handle(CardPlaced{kBoboUid});
+    trackEnds();
+    trackEnds();
+    playerAt(9000);
+    handle(CardRemoved{});
+    sd.folders["/bobo"] = {file("01 a.mp3"), file("02 b.mp3")};
+
+    powerCycle();
+    handle(CardPlaced{kBoboUid});
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/01 a.mp3"}));
+}
+
+TEST_F(CardPosition, ATrackThatEndsJustAsTheCardIsRemovedContinuesWithTheNextTrackAfterAPowerCycle) {
+    handle(CardPlaced{kBoboUid});
+    playerAt(180000);
+    handle(CardRemoved{});
+    trackEnds();  // the Player finished the track before it got the pause
+
+    powerCycle();
+    handle(CardPlaced{kBoboUid});
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/02 b.mp3"}));
+}
+
+TEST_F(CardPosition, ALastTrackThatEndsJustAsTheCardIsRemovedStartsTheContentFromTheBeginningAfterAPowerCycle) {
+    handle(CardPlaced{kPippiUid});
+    trackEnds();
+    playerAt(60000);
+    handle(CardRemoved{});
+    trackEnds();
+
+    powerCycle();
+    handle(CardPlaced{kPippiUid});
+
+    EXPECT_EQ(player.commands, (Commands{"play /pippi/Pippi 1.mp3"}));
+}
+
+TEST_F(CardPosition, ACardOnTheBoxAtBootStartsRightAwayAtItsPosition) {
+    storage.savePosition(kBoboUid, Position{2, 33000});
+
+    powerCycle();
+    handle(CardPlaced{kBoboUid});  // the reader reports the Card it finds after boot
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/03 c.mp3 @33000"}));
+}
+
+TEST_F(CardPosition, AnUpdateAboutATrackThePlayerWasMovedAwayFromIsIgnored) {
+    handle(CardPlaced{kBoboUid});
+    const auto firstPlayId = player.lastPlayId;
+    trackEnds();
+    playerAt(4000);
+    handle(PositionUpdate{firstPlayId, 200000});  // was already queued when the next track started
+    handle(CardRemoved{});
+
+    powerCycle();
+    handle(CardPlaced{kBoboUid});
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/02 b.mp3 @4000"}));
+}
+
 }  // namespace
 }  // namespace sanja

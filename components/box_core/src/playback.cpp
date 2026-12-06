@@ -85,10 +85,15 @@ void Playback::cardPlaced(const Card& card) {
     if (folder == nullptr) return;
     auto tracks = tracksOf(*folder, sdFiles_.list(folder->path));
     if (tracks.empty()) return;
+    if (state_ == State::Playing) positionKeeper_.keep(position());  // of the Card switched away from
     tracks_ = std::move(tracks);
     cardUid_ = card.uid;
     const Position position = positionKeeper_.recall(card.uid);
-    playTrack(position.trackIndex, position.offsetMs);
+    if (position.trackIndex < tracks_.size()) {
+        playTrack(position.trackIndex, position.offsetMs);
+    } else {
+        playTrack(0);  // files were removed from the folder since
+    }
 }
 
 void Playback::cardRemoved() {
@@ -107,8 +112,14 @@ void Playback::positionUpdate(std::uint32_t playId, std::uint32_t offsetMs) {
 void Playback::trackEnded(std::uint32_t playId) {
     if (state_ == State::Stopped || playId != playId_) return;  // about a track we moved away from
     if (state_ == State::Paused) {
-        // The track ran out just before the Player got the pause.
+        // The track ran out just before the Player got the pause: the next
+        // placement continues with the next track, or from the beginning.
         trackFinished_ = true;
+        if (trackIndex_ + 1 < tracks_.size()) {
+            positionKeeper_.keep(Position{static_cast<std::uint32_t>(trackIndex_ + 1), 0});
+        } else {
+            positionKeeper_.forget();
+        }
         return;
     }
     playNextTrack();
