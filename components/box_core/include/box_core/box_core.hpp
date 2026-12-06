@@ -20,6 +20,7 @@ public:
         SdFiles& sdFiles;
         Player& player;
         AudioOutput& audioOutput;
+        Storage& storage;
     };
 
     // knownCards seeds the Card Registry.

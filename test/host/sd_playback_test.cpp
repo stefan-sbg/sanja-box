@@ -37,7 +37,8 @@ protected:
     FakeSdFiles sd;
     FakePlayer player;
     FakeAudioOutput audio;
-    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio},
+    FakeStorage storage;
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage},
                  {Card{kBoboUid, "Bobo Siebenschläfer", SdFolder{"/bobo"}},
                   Card{kPippiUid, "Pippi", SdFolder{"/pippi"}}}};
 

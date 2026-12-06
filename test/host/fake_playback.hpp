@@ -1,8 +1,9 @@
 #pragma once
 
-// Fakes for the playback ports (SdFiles, Player), shared by the host tests.
+// Fakes for the playback ports (SdFiles, Player, Storage), shared by the host tests.
 
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,8 +25,9 @@ public:
 // Records what the core told the Player, as readable strings.
 class FakePlayer : public Player {
 public:
-    void play(const std::string& trackPath, std::uint32_t playId) override {
-        commands.push_back("play " + trackPath);
+    // "play /bobo/01.mp3" from the beginning, "play /bobo/01.mp3 @42000" at an offset.
+    void play(const std::string& trackPath, std::uint32_t playId, std::uint32_t offsetMs) override {
+        commands.push_back("play " + trackPath + (offsetMs == 0 ? "" : " @" + std::to_string(offsetMs)));
         lastPlayId = playId;
     }
     void pause() override { commands.push_back("pause"); }
@@ -34,6 +36,32 @@ public:
 
     std::vector<std::string> commands;
     std::uint32_t lastPlayId = 0;
+};
+
+// Positions kept in memory, keyed by the Card's UID bytes. Outlives a
+// BoxCore, so a test can simulate a power cycle with a new core.
+class FakeStorage : public Storage {
+public:
+    std::optional<Position> loadPosition(const CardUid& card) override {
+        const auto it = positions.find(key(card));
+        if (it == positions.end()) return std::nullopt;
+        return it->second;
+    }
+    void savePosition(const CardUid& card, const Position& position) override {
+        positions[key(card)] = position;
+        ++writes;
+    }
+    void erasePosition(const CardUid& card) override {
+        positions.erase(key(card));
+        ++writes;
+    }
+
+    static std::string key(const CardUid& card) {
+        return std::string(reinterpret_cast<const char*>(card.data()), card.length());
+    }
+
+    std::map<std::string, Position> positions;
+    int writes = 0;  // flash writes, to check that Positions are written sparingly
 };
 
 }  // namespace sanja

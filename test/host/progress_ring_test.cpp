@@ -39,7 +39,8 @@ protected:
     FakeSdFiles sd;
     FakePlayer player;
     FakeAudioOutput audio;
-    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio}, {Card{kBoboUid, "Bobo", SdFolder{"/bobo"}}}};
+    FakeStorage storage;
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage}, {Card{kBoboUid, "Bobo", SdFolder{"/bobo"}}}};
 
     void SetUp() override {
         sd.folders["/bobo"] = {file("1.mp3"), file("2.mp3")};

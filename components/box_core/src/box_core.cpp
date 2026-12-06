@@ -18,7 +18,7 @@ struct BoxCore::Impl {
         : ports(ports),
           cardRegistry(std::move(knownCards)),
           ledPresenter(ports.led),
-          playback(ports.sdFiles, ports.player),
+          playback(ports.sdFiles, ports.player, ports.storage),
           volumePolicy(ports.audioOutput, settings.volume) {}
 
     Ports ports;

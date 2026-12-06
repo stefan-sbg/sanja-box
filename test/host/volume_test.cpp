@@ -47,10 +47,11 @@ protected:
     FakeSdFiles sd;
     FakePlayer player;
     FakeAudioOutput audio;
+    FakeStorage storage;
     std::optional<BoxCore> core;
 
     void boot(Settings settings = testSettings()) {
-        core.emplace(BoxCore::Ports{led, clock, sd, player, audio},
+        core.emplace(BoxCore::Ports{led, clock, sd, player, audio, storage},
                      std::vector<Card>{Card{kBoboUid, "Bobo Siebenschläfer", SdFolder{"/bobo"}}}, settings);
         core->handle(Booted{});
         advance(5000);  // past the boot animation
@@ -83,7 +84,7 @@ TEST_F(Volume, AStartVolumeAboveTheSpeakerLimitStartsAtTheLimit) {
 TEST_F(Volume, WithHeadphonesPluggedInAtBootTheSpeakerStaysOffAndTheHeadphoneLimitApplies) {
     Settings settings = testSettings();
     settings.volume.startVolume = 15;
-    core.emplace(BoxCore::Ports{led, clock, sd, player, audio}, std::vector<Card>{}, settings);
+    core.emplace(BoxCore::Ports{led, clock, sd, player, audio, storage}, std::vector<Card>{}, settings);
 
     // The firmware reports plugged-in headphones before Booted.
     core->handle(HeadphonesPlugged{});

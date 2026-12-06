@@ -19,6 +19,7 @@
 #include "encoder.hpp"
 #include "headphone_jack.hpp"
 #include "led_ring.hpp"
+#include "nvs_storage.hpp"
 #include "port_expander.hpp"
 #include "sd_card.hpp"
 #include "seed_cards.hpp"
@@ -47,6 +48,7 @@ AudioOut audioOut{audioPlayer, portExpander};
 HeadphoneJack headphoneJack{portExpander};
 Encoder encoder;
 SystemClock systemClock;
+NvsStorage nvsStorage;
 
 void postEvent(const sanja::Event& event) {
     if (xQueueSend(events, &event, 0) != pdTRUE) {
@@ -75,7 +77,10 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "audio player did not start");
     }
 
-    static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer, audioOut}, seedCards());
+    // Without NVS the box still plays; Positions are then not remembered.
+    if (nvsStorage.init() != ESP_OK) ESP_LOGE(kTag, "NVS storage did not start");
+
+    static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer, audioOut, nvsStorage}, seedCards());
     // Headphones plugged in at boot are reported before Booted, so the
     // speaker never comes on.
     if (headphoneJack.init() != ESP_OK) {
