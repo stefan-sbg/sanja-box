@@ -5,6 +5,7 @@
 #include "networking.hpp"
 #include "parent_accounts.hpp"
 #include "playback.hpp"
+#include "spotify_connection.hpp"
 #include "volume_policy.hpp"
 
 namespace sanja {
@@ -23,7 +24,8 @@ struct BoxCore::Impl {
           playback(ports.sdFiles, ports.player, ports.storage),
           volumePolicy(ports.audioOutput, settings.volume),
           parentAccounts(ports.storage, ports.crypto),
-          networking(ports.storage, ports.network) {}
+          networking(ports.storage, ports.network),
+          spotify(ports.storage, ports.crypto, ports.clock, ports.spotifyAccounts, settings.spotify) {}
 
     Ports ports;
     CardRegistry cardRegistry;
@@ -32,6 +34,7 @@ struct BoxCore::Impl {
     VolumePolicy volumePolicy;
     ParentAccounts parentAccounts;
     Networking networking;
+    SpotifyConnectionKeeper spotify;
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
@@ -121,5 +124,27 @@ AddNetworkOutcome BoxCore::addNetwork(const std::string& ssid, const std::string
 std::vector<std::string> BoxCore::savedNetworks() const { return impl_->networking.ssids(); }
 
 NetworkStatus BoxCore::networkStatus() const { return impl_->networking.status(); }
+
+}  // namespace sanja
+
+namespace sanja {
+
+bool BoxCore::setSpotifyClientId(const std::string& clientId) { return impl_->spotify.setClientId(clientId); }
+
+SpotifyStatus BoxCore::spotifyStatus() const { return impl_->spotify.status(); }
+
+std::string BoxCore::spotifyRedirectUri() const { return impl_->spotify.redirectUri(); }
+
+SpotifyAuthorization BoxCore::startSpotifyAuthorization(const std::string& boxUrl) {
+    return impl_->spotify.startAuthorization(boxUrl);
+}
+
+SpotifyCallbackOutcome BoxCore::finishSpotifyAuthorization(const std::string& state, const std::string& code) {
+    return impl_->spotify.finishAuthorization(state, code);
+}
+
+void BoxCore::disconnectSpotify() { impl_->spotify.disconnect(); }
+
+std::optional<std::string> BoxCore::spotifyAccessToken() { return impl_->spotify.accessToken(); }
 
 }  // namespace sanja

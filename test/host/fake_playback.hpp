@@ -74,6 +74,11 @@ public:
     std::vector<ParentAccount> accounts;
     std::vector<Session> sessions;
     std::vector<WifiNetwork> networks;
+
+    SpotifyConnection loadSpotifyConnection() override { return spotify; }
+    void saveSpotifyConnection(const SpotifyConnection& c) override { spotify = c; }
+
+    SpotifyConnection spotify;
 };
 
 }  // namespace sanja
