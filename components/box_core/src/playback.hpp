@@ -28,6 +28,11 @@ public:
     void previous();
     void trackProgress(std::uint32_t playId, std::uint32_t elapsedMs, std::uint32_t durationMs);
 
+    // The box powers off: keeps the Position and stops the Player.
+    void powerOff();
+
+    // Whether a track is playing (not paused).
+    bool isPlaying() const { return state_ == State::Playing; }
     // Whether a track is playing or paused.
     bool hasTrack() const { return state_ != State::Stopped; }
     // How far the current track has played, 0..1000; 0 without a track.

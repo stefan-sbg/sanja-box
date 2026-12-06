@@ -132,7 +132,7 @@ protected:
     FakeNetwork network;
     FakeCrypto crypto;
     FakeSpotifyAccounts spotify;
-    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, &spotify}, {}};
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, nullptr, &spotify}, {}};
     HttpApi api{core};
     std::string sessionToken;
     std::string authorizationState;  // of the last authorization URL, for '{state}'

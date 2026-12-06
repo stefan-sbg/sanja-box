@@ -26,6 +26,8 @@ public:
         Storage& storage;
         NetworkPort& network;
         Crypto& crypto;
+        // Optional: without a Power port the box never switches itself off.
+        Power* power = nullptr;
         // Spotify's accounts service; without it, connecting always fails.
         SpotifyAccounts* spotifyAccounts = nullptr;
     };

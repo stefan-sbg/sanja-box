@@ -23,11 +23,18 @@ struct SpotifySettings {
     std::string redirectUri = "https://stefan-sbg.github.io/sanja-box/callback/";
 };
 
+// When the box switches itself off.
+struct PowerSettings {
+    // Minutes without playback before the box powers off; 0 = never.
+    std::uint16_t autoOffMinutes = 10;
+};
+
 // What a Parent configures about the box. Defaults for now; the Web App sets
 // them later.
 struct Settings {
     VolumeSettings volume;
     SpotifySettings spotify;
+    PowerSettings power;
 };
 
 }  // namespace sanja

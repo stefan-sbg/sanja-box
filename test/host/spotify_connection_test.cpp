@@ -54,7 +54,7 @@ protected:
 
     std::unique_ptr<BoxCore> makeCore() {
         auto made = std::make_unique<BoxCore>(
-            BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, &spotify}, std::vector<Card>{});
+            BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, nullptr, &spotify}, std::vector<Card>{});
         made->handle(Booted{});
         return made;
     }
