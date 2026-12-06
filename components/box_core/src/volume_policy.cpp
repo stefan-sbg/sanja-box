@@ -25,6 +25,12 @@ void VolumePolicy::setHeadphones(bool plugged) {
     audio_.setVolume(volume_);
 }
 
+void VolumePolicy::update(const VolumeSettings& settings) {
+    settings_ = settings;
+    volume_ = std::min(volume_, limit());
+    audio_.setVolume(volume_);
+}
+
 std::uint8_t VolumePolicy::limit() const {
     return std::min(headphones_ ? settings_.headphoneMaxVolume : settings_.speakerMaxVolume, kMaxVolume);
 }

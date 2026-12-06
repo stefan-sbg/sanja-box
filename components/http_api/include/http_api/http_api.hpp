@@ -47,6 +47,8 @@ private:
     HttpResponse getParents(const Call& call);
     HttpResponse addParent(const Call& call);
     HttpResponse getStatus(const Call& call);
+    HttpResponse getSettings(const Call& call);
+    HttpResponse putSettings(const Call& call);
     HttpResponse getSpotify(const Call& call);
     HttpResponse setSpotifyClientId(const Call& call);
     HttpResponse authorizeSpotify(const Call& call);

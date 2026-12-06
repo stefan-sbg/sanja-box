@@ -48,7 +48,8 @@ label {
   font-weight: 600;
 }
 
-input {
+input,
+select {
   display: block;
   box-sizing: border-box;
   width: 100%;
@@ -195,6 +196,14 @@ small.inline {
   display: inline;
 }
 
+input[type='range'] {
+  padding: 0.6rem 0;
+  border: none;
+}
+
+.saved {
+  color: var(--accent);
+}
 button.secondary {
   background: white;
   color: var(--accent);

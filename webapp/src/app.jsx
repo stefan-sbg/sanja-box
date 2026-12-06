@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
+import { Settings } from './settings.jsx';
 import { Spotify, SpotifyReturn, spotifyReturn } from './spotify.jsx';
 import { Cards } from './cards.jsx';
 
@@ -163,7 +164,7 @@ function Login({ onDone }) {
 const SECTIONS = [
   { id: 'jetzt', title: 'Jetzt', View: Jetzt },
   { id: 'cards', title: 'Cards', View: Cards },
-  { id: 'einstellungen', title: 'Einstellungen', View: Settings },
+  { id: 'einstellungen', title: 'Einstellungen', View: SettingsSection },
 ];
 
 // The open section lives in the URL hash, so a reload keeps it.
@@ -286,9 +287,10 @@ function Battery({ battery }) {
   return <span>{battery.percent} %</span>;
 }
 
-function Settings({ parent, onUnauthorized }) {
+function SettingsSection({ parent, onUnauthorized }) {
   return (
     <>
+      <Settings onUnauthorized={onUnauthorized} />
       <Wifi onUnauthorized={onUnauthorized} />
       <Spotify onUnauthorized={onUnauthorized} />
       <Parents parent={parent} onUnauthorized={onUnauthorized} />

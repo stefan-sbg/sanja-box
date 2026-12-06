@@ -171,13 +171,13 @@ protected:
     }
 
     void deliver(const std::string& boxEvent, const cJSON* step) {
-        if (boxEvent == "cardPlaced") {
+        if (boxEvent == "batteryMeasured") {
+            const cJSON* millivolts = cJSON_GetObjectItemCaseSensitive(step, "millivolts");
+            core.handle(BatteryMeasured{static_cast<std::uint16_t>(millivolts->valueint)});
+        } else if (boxEvent == "cardPlaced") {
             core.handle(CardPlaced{uidOf(stringOf(step, "uid"))});
         } else if (boxEvent == "cardRemoved") {
             core.handle(CardRemoved{});
-        } else if (boxEvent == "batteryMeasured") {
-            const cJSON* millivolts = cJSON_GetObjectItemCaseSensitive(step, "millivolts");
-            core.handle(BatteryMeasured{static_cast<std::uint16_t>(millivolts->valueint)});
         } else if (boxEvent == "networkConnected") {
             core.handle(NetworkConnected{});
         } else if (boxEvent == "networkConnectFailed") {

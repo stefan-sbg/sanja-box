@@ -36,7 +36,8 @@ public:
     // The Cards and the configuration (Parent Accounts, sessions, Wi-Fi
     // networks) are loaded from Storage. knownCards are added to the stored
     // Cards as if they were stored (tests set up Cards this way; the firmware
-    // passes none).
+    // passes none). The Settings are loaded from Storage too; settings are
+    // the defaults until a Parent saves others.
     BoxCore(Ports ports, std::vector<Card> knownCards, Settings settings = {});
     ~BoxCore();
     BoxCore(const BoxCore&) = delete;
@@ -46,8 +47,6 @@ public:
 
     // What the box is doing ("Jetzt" in the Web App).
     NowPlaying nowPlaying() const;
-    // The battery's charge left, 0..100 %; nothing before the first measurement.
-    std::optional<std::uint8_t> batteryPercent() const;
 
     // --- Configuration input (from the HTTP API) ---
 
@@ -71,6 +70,13 @@ public:
     std::vector<std::string> savedNetworks() const;
     NetworkStatus networkStatus() const;
 
+    // Settings ("Einstellungen").
+    Settings settings() const;
+    // Validates the Settings, saves them and applies them at once.
+    UpdateSettingsOutcome updateSettings(const Settings& settings);
+    // The battery's charge, 0..100 per cent; nothing before the first
+    // measurement.
+    std::optional<std::uint8_t> batteryPercent() const;
     // The Child's Spotify Account (ADR 0002).
     // Sets the Client ID of the Parent's Spotify developer app (32 hex
     // digits); false if malformed. Another Client ID disconnects.

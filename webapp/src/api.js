@@ -31,6 +31,8 @@ export const api = {
   parents: () => call('GET', '/api/parents'),
   addParent: (name, password) => call('POST', '/api/parents', { name, password }),
   status: () => call('GET', '/api/status'),
+  settings: () => call('GET', '/api/settings'),
+  saveSettings: (settings) => call('PUT', '/api/settings', settings),
   spotify: () => call('GET', '/api/spotify'),
   setSpotifyClientId: (clientId) => call('PUT', '/api/spotify/client-id', { clientId }),
   // The Spotify authorization page; boxUrl is where the relay page returns to.

@@ -13,9 +13,14 @@ constexpr std::uint32_t kMaxBrightness = CONFIG_SANJA_LED_MAX_BRIGHTNESS;
 constexpr std::uint32_t kBootRevolutionMs = 750;
 constexpr std::uint32_t kBootTailLength = 6;
 constexpr std::uint32_t kLowBatteryBlinkMs = 250;  // on, then off as long
-
-std::uint8_t scale(std::uint32_t value) { return static_cast<std::uint8_t>(value * kMaxBrightness / 255); }
 }  // namespace
+
+// A colour channel (0..255 at full brightness) at the ring's maximum
+// brightness and the brightness a Parent set. A lit channel stays lit.
+std::uint8_t LedRing::scale(std::uint32_t value) const {
+    const std::uint32_t scaled = value * kMaxBrightness * brightnessPercent_ / (255 * 100);
+    return static_cast<std::uint8_t>(value > 0 && scaled == 0 ? 1 : scaled);
+}
 
 esp_err_t LedRing::init() {
     led_strip_config_t stripConfig = {};
@@ -52,6 +57,11 @@ void LedRing::setVolumeLevel(std::uint8_t volume, std::uint8_t maxVolume) {
 void LedRing::setBatteryLevel(std::uint8_t percent) {
     batteryPercent_ = percent;
     if (pattern_ == LedPattern::Battery) dirty_ = true;
+}
+
+void LedRing::setBrightness(std::uint8_t percent) {
+    brightnessPercent_ = percent;
+    dirty_ = true;
 }
 
 void LedRing::render(std::uint32_t nowMs) {
