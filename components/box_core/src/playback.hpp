@@ -27,6 +27,9 @@ public:
     // current track has just started (3 s rule).
     void previous();
     void trackProgress(std::uint32_t playId, std::uint32_t elapsedMs, std::uint32_t durationMs);
+    // The Card's Content or the Card itself is gone (reassigned or deleted):
+    // if it is playing or paused, stop without keeping its Position.
+    void cardForgotten(const CardUid& uid);
 
     // The box powers off: keeps the Position and stops the Player.
     void powerOff();

@@ -49,6 +49,15 @@ private:
     HttpResponse authorizeSpotify(const Call& call);
     HttpResponse spotifyCallback(const Call& call);
     HttpResponse disconnectSpotify(const Call& call);
+    HttpResponse getCards(const Call& call);
+    HttpResponse putCard(const Call& call);
+    HttpResponse deleteCard(const Call& call);
+    HttpResponse getLearning(const Call& call);
+    HttpResponse startLearning(const Call& call);
+    HttpResponse stopLearning(const Call& call);
+    HttpResponse exportCards(const Call& call);
+    HttpResponse importCards(const Call& call);
+    HttpResponse getSdFolders(const Call& call);
 
     BoxCore& core_;
 };

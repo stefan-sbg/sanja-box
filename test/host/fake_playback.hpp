@@ -63,6 +63,11 @@ public:
     std::map<std::string, Position> positions;
     int writes = 0;  // flash writes, to check that Positions are written sparingly
 
+    // Cards, kept as is.
+    std::vector<Card> loadCards() override { return cards; }
+    void saveCards(const std::vector<Card>& c) override { cards = c; }
+    std::vector<Card> cards;
+
     // Configuration (Parent Accounts, sessions, Wi-Fi networks), kept as is.
     std::vector<ParentAccount> loadParentAccounts() override { return accounts; }
     void saveParentAccounts(const std::vector<ParentAccount>& a) override { accounts = a; }

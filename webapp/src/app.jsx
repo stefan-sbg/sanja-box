@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
 import { Spotify, SpotifyReturn, spotifyReturn } from './spotify.jsx';
+import { Cards } from './cards.jsx';
 
 const POLL_MS = 2000;
 
@@ -171,6 +172,7 @@ function Home({ parent, onLoggedOut }) {
           Abmelden
         </button>
       </p>
+      <Cards onUnauthorized={onLoggedOut} />
       <Wifi onUnauthorized={onLoggedOut} />
       <Spotify onUnauthorized={onLoggedOut} />
     </Page>
