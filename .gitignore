@@ -1,5 +1,6 @@
 build/
 build-host/
+build-pydeps/
 managed_components/
 sdkconfig
 sdkconfig.old

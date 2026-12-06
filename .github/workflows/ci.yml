@@ -50,6 +50,8 @@ jobs:
       SANJA_IN_CONTAINER: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive  # cspot (third_party/cspot)
       - name: Get the built Web App for the LittleFS image
         uses: actions/download-artifact@v4
         with:
