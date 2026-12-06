@@ -69,8 +69,10 @@ export const api = {
   // The Spotify authorization page; boxUrl is where the relay page returns to.
   authorizeSpotify: (boxUrl) => call('POST', '/api/spotify/authorize', { boxUrl }),
   disconnectSpotify: () => call('DELETE', '/api/spotify'),
+  // A short-lived access token for looking up Context names at Spotify.
+  spotifyToken: () => call('GET', '/api/spotify/token'),
   cards: () => call('GET', '/api/cards'),
-  // content: { type: 'sd-folder', path }
+  // content: { type: 'sd-folder', path } or { type: 'spotify', uri, name }
   saveCard: (uid, name, content) => call('PUT', `/api/cards/${encodeURIComponent(uid)}`, { name, content }),
   deleteCard: (uid) => call('DELETE', `/api/cards/${encodeURIComponent(uid)}`),
   learning: () => call('GET', '/api/cards/learning'),

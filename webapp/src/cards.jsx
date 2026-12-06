@@ -1,10 +1,11 @@
 // The Cards section: learn a Card from the box, name it and pick its SD
-// Folder; rename, reassign and delete Cards; export and import them.
+// Folder or paste a Spotify link; rename, reassign and delete Cards; export and import them.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
 import { Field, useSubmit } from './app.jsx';
+import { contextNameOf, contextUriOf } from './spotify-link.js';
 
 const LEARNING_POLL_MS = 1000;
 const EXPORT_FILE = 'sanja-box-cards.json';
@@ -14,7 +15,7 @@ const byName = (a, b) => a.name.localeCompare(b.name, 'de', { numeric: true, sen
 const spacedUid = (uid) => uid.match(/../g).join(' ');
 
 const CARD_ERRORS = {
-  invalid: 'Bitte einen Namen und einen Ordner angeben.',
+  invalid: 'Bitte einen Namen und einen Ordner oder Spotify-Link angeben.',
   full: 'Die Box kann keine weiteren Cards speichern.',
   'not-found': 'Diese Card gibt es nicht mehr.',
 };
@@ -71,7 +72,7 @@ export function Cards({ onUnauthorized }) {
                     Bearbeiten
                   </button>
                 </div>
-                <small>{card.content.path}</small>
+                <small>{contentLabel(card.content)}</small>
                 {card.missing && <small class="missing">Ordner fehlt oder enthält keine MP3s</small>}
               </li>
             ),
@@ -191,14 +192,29 @@ function AddCard({ cards, folders, onDone, onEdit, onCancel, onUnauthorized }) {
   );
 }
 
-// Name and SD Folder of a new or known Card; for a known Card also delete.
+// What a Card plays, as the list shows it.
+function contentLabel(content) {
+  if (content.type === 'sd-folder') return content.path;
+  return `Spotify: ${content.name || content.uri}`;
+}
+
+// Name and Content of a new or known Card: an SD Folder or a Spotify
+// Context from a share link; for a known Card also delete.
 function CardForm({ card, folders, onDone, onCancel }) {
   const known = card.content !== null;
   const [name, setName] = useState(card.name);
+  const [type, setType] = useState(card.content?.type ?? 'sd-folder');
   const [path, setPath] = useState(card.content?.path ?? '');
+  const [link, setLink] = useState(card.content?.uri ?? '');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const uri = contextUriOf(link);
+  const contextName = useContextName(uri, card.content?.uri === uri ? card.content.name : '');
+  const content =
+    type === 'sd-folder'
+      ? path && { type, path }
+      : uri && { type, uri, name: contextName.name ?? '' };
   const form = useSubmit(async () => {
-    await api.saveCard(card.uid, name.trim(), { type: 'sd-folder', path });
+    await api.saveCard(card.uid, name.trim(), content);
     await onDone();
   }, CARD_ERRORS);
   const remove = useSubmit(async () => {
@@ -207,30 +223,79 @@ function CardForm({ card, folders, onDone, onCancel }) {
   }, CARD_ERRORS);
 
   // A Card whose folder is gone keeps it selectable, so it is visible.
-  const choices = known && !folders.includes(card.content.path) ? [card.content.path, ...folders] : folders;
-  const reassigned = known && path !== card.content.path;
+  const knownPath = known && card.content.type === 'sd-folder' ? card.content.path : null;
+  const choices = knownPath && !folders.includes(knownPath) ? [knownPath, ...folders] : folders;
+  const where = (c) => c.path ?? c.uri;
+  const reassigned = known && content && (content.type !== card.content.type || where(content) !== where(card.content));
+
+  // A new Card is named after its Spotify Context unless the Parent named it.
+  useEffect(() => {
+    if (type === 'spotify' && contextName.name && !name.trim()) setName(contextName.name);
+  }, [contextName.name]);
 
   return (
     <form onSubmit={form.submit}>
       <Field label="Name" value={name} onInput={setName} />
-      <label>
-        Ordner auf der SD-Karte
-        <select value={path} onChange={(e) => setPath(e.currentTarget.value)}>
-          <option value="" disabled>
-            Bitte wählen …
-          </option>
-          {choices.map((folder) => (
-            <option key={folder} value={folder}>
-              {folder}
+      <fieldset class="choice">
+        <legend>Die Card spielt</legend>
+        <label>
+          <input type="radio" name="type" checked={type === 'sd-folder'} onChange={() => setType('sd-folder')} />
+          einen Ordner auf der SD-Karte
+        </label>
+        <label>
+          <input type="radio" name="type" checked={type === 'spotify'} onChange={() => setType('spotify')} />
+          eine Playlist, ein Album oder einen Podcast von Spotify
+        </label>
+      </fieldset>
+      {type === 'spotify' ? (
+        <label>
+          Spotify-Link
+          <input
+            type="url"
+            inputMode="url"
+            placeholder="https://open.spotify.com/playlist/…"
+            value={link}
+            onInput={(e) => setLink(e.currentTarget.value)}
+          />
+          {link && !uri && (
+            <small class="missing">
+              Das ist kein Link auf eine Playlist, ein Album oder einen Podcast. In Spotify unter „Teilen“ → „Link
+              kopieren“ nehmen.
+            </small>
+          )}
+          {uri && contextName.loading && <small>Spotify wird gefragt …</small>}
+          {uri && !contextName.loading && contextName.name && (
+            <small>
+              Gefunden: <strong>{contextName.name}</strong>
+            </small>
+          )}
+          {uri && !contextName.loading && !contextName.name && (
+            <small>Den Namen verrät Spotify nicht; die Card spielt trotzdem.</small>
+          )}
+          {reassigned && <small>Die Card startet dann wieder von vorne.</small>}
+        </label>
+      ) : (
+        <label>
+          Ordner auf der SD-Karte
+          <select value={path} onChange={(e) => setPath(e.currentTarget.value)}>
+            <option value="" disabled>
+              Bitte wählen …
             </option>
-          ))}
-        </select>
-        {folders.length === 0 && <small>Auf der SD-Karte ist kein Ordner mit MP3s.</small>}
-        {reassigned && <small>Die Card startet dann wieder von vorne.</small>}
-      </label>
+            {choices.map((folder) => (
+              <option key={folder} value={folder}>
+                {folder}
+              </option>
+            ))}
+          </select>
+          {folders.length === 0 && <small>Auf der SD-Karte ist kein Ordner mit MP3s.</small>}
+          {reassigned && <small>Die Card startet dann wieder von vorne.</small>}
+        </label>
+      )}
       {(form.error || remove.error) && <p class="error">{form.error || remove.error}</p>}
       <p class="buttons">
-        <button disabled={form.busy || !name.trim() || !path}>Speichern</button>
+        <button disabled={form.busy || !name.trim() || !content || (type === 'spotify' && contextName.loading)}>
+          Speichern
+        </button>
         <button type="button" class="secondary" onClick={onCancel}>
           Abbrechen
         </button>
@@ -253,6 +318,30 @@ function CardForm({ card, folders, onDone, onCancel }) {
       )}
     </form>
   );
+}
+
+// The name of the Spotify Context at this URI, looked up at Spotify with an
+// access token from the box; known: the name the box has already.
+function useContextName(uri, known) {
+  const [result, setResult] = useState({ uri: null, name: null, loading: false });
+  useEffect(() => {
+    if (!uri) return undefined;
+    if (known) {
+      setResult({ uri, name: known, loading: false });
+      return undefined;
+    }
+    let current = true;
+    setResult({ uri, name: null, loading: true });
+    api
+      .spotifyToken()
+      .then(({ accessToken }) => contextNameOf(uri, accessToken))
+      .catch(() => null)
+      .then((name) => current && setResult({ uri, name, loading: false }));
+    return () => {
+      current = false;
+    };
+  }, [uri]);
+  return result.uri === uri ? result : { uri, name: known || null, loading: !known };
 }
 
 // Export all Cards to a file and import them again.

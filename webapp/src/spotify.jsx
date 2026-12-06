@@ -70,7 +70,14 @@ export function Spotify({ onUnauthorized }) {
       <h2>Spotify</h2>
       <p>{STATUS_TEXT[spotify.connection]}</p>
       {connected ? (
-        <Disconnect onDone={reload} />
+        <>
+          <p>
+            <small>
+              <Pairing />
+            </small>
+          </p>
+          <Disconnect onDone={reload} />
+        </>
       ) : (
         <>
           {spotify.connection === 'not-connected' && <Connect />}
@@ -140,6 +147,18 @@ function ClientId({ current, connected, onSaved }) {
   );
 }
 
+// Once, so the box can play Spotify itself: the Child's Spotify app pairs
+// with the box's Spotify Connect receiver.
+function Pairing() {
+  return (
+    <>
+      Einmalig, damit die Box selbst Spotify spielen kann: Öffne auf einem Handy im selben WLAN die Spotify-App mit
+      dem Konto deines Kindes, tippe auf das Geräte-Symbol und wähle <strong>„Sanja Box“</strong>. Danach meldet
+      sich die Box selbst an.
+    </>
+  );
+}
+
 function Guide({ redirectUri, open }) {
   return (
     <details open={open}>
@@ -161,13 +180,16 @@ function Guide({ redirectUri, open }) {
           Spotify-Kontos deines Kindes ein.
         </li>
         <li>
-          Öffne „Settings“, kopiere die <strong>Client ID</strong> und trage sie unten ein. Ein Client Secret
-          braucht die Box nicht.
+          Öffne „Settings“, kopiere die <strong>Client ID</strong> und trage sie unten ein. Das Client Secret
+          wird hier nicht eingetragen.
         </li>
         <li>
           Tippe auf „Verbinden“ und melde dich bei Spotify mit dem Konto <strong>deines Kindes</strong> an. Ist dort
           schon dein eigenes Konto angemeldet, melde es vorher ab („Nicht du?“). Dein Handy muss dabei im selben WLAN
           sein wie die Box.
+        </li>
+        <li>
+          <Pairing />
         </li>
       </ol>
     </details>

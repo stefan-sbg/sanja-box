@@ -161,13 +161,25 @@ function validSdPath(path) {
     .every((part) => part !== '' && part !== '.' && part !== '..');
 }
 
+// A Spotify playlist, album or show: "spotify:playlist:<22 base-62 characters>".
+const validSpotifyUri = (uri) => isString(uri) && /^spotify:(playlist|album|show):[0-9A-Za-z]{22}$/.test(uri);
+
+// The Content of a Card from a request; undefined if malformed or invalid.
+function contentInput(content) {
+  if (content === null || typeof content !== 'object') return undefined;
+  if (content.type === 'sd-folder' && validSdPath(content.path)) return { type: 'sd-folder', path: content.path };
+  if (content.type !== 'spotify' || !validSpotifyUri(content.uri)) return undefined;
+  const name = content.name ?? '';
+  if (!isString(name) || byteLength(name) > 128) return undefined;
+  return { type: 'spotify', uri: content.uri, name };
+}
+
 // { name, content } from a request; undefined if malformed or invalid.
 function cardInput(input) {
   if (!input || !isString(input.name)) return undefined;
-  const { content } = input;
-  if (content === null || typeof content !== 'object' || content.type !== 'sd-folder') return undefined;
-  if (input.name.length === 0 || byteLength(input.name) > 64 || !validSdPath(content.path)) return undefined;
-  return { name: input.name, content: { type: 'sd-folder', path: content.path } };
+  const content = contentInput(input.content);
+  if (!content || input.name.length === 0 || byteLength(input.name) > 64) return undefined;
+  return { name: input.name, content };
 }
 
 const sameContent = (a, b) => a.type === b.type && a.path === b.path && a.uri === b.uri;
@@ -219,7 +231,10 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
   }
 
   const tracksIn = (path) => (sd[path] ?? []).filter(isTrack);
-  const cardStatus = (card) => ({ ...card, missing: tracksIn(card.content.path).length === 0 });
+  const cardStatus = (card) => ({
+    ...card,
+    missing: card.content.type === 'sd-folder' && tracksIn(card.content.path).length === 0,
+  });
   const findCard = (uid) => cards.find((c) => c.uid === uid);
   function learningNow() {
     if (learning.state !== 'off' && now() - learningSince >= LEARNING_MS) learning = { state: 'off' };
@@ -380,6 +395,8 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       });
       return json(200, { url: `https://accounts.spotify.com/authorize?${query}` });
     },
+    'GET /api/spotify/token': () =>
+      spotify.connected ? json(200, { accessToken: 'mock-access-token' }) : error(409, 'not-connected'),
     'GET /api/cards': () => json(200, { cards: cards.map(cardStatus) }),
     'GET /api/cards/learning': () => json(200, learningNow()),
     'POST /api/cards/learning': () => {

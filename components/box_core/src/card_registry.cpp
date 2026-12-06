@@ -1,6 +1,7 @@
 #include "card_registry.hpp"
 
 #include <algorithm>
+#include <cctype>
 
 namespace sanja {
 
@@ -26,9 +27,26 @@ bool isValidSdPath(const std::string& path) {
     return true;
 }
 
+constexpr std::size_t kSpotifyIdLength = 22;
+constexpr std::size_t kMaxContextNameLength = 128;  // bytes of UTF-8
+
+// "spotify:playlist:<id>", "spotify:album:<id>" or "spotify:show:<id>",
+// with a base-62 id of 22 characters.
+bool isValidSpotifyUri(const std::string& uri) {
+    for (const char* prefix : {"spotify:playlist:", "spotify:album:", "spotify:show:"}) {
+        const std::string type(prefix);
+        if (uri.compare(0, type.size(), type) != 0) continue;
+        const std::string id = uri.substr(type.size());
+        return id.size() == kSpotifyIdLength &&
+               std::all_of(id.begin(), id.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)); });
+    }
+    return false;
+}
+
 bool isValidContent(const Content& content) {
     if (const auto* folder = std::get_if<SdFolder>(&content)) return isValidSdPath(folder->path);
-    return false;  // Spotify Contexts cannot be assigned yet
+    const auto& context = std::get<SpotifyContext>(content);
+    return isValidSpotifyUri(context.uri) && context.name.size() <= kMaxContextNameLength;
 }
 
 }  // namespace

@@ -32,6 +32,10 @@ public:
         Power* power = nullptr;
         // Spotify's accounts service; without it, connecting always fails.
         SpotifyAccounts* spotifyAccounts = nullptr;
+        // The box's Spotify Connect receiver and the Spotify Web API; without
+        // them, Cards with a Spotify Context flash red.
+        SpotifyReceiver* spotifyReceiver = nullptr;
+        SpotifyWebApi* spotifyWebApi = nullptr;
     };
 
     // The Cards and the configuration (Parent Accounts, sessions, Wi-Fi
@@ -106,6 +110,15 @@ public:
     // expired; nothing if not connected or Spotify cannot be reached. May
     // block for a token request.
     std::optional<std::string> spotifyAccessToken();
+    // The same without blocking, for tasks that must not hold the core
+    // while Spotify answers (the Spotify Web API adapter): a valid access
+    // token, or else the refresh request to send to Spotify's accounts
+    // service themselves, handing the answer back with
+    // spotifyRefreshAnswered(). Nothing to refresh when not connected.
+    std::optional<std::string> spotifyValidAccessToken() const;
+    std::optional<SpotifyConnection> spotifyRefreshRequest() const;
+    // Ignored if the connection has changed since the request was taken.
+    void spotifyRefreshAnswered(const SpotifyConnection& request, const SpotifyTokenGrant& grant);
     // Cards.
     // Every known Card, in the order they were added, and whether its
     // Content is missing. Reads the SD card.

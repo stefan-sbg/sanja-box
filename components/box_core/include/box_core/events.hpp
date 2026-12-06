@@ -85,9 +85,33 @@ struct BatteryMeasured {
     std::uint16_t millivolts;
 };
 
+// The Spotify Web API started the Context on the box (SpotifyWebApi port).
+struct SpotifyStarted {
+    std::uint32_t playId;
+};
+
+// The Context could not be started: no device, Spotify refused or could not
+// be reached.
+struct SpotifyStartFailed {
+    std::uint32_t playId;
+};
+
+// The Spotify Connect receiver plays this track of the Context (0 = first,
+// in the Context's order), this far in; reported when a track starts and
+// now and then while it plays. durationMs is 0 while unknown.
+struct SpotifyTrackPlaying {
+    std::uint32_t trackIndex;
+    std::uint32_t elapsedMs;
+    std::uint32_t durationMs;
+};
+
+// The receiver played the Context's last track to its end.
+struct SpotifyContextEnded {};
+
 using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, ButtonPressed, ButtonReleased,
                            TrackProgress, EncoderTurned, HeadphonesPlugged, HeadphonesUnplugged, NetworkConnected,
                            NetworkConnectFailed, NetworkDisconnected, EncoderPressed, EncoderReleased,
-                           BatteryMeasured>;
+                           BatteryMeasured, SpotifyStarted, SpotifyStartFailed, SpotifyTrackPlaying,
+                           SpotifyContextEnded>;
 
 }  // namespace sanja

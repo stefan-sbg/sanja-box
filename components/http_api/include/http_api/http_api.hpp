@@ -79,6 +79,7 @@ private:
     HttpResponse authorizeSpotify(const Call& call);
     HttpResponse spotifyCallback(const Call& call);
     HttpResponse disconnectSpotify(const Call& call);
+    HttpResponse getSpotifyToken(const Call& call);
     HttpResponse getCards(const Call& call);
     HttpResponse putCard(const Call& call);
     HttpResponse deleteCard(const Call& call);

@@ -1514,6 +1514,89 @@
       ]
     },
     {
+      "name": "A Card is assigned a Spotify Context with its name",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" }, "missing": false } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/DEADBEEF", "body": { "name": "Sams", "content": { "type": "spotify", "uri": "spotify:show:5CfCWKI5pZ28U0uOzXkDHe" } } },
+          "response": { "status": 201, "body": { "uid": "DEADBEEF", "name": "Sams", "content": { "type": "spotify", "uri": "spotify:show:5CfCWKI5pZ28U0uOzXkDHe", "name": "" }, "missing": false } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [{ "uid": "04112233445566", "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" }, "missing": false }, { "uid": "DEADBEEF", "name": "Sams", "content": { "type": "spotify", "uri": "spotify:show:5CfCWKI5pZ28U0uOzXkDHe", "name": "" }, "missing": false }] } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/export" },
+          "response": { "status": 200, "body": { "format": "sanja-box-cards", "version": 1, "cards": [{ "uid": "04112233445566", "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" } }, { "uid": "DEADBEEF", "name": "Sams", "content": { "type": "spotify", "uri": "spotify:show:5CfCWKI5pZ28U0uOzXkDHe", "name": "" } }] } }
+        }
+      ]
+    },
+    {
+      "name": "Only Spotify playlists, albums and shows can be assigned, as spotify: URIs",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Lied", "content": { "type": "spotify", "uri": "spotify:track:4aawyAB9vmqN3uQ7FjRGTy" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Lieder", "content": { "type": "spotify", "uri": "https://open.spotify.com/playlist/37i9dQZF1DX0XUsuxWHRQd" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Lieder", "content": { "type": "spotify" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [] } }
+        }
+      ]
+    },
+    {
+      "name": "The Web App gets a Spotify access token to look up Context names",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/spotify/token", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/token" },
+          "response": { "status": 409, "body": { "error": "not-connected" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/token" },
+          "response": { "status": 200, "body": { "accessToken": "$string" } }
+        }
+      ]
+    },
+    {
       "name": "Unknown API paths are not found",
       "steps": [
         {

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <mutex>
 #include <string>
 
 #include <driver/i2s_std.h>
@@ -24,6 +25,8 @@
 // track plays it posts TrackProgress about twice a second. A track can start
 // at an offset (a Card's Position). stop() waits until the decoder task has
 // closed the file, so the Box Core can delete it right after.
+// It is also the one output stage for Spotify: the Spotify Connect receiver
+// writes its PCM through writePcm(), so the volume applies the same way.
 class AudioPlayer : public sanja::Player {
 public:
     using EventSink = void (*)(const sanja::Event& event);
@@ -38,6 +41,11 @@ public:
     // Volume level 0..sanja::kMaxVolume; applies from the next decoded frame.
     // May be called from any task.
     void setVolume(std::uint8_t volume);
+
+    // Plays PCM from another source (Spotify): interleaved 16-bit stereo at
+    // hz, scaled in place by the volume. Blocks until I2S has taken it.
+    // Only while no SD track plays; may be called from any task.
+    void writePcm(std::int16_t* pcm, std::size_t frames, int hz);
 
 private:
     static constexpr std::size_t kMaxPathLength = 256;
@@ -61,6 +69,8 @@ private:
     void closeTrack();
     // Decodes one frame and writes it to I2S; false when the track is over.
     bool decodeFrame();
+    // Scales by the volume and writes to I2S at hz.
+    void output(std::int16_t* pcm, std::size_t frames, int hz);
     void refill();
     void setSampleRate(int hz);
     void trackEnded();
@@ -72,6 +82,7 @@ private:
     i2s_chan_handle_t tx_ = nullptr;
     int sampleRate_ = 44100;
     std::atomic<std::int32_t> gainQ15_{0};  // PCM scale factor, 32768 = 1.0
+    std::mutex output_;  // the I2S channel and its sample rate
 
     // Decoder task state
     mp3dec_t* decoder_ = nullptr;

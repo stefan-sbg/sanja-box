@@ -269,7 +269,9 @@ function Jetzt({ onUnauthorized }) {
           <dd>
             {status.track.name}
             <small>
-              Titel {status.track.number} von {status.track.count}
+              {/* A Spotify Context does not tell its length: count 0. */}
+              Titel {status.track.number}
+              {status.track.count > 0 && ` von ${status.track.count}`}
               {status.track.durationMs > 0 &&
                 ` · ${formatTime(status.track.elapsedMs)} / ${formatTime(status.track.durationMs)}`}
             </small>

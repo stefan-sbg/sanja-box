@@ -240,6 +240,32 @@ code.copy {
   -webkit-user-select: all;
 }
 
+/* A choice between a few options, e.g. what a Card plays. */
+fieldset.choice {
+  margin: 0 0 0.8rem;
+  padding: 0;
+  border: 0;
+}
+
+fieldset.choice legend {
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+fieldset.choice label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.4rem;
+  font-weight: normal;
+}
+
+fieldset.choice input {
+  display: inline;
+  width: auto;
+  margin: 0;
+}
+
 /* SD section */
 .folders,
 .files {
