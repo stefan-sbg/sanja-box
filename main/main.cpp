@@ -71,7 +71,6 @@ Wifi wifi;
 WebServer webServer;
 std::mutex coreMutex;
 BatteryGauge batteryGauge;
-PowerSwitch powerSwitch{portExpander, ledRing};
 sanja::BoxCore* runningCore = nullptr;
 // Before restarting into a new firmware, pause and keep the Position, as
 // when the Card is taken off; the reader finds the Card again after the
@@ -82,6 +81,13 @@ OtaSlot otaSlot([] {
     runningCore->handle(sanja::CardRemoved{});
 });
 OtaRunningImage runningImage;
+// After a firmware update: the new image stays only if it can keep its
+// data and serve the Web App (so a Parent can update again), and then
+// runs stably for a while; otherwise the box returns to the old image.
+sanja::BootConfirmation bootConfirmation{runningImage};
+// Waking from deep sleep boots afresh: an image that passed its self-check
+// is kept before the box sleeps, or the bootloader would roll it back.
+PowerSwitch powerSwitch{portExpander, ledRing, [] { bootConfirmation.poweringOff(); }};
 
 void postEvent(const sanja::Event& event) {
     if (xQueueSend(events, &event, 0) != pdTRUE) {
@@ -203,10 +209,6 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "battery measurement did not start");
     }
 
-    // After a firmware update: the new image stays only if it can keep its
-    // data and serve the Web App (so a Parent can update again), and then
-    // runs stably for a while; otherwise the box returns to the old image.
-    static sanja::BootConfirmation bootConfirmation(runningImage);
 #ifdef CONFIG_SANJA_ROLLBACK_TEST
     const bool rollbackTest = true;
 #else

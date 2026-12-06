@@ -37,6 +37,7 @@ void PowerSwitch::powerOff() {
     expander_.setOutput(board::kChannelSpeakerAmpEnable, false);
     expander_.setOutput(board::kChannelPeripheralPower, true);  // high = off
     vTaskDelay(pdMS_TO_TICKS(200));
+    if (beforeSleep_) beforeSleep_();
     sleep(expander_);
 }
 

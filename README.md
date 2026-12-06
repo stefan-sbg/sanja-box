@@ -155,7 +155,9 @@ Card that is playing is paused and its Position saved before the restart.
   invalid and restarts into the previous image; a crash or watchdog reset
   before it is confirmed makes the bootloader return to the previous image
   (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). The Web App then reports that
-  the box runs the old version again.
+  the box runs the old version again. Powering off (long press, critical
+  battery, auto-off) within those 30 s keeps an image that has passed its
+  self-check, since waking from deep sleep boots afresh.
 - **Testing the rollback.** Build an image with "Build a deliberately broken
   image (rollback test)" enabled under "Sanja Box" in menuconfig and install
   it from the Web App: the box must come back with the previous version.

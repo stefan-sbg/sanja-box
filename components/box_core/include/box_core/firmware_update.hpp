@@ -101,6 +101,11 @@ public:
     void selfCheck(bool passed, std::uint32_t nowMs);
     // Called regularly with the time since boot.
     void tick(std::uint32_t nowMs);
+    // The box is about to power off (deep sleep). Waking boots it afresh,
+    // which the bootloader would take for a reset of an unconfirmed image:
+    // once the self-check has passed, the image is kept now. Before the
+    // self-check nothing is known about it, so nothing is decided.
+    void poweringOff();
 
 private:
     RunningImage& image_;
