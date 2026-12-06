@@ -94,71 +94,100 @@ HttpResponse loggedIn(int status, const SessionResult& result, const std::string
 
 }  // namespace
 
-bool HttpApi::handles(const std::string& path) { return path.rfind("/api/", 0) == 0; }
+// What a resource handler gets: the request and, if its session is valid,
+// the Parent it belongs to.
+struct HttpApi::Call {
+    const HttpRequest& request;
+    const std::optional<std::string>& parent;
+};
+
+namespace {
+
+struct Route {
+    const char* method;
+    const char* path;
+    bool needsLogin;
+    HttpResponse (HttpApi::*handler)(const HttpApi::Call&);
+};
+
+}  // namespace
 
 HttpResponse HttpApi::handle(const HttpRequest& request) {
+    // Every call except session state, login and first run needs a login.
+    static const Route kRoutes[] = {
+        {"GET", "/api/session", false, &HttpApi::getSession},
+        {"POST", "/api/session", false, &HttpApi::login},
+        {"DELETE", "/api/session", true, &HttpApi::logout},
+        {"POST", "/api/session/first-run", false, &HttpApi::firstRun},
+        {"GET", "/api/wifi", true, &HttpApi::getWifi},
+        {"POST", "/api/wifi/networks", true, &HttpApi::addNetwork},
+    };
+
     const std::string path = request.path.substr(0, request.path.find('?'));
-    const std::string& method = request.method;
-    const std::optional<std::string> parent = core_.parentOfSession(sessionToken(request.cookie));
+    for (const Route& route : kRoutes) {
+        if (request.method != route.method || path != route.path) continue;
+        const std::optional<std::string> parent = core_.parentOfSession(sessionToken(request.cookie));
+        if (route.needsLogin && !parent) return unauthorized();
+        return (this->*route.handler)(Call{request, parent});
+    }
+    return notFound();
+}
 
-    // --- Public: session state, login and first run ---
-    if (path == "/api/session" && method == "GET") {
-        Json body(cJSON_CreateObject());
-        cJSON_AddBoolToObject(body.get(), "firstRun", core_.isFirstRun());
-        cJSON_AddBoolToObject(body.get(), "loggedIn", parent.has_value());
-        if (parent) cJSON_AddStringToObject(body.get(), "parent", parent->c_str());
-        return json(200, body);
-    }
-    if (path == "/api/session" && method == "POST") {
-        const Json body = parseObject(request.body);
-        const auto name = field(body, "name");
-        const auto password = field(body, "password");
-        if (!name || !password) return invalid();
-        const SessionResult result = core_.login(*name, *password);
-        if (result.outcome != SessionResult::Outcome::Ok) return error(401, "wrong-credentials");
-        return loggedIn(200, result, *name);
-    }
-    if (path == "/api/session/first-run" && method == "POST") {
-        const Json body = parseObject(request.body);
-        const auto name = field(body, "name");
-        const auto password = field(body, "password");
-        if (!core_.isFirstRun()) return error(409, "already-set-up");
-        if (!name || !password) return invalid();
-        const SessionResult result = core_.createFirstParent(*name, *password);
-        switch (result.outcome) {
-            case SessionResult::Outcome::Ok: return loggedIn(201, result, *name);
-            case SessionResult::Outcome::AlreadySetUp: return error(409, "already-set-up");
-            default: return invalid();
-        }
-    }
+HttpResponse HttpApi::getSession(const Call& call) {
+    Json body(cJSON_CreateObject());
+    cJSON_AddBoolToObject(body.get(), "firstRun", core_.isFirstRun());
+    cJSON_AddBoolToObject(body.get(), "loggedIn", call.parent.has_value());
+    if (call.parent) cJSON_AddStringToObject(body.get(), "parent", call.parent->c_str());
+    return json(200, body);
+}
 
-    // --- Everything else needs a session ---
-    const bool known = (path == "/api/session" && method == "DELETE") || (path == "/api/wifi" && method == "GET") ||
-                       (path == "/api/wifi/networks" && method == "POST");
-    if (!known) return notFound();
-    if (!parent) return unauthorized();
+HttpResponse HttpApi::login(const Call& call) {
+    const Json body = parseObject(call.request.body);
+    const auto name = field(body, "name");
+    const auto password = field(body, "password");
+    if (!name || !password) return invalid();
+    const SessionResult result = core_.login(*name, *password);
+    if (result.outcome != SessionResult::Outcome::Ok) return error(401, "wrong-credentials");
+    return loggedIn(200, result, *name);
+}
 
-    if (path == "/api/session") {
-        core_.logout(sessionToken(request.cookie));
-        HttpResponse response = noContent();
-        response.setCookie = kClearCookie;
-        return response;
+HttpResponse HttpApi::logout(const Call& call) {
+    core_.logout(sessionToken(call.request.cookie));
+    HttpResponse response = noContent();
+    response.setCookie = kClearCookie;
+    return response;
+}
+
+HttpResponse HttpApi::firstRun(const Call& call) {
+    if (!core_.isFirstRun()) return error(409, "already-set-up");
+    const Json body = parseObject(call.request.body);
+    const auto name = field(body, "name");
+    const auto password = field(body, "password");
+    if (!name || !password) return invalid();
+    const SessionResult result = core_.createFirstParent(*name, *password);
+    switch (result.outcome) {
+        case SessionResult::Outcome::Ok: return loggedIn(201, result, *name);
+        case SessionResult::Outcome::AlreadySetUp: return error(409, "already-set-up");
+        default: return invalid();
     }
-    if (path == "/api/wifi") {
-        const NetworkStatus status = core_.networkStatus();
-        Json body(cJSON_CreateObject());
-        cJSON* networks = cJSON_AddArrayToObject(body.get(), "networks");
-        for (const auto& ssid : core_.savedNetworks()) {
-            cJSON* network = cJSON_CreateObject();
-            cJSON_AddStringToObject(network, "ssid", ssid.c_str());
-            cJSON_AddItemToArray(networks, network);
-        }
-        cJSON_AddStringToObject(body.get(), "state", networkStateName(status.state));
-        cJSON_AddBoolToObject(body.get(), "accessPoint", status.setupAccessPointOpen);
-        return json(200, body);
+}
+
+HttpResponse HttpApi::getWifi(const Call&) {
+    const NetworkStatus status = core_.networkStatus();
+    Json body(cJSON_CreateObject());
+    cJSON* networks = cJSON_AddArrayToObject(body.get(), "networks");
+    for (const auto& ssid : core_.savedNetworks()) {
+        cJSON* network = cJSON_CreateObject();
+        cJSON_AddStringToObject(network, "ssid", ssid.c_str());
+        cJSON_AddItemToArray(networks, network);
     }
-    // POST /api/wifi/networks
-    const Json body = parseObject(request.body);
+    cJSON_AddStringToObject(body.get(), "state", networkStateName(status.state));
+    cJSON_AddBoolToObject(body.get(), "accessPoint", status.setupAccessPointOpen);
+    return json(200, body);
+}
+
+HttpResponse HttpApi::addNetwork(const Call& call) {
+    const Json body = parseObject(call.request.body);
     const auto ssid = field(body, "ssid");
     const auto password = field(body, "password");
     if (!ssid || !password) return invalid();

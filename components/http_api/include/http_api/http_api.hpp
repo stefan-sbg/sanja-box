@@ -31,12 +31,19 @@ class HttpApi {
 public:
     explicit HttpApi(BoxCore& core) : core_(core) {}
 
-    // True for paths this API answers (everything under /api/).
-    static bool handles(const std::string& path);
-
     HttpResponse handle(const HttpRequest& request);
 
+    struct Call;
+
 private:
+    // Resources; the route table in handle() maps requests to them.
+    HttpResponse getSession(const Call& call);
+    HttpResponse login(const Call& call);
+    HttpResponse logout(const Call& call);
+    HttpResponse firstRun(const Call& call);
+    HttpResponse getWifi(const Call& call);
+    HttpResponse addNetwork(const Call& call);
+
     BoxCore& core_;
 };
 
