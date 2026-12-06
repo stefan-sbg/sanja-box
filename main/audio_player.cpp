@@ -1,14 +1,15 @@
 #include "audio_player.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include <esp_check.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
-#include <sdkconfig.h>
 
 #include "board.hpp"
+#include "box_core/settings.hpp"
 
 namespace {
 
@@ -20,6 +21,9 @@ constexpr UBaseType_t kCommandQueueLength = 4;
 constexpr std::uint32_t kTaskStackBytes = 32 * 1024;
 constexpr UBaseType_t kTaskPriority = 5;
 constexpr BaseType_t kTaskCore = 1;
+// The volume scale spans this many decibels from level 1 to full scale, so
+// each step sounds about equally louder.
+constexpr float kVolumeRangeDb = 30.0f;
 // Often enough that a Card placed again after a power cycle continues
 // within about a second of where it was removed.
 constexpr std::uint32_t kProgressEveryMs = 500;
@@ -93,6 +97,17 @@ void AudioPlayer::play(const std::string& trackPath, std::uint32_t playId, std::
 void AudioPlayer::pause() { send(Command{Command::Type::Pause, 0, 0, {}}); }
 void AudioPlayer::resume() { send(Command{Command::Type::Resume, 0, 0, {}}); }
 void AudioPlayer::stop() { send(Command{Command::Type::Stop, 0, 0, {}}); }
+
+void AudioPlayer::setVolume(std::uint8_t volume) {
+    std::int32_t gain = 0;
+    if (volume >= sanja::kMaxVolume) {
+        gain = 32768;
+    } else if (volume > 0) {
+        const float db = kVolumeRangeDb * (static_cast<float>(volume) / sanja::kMaxVolume - 1.0f);
+        gain = static_cast<std::int32_t>(32768.0f * std::pow(10.0f, db / 20.0f));
+    }
+    gainQ15_.store(gain, std::memory_order_relaxed);
+}
 
 void AudioPlayer::send(const Command& command) {
     // The decoder task drains the queue at least once per frame (~26 ms).
@@ -280,9 +295,9 @@ bool AudioPlayer::decodeFrame() {
                 pcm_[2 * i + 1] = pcm_[i];
             }
         }
-        // Fixed gain until the Volume Policy (ticket #22) sets the volume.
+        const std::int32_t gain = gainQ15_.load(std::memory_order_relaxed);
         for (std::size_t i = 0; i < frames * 2; ++i) {
-            pcm_[i] = static_cast<std::int16_t>(pcm_[i] * CONFIG_SANJA_AUDIO_GAIN_PERCENT / 100);
+            pcm_[i] = static_cast<std::int16_t>((pcm_[i] * gain) >> 15);
         }
         std::size_t written = 0;
         i2s_channel_write(tx_, pcm_, frames * 2 * sizeof(std::int16_t), &written, portMAX_DELAY);

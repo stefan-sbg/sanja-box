@@ -11,10 +11,13 @@
 #include <freertos/queue.h>
 
 #include "board.hpp"
+#include "audio_output.hpp"
 #include "audio_player.hpp"
 #include "box_core/box_core.hpp"
 #include "buttons.hpp"
 #include "card_reader.hpp"
+#include "encoder.hpp"
+#include "headphone_jack.hpp"
 #include "led_ring.hpp"
 #include "nvs_storage.hpp"
 #include "port_expander.hpp"
@@ -41,6 +44,9 @@ CardReader cardReader;
 SdCard sdCard;
 AudioPlayer audioPlayer;
 Buttons buttons;
+AudioOut audioOut{audioPlayer, portExpander};
+HeadphoneJack headphoneJack{portExpander};
+Encoder encoder;
 SystemClock systemClock;
 NvsStorage nvsStorage;
 
@@ -57,7 +63,7 @@ extern "C" void app_main(void) {
 
     // Peripheral power is active low on the ESPuino Complete; the RC522, the
     // LED ring and the SD card need it. Keep the speaker amp off until the
-    // audio output runs.
+    // Box Core switches it on.
     ESP_ERROR_CHECK(portExpander.init());
     ESP_ERROR_CHECK(portExpander.setOutput(board::kChannelSpeakerAmpEnable, false));
     ESP_ERROR_CHECK(portExpander.setOutput(board::kChannelPeripheralPower, false));
@@ -67,17 +73,20 @@ extern "C" void app_main(void) {
 
     // Without an SD card the box still runs; SD Folders then play nothing.
     sdCard.mount();
-    if (audioPlayer.start(postEvent) == ESP_OK) {
-        // Speaker on for now; headphone detection (ticket #22) will switch it.
-        ESP_ERROR_CHECK(portExpander.setOutput(board::kChannelSpeakerAmpEnable, true));
-    } else {
+    if (audioPlayer.start(postEvent) != ESP_OK) {
         ESP_LOGE(kTag, "audio player did not start");
     }
 
     // Without NVS the box still plays; Positions are then not remembered.
     if (nvsStorage.init() != ESP_OK) ESP_LOGE(kTag, "NVS storage did not start");
 
-    static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer, nvsStorage}, seedCards());
+    static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer, audioOut, nvsStorage}, seedCards());
+    // Headphones plugged in at boot are reported before Booted, so the
+    // speaker never comes on.
+    if (headphoneJack.init() != ESP_OK) {
+        ESP_LOGE(kTag, "cannot read headphone detection");
+    }
+    if (headphoneJack.plugged()) core.handle(sanja::HeadphonesPlugged{});
     core.handle(sanja::Booted{});
 
     if (cardReader.start(postEvent) != ESP_OK) {
@@ -85,6 +94,12 @@ extern "C" void app_main(void) {
     }
     if (buttons.start(portExpander, postEvent) != ESP_OK) {
         ESP_LOGE(kTag, "buttons did not start");
+    }
+    if (headphoneJack.start(postEvent) != ESP_OK) {
+        ESP_LOGE(kTag, "headphone detection did not start");
+    }
+    if (encoder.start(postEvent) != ESP_OK) {
+        ESP_LOGE(kTag, "encoder did not start");
     }
 
     // The image booted far enough to run the core: keep it (OTA rollback).

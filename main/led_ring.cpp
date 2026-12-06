@@ -42,6 +42,12 @@ void LedRing::setProgress(std::uint16_t perMille) {
     if (pattern_ == LedPattern::Progress) dirty_ = true;
 }
 
+void LedRing::setVolumeLevel(std::uint8_t volume, std::uint8_t maxVolume) {
+    volume_ = volume;
+    maxVolume_ = maxVolume;
+    if (pattern_ == LedPattern::Volume) dirty_ = true;
+}
+
 void LedRing::render(std::uint32_t nowMs) {
     if (strip_ == nullptr) return;
     if (!patternStarted_) {
@@ -62,6 +68,9 @@ void LedRing::render(std::uint32_t nowMs) {
             break;
         case LedPattern::Progress:
             if (dirty_) drawProgress();
+            break;
+        case LedPattern::Volume:
+            if (dirty_) drawVolume();
             break;
         case LedPattern::Off:
         case LedPattern::Idle:
@@ -97,5 +106,19 @@ void LedRing::drawProgress() {
         const std::uint32_t start = i * 255;
         const std::uint32_t level = litScaled >= start + 255 ? 255 : (litScaled > start ? litScaled - start : 0);
         led_strip_set_pixel(strip_, i, 0, scale(level * 60 / 255), scale(level));
+    }
+}
+
+// A bar around the ring: all LEDs lit = the active limit. Any volume above
+// silence lights at least one LED.
+void LedRing::drawVolume() {
+    std::uint32_t lit = maxVolume_ == 0 ? 0 : (volume_ * kLedCount + maxVolume_ - 1) / maxVolume_;
+    if (lit > kLedCount) lit = kLedCount;
+    for (std::uint32_t i = 0; i < kLedCount; ++i) {
+        if (i < lit) {
+            led_strip_set_pixel(strip_, i, scale(40), scale(120), scale(255));
+        } else {
+            led_strip_set_pixel(strip_, i, 0, 0, 0);
+        }
     }
 }

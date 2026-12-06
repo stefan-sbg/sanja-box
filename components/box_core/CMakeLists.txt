@@ -7,6 +7,7 @@ set(BOX_CORE_SOURCES
     src/led_presenter.cpp
     src/playback.cpp
     src/position_keeper.cpp
+    src/volume_policy.cpp
 )
 
 if(ESP_PLATFORM)

@@ -3,31 +3,36 @@
 #include "card_registry.hpp"
 #include "led_presenter.hpp"
 #include "playback.hpp"
+#include "volume_policy.hpp"
 
 namespace sanja {
 
 namespace {
 constexpr std::uint32_t kBootAnimationMs = 1500;
 constexpr std::uint32_t kCardFlashMs = 600;
+constexpr std::uint32_t kVolumeShownMs = 2000;  // after the last encoder turn
 }  // namespace
 
 struct BoxCore::Impl {
-    Impl(Ports ports, std::vector<Card> knownCards)
+    Impl(Ports ports, std::vector<Card> knownCards, const Settings& settings)
         : ports(ports),
           cardRegistry(std::move(knownCards)),
           ledPresenter(ports.led),
-          playback(ports.sdFiles, ports.player, ports.storage) {}
+          playback(ports.sdFiles, ports.player, ports.storage),
+          volumePolicy(ports.audioOutput, settings.volume) {}
 
     Ports ports;
     CardRegistry cardRegistry;
     LedPresenter ledPresenter;
     Playback playback;
+    VolumePolicy volumePolicy;
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
     void on(const Booted&) {
         ledPresenter.overlay(LedPattern::Boot, now(), kBootAnimationMs);
         ledPresenter.setBase(LedPattern::Idle);
+        volumePolicy.boot();
     }
     void on(const CardPlaced& e) {
         const Card* card = cardRegistry.find(e.uid);
@@ -57,6 +62,13 @@ struct BoxCore::Impl {
         showPlayback();
     }
 
+    void on(const EncoderTurned& e) {
+        volumePolicy.turn(e.detents);
+        ledPresenter.overlayVolume(volumePolicy.volume(), volumePolicy.limit(), now(), kVolumeShownMs);
+    }
+    void on(const HeadphonesPlugged&) { volumePolicy.setHeadphones(true); }
+    void on(const HeadphonesUnplugged&) { volumePolicy.setHeadphones(false); }
+
     // The ring shows the track progress while a track is playing or paused.
     void showPlayback() {
         ledPresenter.setProgress(playback.progressPerMille());
@@ -64,8 +76,8 @@ struct BoxCore::Impl {
     }
 };
 
-BoxCore::BoxCore(Ports ports, std::vector<Card> knownCards)
-    : impl_(new Impl(ports, std::move(knownCards))) {}
+BoxCore::BoxCore(Ports ports, std::vector<Card> knownCards, Settings settings)
+    : impl_(new Impl(ports, std::move(knownCards), settings)) {}
 
 BoxCore::~BoxCore() = default;
 

@@ -14,15 +14,21 @@ it again resumes, a different Card switches, and playback stops at the end of
 the folder. Each Card's Position (track and offset) is kept in NVS, so a Card
 continues where it stopped, also after a power cycle; once its Content has
 ended it starts from the beginning. Known Cards are a hard-coded seed in
-[main/seed_cards.hpp](main/seed_cards.hpp). The volume is fixed (menuconfig
-"Sanja Box" > audio gain) until the encoder can change it.
+[main/seed_cards.hpp](main/seed_cards.hpp). Turning the encoder changes the
+volume (0..30, starting at 12) and shows it on the ring for two seconds. The
+speaker is limited to 24 and headphones to 16; plugging in headphones switches
+the speaker off and clamps the volume, unplugging switches the speaker back on.
+These defaults live in
+[components/box_core/include/box_core/settings.hpp](components/box_core/include/box_core/settings.hpp)
+until the Web App sets them. Encoder direction and counts per detent are in
+menuconfig ("Sanja Box").
 
 ## Layout
 
 | Path | What |
 | --- | --- |
 | `components/box_core/` | **Box Core**: all behaviour, no ESP-IDF dependencies. Events in (`handle(Event)`), commands out through ports (`include/box_core/ports.hpp`). |
-| `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, SD card, MP3 audio player) and the task that feeds events to the core. |
+| `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output) and the task that feeds events to the core. |
 | `components/minimp3/` | [minimp3](https://github.com/lieff/minimp3) MP3 decoder (CC0), vendored unchanged. |
 | `test/host/` | Host unit tests (GoogleTest) that drive the Box Core through events and assert on fake ports. |
 | `partitions.csv` | 16 MB flash: NVS, two OTA slots (4 MB each), LittleFS. |

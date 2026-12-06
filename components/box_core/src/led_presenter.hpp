@@ -18,6 +18,8 @@ public:
     void setProgress(std::uint16_t perMille);
     void overlay(LedPattern pattern, std::uint32_t nowMs, std::uint32_t durationMs);
     void tick(std::uint32_t nowMs);
+    // Shows the volume (out of maxVolume) as an overlay.
+    void overlayVolume(std::uint8_t volume, std::uint8_t maxVolume, std::uint32_t nowMs, std::uint32_t durationMs);
 
 private:
     struct Overlay {

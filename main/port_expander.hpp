@@ -4,7 +4,7 @@
 #include <esp_err.h>
 
 // PCA9555 port expander: switches the peripheral power line and the speaker
-// amp, and reads the buttons.
+// amp, and reads the buttons and headphone detection.
 class PortExpander {
 public:
     esp_err_t init();

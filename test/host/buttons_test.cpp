@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "box_core/box_core.hpp"
+#include "fake_audio_output.hpp"
 #include "fake_playback.hpp"
 
 namespace sanja {
@@ -32,8 +33,9 @@ protected:
     FakeClock clock;
     FakeSdFiles sd;
     FakePlayer player;
+    FakeAudioOutput audio;
     FakeStorage storage;
-    BoxCore core{BoxCore::Ports{led, clock, sd, player, storage}, {Card{kBoboUid, "Bobo", SdFolder{"/bobo"}}}};
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage}, {Card{kBoboUid, "Bobo", SdFolder{"/bobo"}}}};
 
     void SetUp() override {
         sd.folders["/bobo"] = {file("1.mp3"), file("2.mp3"), file("3.mp3")};

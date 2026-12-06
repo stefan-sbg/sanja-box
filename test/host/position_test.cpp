@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "box_core/box_core.hpp"
+#include "fake_audio_output.hpp"
 #include "fake_playback.hpp"
 
 namespace sanja {
@@ -36,6 +37,7 @@ protected:
     FakeClock clock;
     FakeSdFiles sd;
     FakePlayer player;
+    FakeAudioOutput audio;
     FakeStorage storage;
     std::unique_ptr<BoxCore> core;
 
@@ -46,7 +48,7 @@ protected:
     }
 
     void powerOn() {
-        core = std::make_unique<BoxCore>(BoxCore::Ports{led, clock, sd, player, storage},
+        core = std::make_unique<BoxCore>(BoxCore::Ports{led, clock, sd, player, audio, storage},
                                          std::vector<Card>{Card{kBoboUid, "Bobo", SdFolder{"/bobo"}},
                                                            Card{kPippiUid, "Pippi", SdFolder{"/pippi"}}});
         core->handle(Booted{});
