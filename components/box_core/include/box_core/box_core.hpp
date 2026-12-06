@@ -31,7 +31,8 @@ public:
     };
 
     // knownCards seeds the Card Registry. The configuration (Parent
-    // Accounts, sessions, Wi-Fi networks) is loaded from Storage.
+    // Accounts, sessions, Wi-Fi networks) is loaded from Storage, and so are
+    // the Settings; settings are the defaults until a Parent saves others.
     BoxCore(Ports ports, std::vector<Card> knownCards, Settings settings = {});
     ~BoxCore();
     BoxCore(const BoxCore&) = delete;
@@ -56,6 +57,14 @@ public:
     AddNetworkOutcome addNetwork(const std::string& ssid, const std::string& password);
     std::vector<std::string> savedNetworks() const;
     NetworkStatus networkStatus() const;
+
+    // Settings ("Einstellungen").
+    Settings settings() const;
+    // Validates the Settings, saves them and applies them at once.
+    UpdateSettingsOutcome updateSettings(const Settings& settings);
+    // The battery's charge, 0..100 per cent; nothing before the first
+    // measurement.
+    std::optional<std::uint8_t> batteryPercent() const;
 
 private:
     struct Impl;

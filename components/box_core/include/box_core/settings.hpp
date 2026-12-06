@@ -21,11 +21,26 @@ struct PowerSettings {
     std::uint16_t autoOffMinutes = 10;
 };
 
-// What a Parent configures about the box. Defaults for now; the Web App sets
-// them later.
+// The LED ring.
+struct LedSettings {
+    // Brightness in per cent of the ring's maximum brightness (menuconfig),
+    // 1..100.
+    std::uint8_t brightnessPercent = 100;
+};
+
+// What a Parent configures about the box in the Web App ("Einstellungen").
+// The Box Core validates changes, keeps them in Storage and applies them at
+// once.
 struct Settings {
     VolumeSettings volume;
     PowerSettings power;
+    LedSettings led;
+};
+
+// Outcome of changing the Settings.
+enum class UpdateSettingsOutcome {
+    Ok,
+    Invalid,  // a value is out of range, or the start volume exceeds a limit
 };
 
 }  // namespace sanja

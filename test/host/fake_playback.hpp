@@ -71,9 +71,17 @@ public:
     std::vector<WifiNetwork> loadWifiNetworks() override { return networks; }
     void saveWifiNetworks(const std::vector<WifiNetwork>& n) override { networks = n; }
 
+    std::optional<Settings> loadSettings() override { return settings; }
+    void saveSettings(const Settings& s) override {
+        settings = s;
+        ++settingsWrites;
+    }
+
     std::vector<ParentAccount> accounts;
     std::vector<Session> sessions;
     std::vector<WifiNetwork> networks;
+    std::optional<Settings> settings;
+    int settingsWrites = 0;
 };
 
 }  // namespace sanja
