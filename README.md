@@ -30,7 +30,7 @@ A fresh box can be set up from a phone (see
 | Path | What |
 | --- | --- |
 | `components/box_core/` | **Box Core**: all behaviour, no ESP-IDF dependencies. Events in (`handle(Event)`), commands out through ports (`include/box_core/ports.hpp`). |
-| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi). No ESP-IDF dependencies. |
+| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi, SD Folders). No ESP-IDF dependencies. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
 | `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto) and the task that feeds events to the core. |
 | `components/minimp3/` | [minimp3](https://github.com/lieff/minimp3) MP3 decoder (CC0), vendored unchanged. |
@@ -138,9 +138,34 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `DELETE /api/session` | logs out |
 | `GET /api/wifi` | `{networks: [{ssid}], state, accessPoint}`; `state` is `not-configured`, `connecting`, `connected` or `failed` |
 | `POST /api/wifi/networks` | `{ssid, password}` saves a network (at most 3; same SSID replaces) and joins |
+| `GET /api/sd/folders` | `{folders: [{name, tracks}], freeBytes}`: the SD Folders in file-name order |
+| `POST /api/sd/folders` | `{name}` creates an SD Folder |
+| `GET /api/sd/folders/{folder}` | `{name, files: [{name}]}`: its visible files in file-name order |
+| `DELETE /api/sd/folders/{folder}` | deletes the folder with everything in it |
+| `PUT /api/sd/folders/{folder}/files/{file}` | uploads one MP3; the body is the raw file |
+| `DELETE /api/sd/folders/{folder}/files/{file}` | deletes a file |
 
 Errors are `{error: "<code>"}` with `invalid` (400), `wrong-credentials` and
-`unauthorized` (401), `not-found` (404), `already-set-up` and `full` (409).
+`unauthorized` (401), `not-found` (404), `already-set-up`, `full` and `exists`
+(409), `too-large` (413, JSON bodies over 4 KB), `sd-error` (500) and
+`no-space` (507).
+
+### SD Folders
+
+SD Folders are the folders at the SD card's root; `{folder}` and `{file}` are
+percent-encoded names. Names are 1 to 64 (folders) or 120 (files) bytes of
+UTF-8, not hidden (`.name`), without `/ \ : * ? " < > |`, and do not end in a
+space or dot. Uploads take MP3s only and never replace a file, and FAT ignores
+case, so `01.MP3` counts as `01.mp3`. Renaming and moving are not offered.
+
+Uploads are one request per file, without multipart. The box streams the body
+to a hidden `.<name>.part` file in 8 KB pieces and renames it once complete,
+so a broken upload leaves no track behind; it rejects an upload larger than
+the free space before writing. The box keeps playing during uploads.
+Deleting files or the folder of the Card that is playing stops playback
+first; the Card continues at its Position when placed again. A Card whose SD
+Folder is gone or holds no MP3 is broken (`BoxCore::isContentMissing`) and
+plays nothing.
 
 ## Adding a known Card (for now)
 
