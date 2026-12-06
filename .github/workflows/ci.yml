@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-tests:
+    name: Box Core host tests
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.1
+    env:
+      SANJA_IN_CONTAINER: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run host tests
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          scripts/test-host.sh
+
+  firmware:
+    name: Firmware build
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.1
+    env:
+      SANJA_IN_CONTAINER: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build firmware
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          scripts/build-firmware.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sanja-box-firmware
+          path: |
+            build/sanja-box.bin
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/ota_data_initial.bin
+            build/flash_args

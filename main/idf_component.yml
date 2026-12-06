@@ -1,0 +1,4 @@
+dependencies:
+  idf: ">=5.5"
+  espressif/led_strip: "^3.0.0"
+  abobija/rc522: "^3.2.0"

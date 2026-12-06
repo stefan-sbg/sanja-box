@@ -1,0 +1,28 @@
+#pragma once
+
+#include <cstdint>
+
+#include <esp_err.h>
+#include <led_strip.h>
+
+#include "box_core/ports.hpp"
+
+// Renders the Box Core's LED patterns on the Neopixel ring. show() only
+// records the pattern; render() draws the current frame and is called
+// periodically from the core task.
+class LedRing : public sanja::LedPort {
+public:
+    esp_err_t init();
+    void show(sanja::LedPattern pattern) override;
+    void render(std::uint32_t nowMs);
+
+private:
+    void fill(std::uint8_t r, std::uint8_t g, std::uint8_t b);
+    void drawBootFrame(std::uint32_t elapsedMs);
+
+    led_strip_handle_t strip_ = nullptr;
+    sanja::LedPattern pattern_ = sanja::LedPattern::Off;
+    std::uint32_t patternStartMs_ = 0;
+    bool patternStarted_ = false;
+    bool dirty_ = true;
+};
