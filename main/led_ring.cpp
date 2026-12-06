@@ -1,0 +1,82 @@
+#include "led_ring.hpp"
+
+#include <esp_check.h>
+#include <sdkconfig.h>
+
+#include "board.hpp"
+
+using sanja::LedPattern;
+
+namespace {
+constexpr std::uint32_t kLedCount = CONFIG_SANJA_LED_COUNT;
+constexpr std::uint32_t kMaxBrightness = CONFIG_SANJA_LED_MAX_BRIGHTNESS;
+constexpr std::uint32_t kBootRevolutionMs = 750;
+constexpr std::uint32_t kBootTailLength = 6;
+
+std::uint8_t scale(std::uint32_t value) { return static_cast<std::uint8_t>(value * kMaxBrightness / 255); }
+}  // namespace
+
+esp_err_t LedRing::init() {
+    led_strip_config_t stripConfig = {};
+    stripConfig.strip_gpio_num = board::kNeopixel;
+    stripConfig.max_leds = kLedCount;
+    stripConfig.led_model = LED_MODEL_WS2812;
+    stripConfig.color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB;
+
+    led_strip_rmt_config_t rmtConfig = {};
+    rmtConfig.clk_src = RMT_CLK_SRC_DEFAULT;
+    rmtConfig.resolution_hz = 10 * 1000 * 1000;
+
+    ESP_RETURN_ON_ERROR(led_strip_new_rmt_device(&stripConfig, &rmtConfig, &strip_), "led_ring", "rmt device");
+    return led_strip_clear(strip_);
+}
+
+void LedRing::show(LedPattern pattern) {
+    pattern_ = pattern;
+    patternStarted_ = false;
+    dirty_ = true;
+}
+
+void LedRing::render(std::uint32_t nowMs) {
+    if (strip_ == nullptr) return;
+    if (!patternStarted_) {
+        patternStartMs_ = nowMs;
+        patternStarted_ = true;
+    }
+
+    switch (pattern_) {
+        case LedPattern::Boot:
+            drawBootFrame(nowMs - patternStartMs_);
+            led_strip_refresh(strip_);
+            return;
+        case LedPattern::KnownCard:
+            if (dirty_) fill(0, 255, 0);
+            break;
+        case LedPattern::UnknownCard:
+            if (dirty_) fill(255, 0, 0);
+            break;
+        case LedPattern::Off:
+        case LedPattern::Idle:
+            if (dirty_) led_strip_clear(strip_);
+            dirty_ = false;
+            return;
+    }
+    if (dirty_) led_strip_refresh(strip_);
+    dirty_ = false;
+}
+
+void LedRing::fill(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+    for (std::uint32_t i = 0; i < kLedCount; ++i) {
+        led_strip_set_pixel(strip_, i, scale(r), scale(g), scale(b));
+    }
+}
+
+// A warm white comet running around the ring.
+void LedRing::drawBootFrame(std::uint32_t elapsedMs) {
+    const std::uint32_t head = (elapsedMs % kBootRevolutionMs) * kLedCount / kBootRevolutionMs;
+    for (std::uint32_t i = 0; i < kLedCount; ++i) {
+        const std::uint32_t behind = (head + kLedCount - i) % kLedCount;
+        const std::uint32_t level = behind < kBootTailLength ? 255 * (kBootTailLength - behind) / kBootTailLength : 0;
+        led_strip_set_pixel(strip_, i, scale(level), scale(level * 180 / 255), scale(level * 100 / 255));
+    }
+}

@@ -1,0 +1,77 @@
+// Firmware entry point: wires the hardware adapters to the Box Core.
+// Adapters post events into one queue; this task feeds them to the core,
+// together with a TimeTick every few milliseconds.
+
+#include <type_traits>
+
+#include <esp_log.h>
+#include <esp_ota_ops.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+
+#include "board.hpp"
+#include "box_core/box_core.hpp"
+#include "card_reader.hpp"
+#include "led_ring.hpp"
+#include "port_expander.hpp"
+#include "seed_cards.hpp"
+
+namespace {
+
+constexpr const char* kTag = "sanja_box";
+constexpr TickType_t kTickPeriod = pdMS_TO_TICKS(20);
+constexpr UBaseType_t kEventQueueLength = 16;
+
+static_assert(std::is_trivially_copyable_v<sanja::Event>, "events are copied through a FreeRTOS queue");
+
+class SystemClock : public sanja::Clock {
+public:
+    std::uint32_t nowMs() const override { return static_cast<std::uint32_t>(esp_timer_get_time() / 1000); }
+};
+
+QueueHandle_t events;
+PortExpander portExpander;
+LedRing ledRing;
+CardReader cardReader;
+SystemClock systemClock;
+
+void postEvent(const sanja::Event& event) {
+    if (xQueueSend(events, &event, 0) != pdTRUE) {
+        ESP_LOGW(kTag, "event queue full, dropping event");
+    }
+}
+
+}  // namespace
+
+extern "C" void app_main(void) {
+    events = xQueueCreate(kEventQueueLength, sizeof(sanja::Event));
+
+    // Peripheral power is active low on the ESPuino Complete; the RC522 and
+    // the LED ring need it. Keep the speaker amp off until there is audio.
+    ESP_ERROR_CHECK(portExpander.init());
+    ESP_ERROR_CHECK(portExpander.setOutput(board::kChannelSpeakerAmpEnable, false));
+    ESP_ERROR_CHECK(portExpander.setOutput(board::kChannelPeripheralPower, false));
+    vTaskDelay(pdMS_TO_TICKS(50));  // let the peripherals settle
+
+    ESP_ERROR_CHECK(ledRing.init());
+
+    static sanja::BoxCore core({ledRing, systemClock}, seedCards());
+    core.handle(sanja::Booted{});
+
+    if (cardReader.start(postEvent) != ESP_OK) {
+        ESP_LOGE(kTag, "RC522 card reader did not start");
+    }
+
+    // The image booted far enough to run the core: keep it (OTA rollback).
+    esp_ota_mark_app_valid_cancel_rollback();
+
+    sanja::Event event;
+    for (;;) {
+        if (xQueueReceive(events, &event, kTickPeriod) == pdTRUE) {
+            core.handle(event);
+        }
+        core.handle(sanja::TimeTick{});
+        ledRing.render(systemClock.nowMs());
+    }
+}

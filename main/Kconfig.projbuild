@@ -1,0 +1,15 @@
+menu "Sanja Box"
+
+    config SANJA_LED_COUNT
+        int "Number of LEDs on the Neopixel ring"
+        range 1 64
+        default 24
+
+    config SANJA_LED_MAX_BRIGHTNESS
+        int "Maximum LED brightness (0-255)"
+        range 1 255
+        default 48
+        help
+            Caps the brightness of every pattern so the ring does not glare.
+
+endmenu
