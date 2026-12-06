@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
+#include <vector>
 
 #include <esp_log.h>
 #include <esp_netif.h>
@@ -109,9 +111,11 @@ void Wifi::retryLater() {
 void Wifi::onRetryTimer(void* arg) { static_cast<Wifi*>(arg)->scan(); }
 
 void Wifi::connectToStrongestKnown() {
+    // On the heap: this runs in the system event task, whose small stack
+    // cannot hold the scan results.
     std::uint16_t count = kMaxScanResults;
-    wifi_ap_record_t records[kMaxScanResults];
-    if (esp_wifi_scan_get_ap_records(&count, records) != ESP_OK) count = 0;
+    std::vector<wifi_ap_record_t> records(kMaxScanResults);
+    if (esp_wifi_scan_get_ap_records(&count, records.data()) != ESP_OK) count = 0;
 
     std::lock_guard<std::mutex> lock(mutex_);
     const sanja::WifiNetwork* best = nullptr;
@@ -134,7 +138,8 @@ void Wifi::connectToStrongestKnown() {
         return;
     }
 
-    wifi_config_t config = {};
+    auto configBuffer = std::make_unique<wifi_config_t>();
+    wifi_config_t& config = *configBuffer;
     std::strncpy(reinterpret_cast<char*>(config.sta.ssid), best->ssid.c_str(), sizeof(config.sta.ssid));
     std::strncpy(reinterpret_cast<char*>(config.sta.password), best->password.c_str(), sizeof(config.sta.password));
     config.sta.threshold.authmode = best->password.empty() ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK;
