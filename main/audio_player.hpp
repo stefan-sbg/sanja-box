@@ -1,0 +1,68 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+
+#include <driver/i2s_std.h>
+#include <esp_err.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/task.h>
+#include <minimp3.h>
+
+#include "box_core/events.hpp"
+#include "box_core/ports.hpp"
+
+// Plays MP3 files from the SD card over I2S to the MAX98357A.
+// The Box Core's commands are queued to a decoder task pinned to core 1,
+// which reads, decodes (minimp3) and writes PCM to I2S. When a track ends
+// (or cannot be read) it posts TrackEnded with the track's playId.
+class AudioPlayer : public sanja::Player {
+public:
+    using EventSink = void (*)(const sanja::Event& event);
+
+    esp_err_t start(EventSink sink);
+
+    void play(const std::string& trackPath, std::uint32_t playId) override;
+    void pause() override;
+    void resume() override;
+    void stop() override;
+
+private:
+    static constexpr std::size_t kMaxPathLength = 256;
+
+    struct Command {
+        enum class Type : std::uint8_t { Play, Pause, Resume, Stop } type;
+        std::uint32_t playId;
+        char path[kMaxPathLength];
+    };
+
+    void send(const Command& command);
+    static void taskEntry(void* arg);
+    void run();
+    void apply(const Command& command);
+    void openTrack(const char* path, std::uint32_t playId);
+    void closeTrack();
+    // Decodes one frame and writes it to I2S; false when the track is over.
+    bool decodeFrame();
+    void refill();
+    void setSampleRate(int hz);
+    void trackEnded();
+
+    EventSink sink_ = nullptr;
+    QueueHandle_t commands_ = nullptr;
+    i2s_chan_handle_t tx_ = nullptr;
+    int sampleRate_ = 44100;
+
+    // Decoder task state
+    mp3dec_t* decoder_ = nullptr;
+    std::uint8_t* input_ = nullptr;  // compressed bytes read from the file
+    std::size_t inputFilled_ = 0;
+    std::int16_t* pcm_ = nullptr;
+    FILE* file_ = nullptr;
+    bool endOfFile_ = false;
+    bool paused_ = false;
+    std::uint32_t playId_ = 0;
+};

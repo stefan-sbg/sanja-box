@@ -11,10 +11,12 @@
 #include <freertos/queue.h>
 
 #include "board.hpp"
+#include "audio_player.hpp"
 #include "box_core/box_core.hpp"
 #include "card_reader.hpp"
 #include "led_ring.hpp"
 #include "port_expander.hpp"
+#include "sd_card.hpp"
 #include "seed_cards.hpp"
 
 namespace {
@@ -34,6 +36,8 @@ QueueHandle_t events;
 PortExpander portExpander;
 LedRing ledRing;
 CardReader cardReader;
+SdCard sdCard;
+AudioPlayer audioPlayer;
 SystemClock systemClock;
 
 void postEvent(const sanja::Event& event) {
@@ -47,8 +51,9 @@ void postEvent(const sanja::Event& event) {
 extern "C" void app_main(void) {
     events = xQueueCreate(kEventQueueLength, sizeof(sanja::Event));
 
-    // Peripheral power is active low on the ESPuino Complete; the RC522 and
-    // the LED ring need it. Keep the speaker amp off until there is audio.
+    // Peripheral power is active low on the ESPuino Complete; the RC522, the
+    // LED ring and the SD card need it. Keep the speaker amp off until the
+    // audio output runs.
     ESP_ERROR_CHECK(portExpander.init());
     ESP_ERROR_CHECK(portExpander.setOutput(board::kChannelSpeakerAmpEnable, false));
     ESP_ERROR_CHECK(portExpander.setOutput(board::kChannelPeripheralPower, false));
@@ -56,7 +61,16 @@ extern "C" void app_main(void) {
 
     ESP_ERROR_CHECK(ledRing.init());
 
-    static sanja::BoxCore core({ledRing, systemClock}, seedCards());
+    // Without an SD card the box still runs; SD Folders then play nothing.
+    sdCard.mount();
+    if (audioPlayer.start(postEvent) == ESP_OK) {
+        // Speaker on for now; headphone detection (ticket #22) will switch it.
+        ESP_ERROR_CHECK(portExpander.setOutput(board::kChannelSpeakerAmpEnable, true));
+    } else {
+        ESP_LOGE(kTag, "audio player did not start");
+    }
+
+    static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer}, seedCards());
     core.handle(sanja::Booted{});
 
     if (cardReader.start(postEvent) != ESP_OK) {

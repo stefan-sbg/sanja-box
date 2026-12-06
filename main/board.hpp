@@ -23,6 +23,16 @@ constexpr gpio_num_t kI2cScl = GPIO_NUM_4;
 constexpr gpio_num_t kExpanderInterrupt = GPIO_NUM_36;
 constexpr uint8_t kExpanderAddress = 0x20;
 
+// SD card over SDMMC slot 1 in 1-bit mode. The ESP32 routes slot 1 through
+// fixed IOMUX pins (CLK 14, CMD 15, D0 2), so they are not configurable;
+// D1..D3 (4, 12, 13) stay free for I2C and the Neopixel ring.
+constexpr const char* kSdMountPoint = "/sd";
+
+// I2S to the MAX98357A amplifier (no MCLK)
+constexpr gpio_num_t kI2sDout = GPIO_NUM_25;
+constexpr gpio_num_t kI2sBclk = GPIO_NUM_27;
+constexpr gpio_num_t kI2sLrc = GPIO_NUM_26;
+
 // Expander channels
 constexpr int kChannelSpeakerAmpEnable = 113;  // high = speaker amp on
 constexpr int kChannelPeripheralPower = 114;   // low = peripherals (RC522, LEDs, SD, ...) on
