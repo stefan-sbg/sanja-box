@@ -28,4 +28,14 @@ export const api = {
   logout: () => call('DELETE', '/api/session'),
   wifi: () => call('GET', '/api/wifi'),
   addNetwork: (ssid, password) => call('POST', '/api/wifi/networks', { ssid, password }),
+  cards: () => call('GET', '/api/cards'),
+  // content: { type: 'sd-folder', path }
+  saveCard: (uid, name, content) => call('PUT', `/api/cards/${encodeURIComponent(uid)}`, { name, content }),
+  deleteCard: (uid) => call('DELETE', `/api/cards/${encodeURIComponent(uid)}`),
+  learning: () => call('GET', '/api/cards/learning'),
+  startLearning: () => call('POST', '/api/cards/learning'),
+  stopLearning: () => call('DELETE', '/api/cards/learning'),
+  exportCards: () => call('GET', '/api/cards/export'),
+  importCards: (data) => call('POST', '/api/cards/import', data),
+  sdFolders: () => call('GET', '/api/sd/folders'),
 };
