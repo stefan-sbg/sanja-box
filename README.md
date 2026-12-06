@@ -23,14 +23,15 @@ These defaults live in
 until the Web App sets them. Encoder direction and counts per detent are in
 menuconfig ("Sanja Box").
 A fresh box can be set up from a phone (see
-[First-run setup](#first-run-setup)).
+[First-run setup](#first-run-setup)). The Web App is a home-screen app (see
+[Home-screen app](#home-screen-app)).
 
 ## Layout
 
 | Path | What |
 | --- | --- |
 | `components/box_core/` | **Box Core**: all behaviour, no ESP-IDF dependencies. Events in (`handle(Event)`), commands out through ports (`include/box_core/ports.hpp`). |
-| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi). No ESP-IDF dependencies. |
+| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Parent Accounts, Wi-Fi, status). No ESP-IDF dependencies. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
 | `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto) and the task that feeds events to the core. |
 | `components/minimp3/` | [minimp3](https://github.com/lieff/minimp3) MP3 decoder (CC0), vendored unchanged. |
@@ -125,6 +126,28 @@ playback is undisturbed when no known network is in range. Every API call
 except `GET /api/session`, login and first run needs a login, also over the
 access point.
 
+## Home-screen app
+
+In Safari on the iPhone, open `http://sanja-box.local`, log in, then
+Share → "Zum Home-Bildschirm". The app then opens full screen and stays logged
+in for about a year. It has two sections:
+
+- **Jetzt**: the Card and track that play (read-only), and the battery level
+  once the box measures it.
+- **Einstellungen**: Wi-Fi networks (up to 3; the box joins the strongest one
+  in range) and Parent Accounts (Elternkonten). A logged-in Parent can add a
+  second Parent Account with the same rights; the box has at most two.
+
+Button combinations on the box (the ring flashes white when one takes effect):
+
+| Hold | For | Does |
+| --- | --- | --- |
+| Prev + Next | 5 s | Opens the setup access point **Sanja-Box** for 10 minutes, e.g. to add a network on the road. |
+| Prev + Play-Pause + Next | 10 s | Deletes both Parent Accounts and all sessions; the next visit to the Web App is a first run. Cards, Positions, Wi-Fi networks and the SD card stay. |
+
+A press while another button is already held belongs to a combination and
+does not control playback; the first button of a combination still acts.
+
 ## HTTP API
 
 JSON over HTTP; the session is the `session` cookie (HttpOnly, about a year).
@@ -138,9 +161,13 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `DELETE /api/session` | logs out |
 | `GET /api/wifi` | `{networks: [{ssid}], state, accessPoint}`; `state` is `not-configured`, `connecting`, `connected` or `failed` |
 | `POST /api/wifi/networks` | `{ssid, password}` saves a network (at most 3; same SSID replaces) and joins |
+| `GET /api/parents` | `{parents: [{name}]}`, oldest first |
+| `POST /api/parents` | `{name, password}` adds a Parent Account with the same rights (at most 2) |
+| `GET /api/status` | "Jetzt": `{state, card, track, battery}`; `state` is `stopped`, `playing` or `paused`; `card` is `{name}` and `track` is `{name, number, count, elapsedMs, durationMs}`, both `null` when stopped; `battery` is `null` until the box measures it |
 
 Errors are `{error: "<code>"}` with `invalid` (400), `wrong-credentials` and
-`unauthorized` (401), `not-found` (404), `already-set-up` and `full` (409).
+`unauthorized` (401), `not-found` (404), `already-set-up`, `full` and
+`name-taken` (409).
 
 ## Adding a known Card (for now)
 
