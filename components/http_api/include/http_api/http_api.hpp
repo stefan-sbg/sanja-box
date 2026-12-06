@@ -64,6 +64,9 @@ private:
     HttpResponse firstRun(const Call& call);
     HttpResponse getWifi(const Call& call);
     HttpResponse addNetwork(const Call& call);
+    HttpResponse getParents(const Call& call);
+    HttpResponse addParent(const Call& call);
+    HttpResponse getStatus(const Call& call);
     HttpResponse getSettings(const Call& call);
     HttpResponse putSettings(const Call& call);
     HttpResponse getSpotify(const Call& call);

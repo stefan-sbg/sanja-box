@@ -6,6 +6,7 @@
 const COOKIE_ATTRIBUTES = '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict';
 const CLEAR_COOKIE = 'session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict';
 const MAX_NETWORKS = 3;
+const MAX_PARENTS = 2;
 const OTA_SLOT_BYTES = 0x400000; // partitions.csv
 const MOCK_FIRMWARE_VERSION = '0.0.0-mock';
 
@@ -134,6 +135,26 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
   const cards = []; // { uid, name, content }, in the order they were added
   let learning = { state: 'off' }; // and uid, name when placed; since
   let learningSince = 0;
+  let playing = null; // { uid, trackIndex, paused }: the Card whose Content plays
+
+  function status() {
+    const battery = batteryPercent === null ? null : { percent: batteryPercent };
+    const card = playing && findCard(playing.uid);
+    if (!card) return { state: 'stopped', card: null, track: null, battery };
+    const tracks = tracksIn(card.content.path).sort(fileNameOrder);
+    return {
+      state: playing.paused ? 'paused' : 'playing',
+      card: { name: card.name },
+      track: {
+        name: tracks[playing.trackIndex],
+        number: playing.trackIndex + 1,
+        count: tracks.length,
+        elapsedMs: 0,
+        durationMs: 0,
+      },
+      battery,
+    };
+  }
 
   const tracksIn = (path) => (sd[path] ?? []).filter(isTrack);
   const cardStatus = (card) => ({ ...card, missing: tracksIn(card.content.path).length === 0 });
@@ -201,6 +222,17 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       state = 'connecting';
       return json(201, { ssid: input.ssid });
     },
+    'GET /api/parents': () => json(200, { parents: accounts.map(({ name }) => ({ name })) }),
+    'POST /api/parents': ({ body }) => {
+      const input = parseObject(body);
+      if (!input || !isString(input.name) || !isString(input.password)) return error(400, 'invalid');
+      if (!validAccount(input.name, input.password)) return error(400, 'invalid');
+      if (accounts.some((a) => a.name === input.name)) return error(409, 'name-taken');
+      if (accounts.length >= MAX_PARENTS) return error(409, 'full');
+      accounts.push({ name: input.name, password: input.password });
+      return json(201, { name: input.name });
+    },
+    'GET /api/status': () => json(200, status()),
     'GET /api/firmware': () => json(200, { version }),
     // The body is the raw image (a Buffer; strings are taken as UTF-8).
     'POST /api/firmware': ({ body }) => {
@@ -356,9 +388,14 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
         case 'cardPlaced':
           if (learningNow().state !== 'off') {
             learning = { state: 'placed', uid: details.uid, name: findCard(details.uid)?.name ?? null };
+          } else if (playing?.uid === details.uid) {
+            playing.paused = false;
+          } else if (findCard(details.uid) && tracksIn(findCard(details.uid).content.path).length > 0) {
+            playing = { uid: details.uid, trackIndex: 0, paused: false };
           }
           break;
         case 'cardRemoved':
+          if (playing) playing.paused = true;
           break;
         case 'networkConnected':
           state = 'connected';

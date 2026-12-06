@@ -24,6 +24,7 @@ enum class LedPattern {
     UnknownCard,  // short red flash: the box does not know the placed Card
     Progress,     // the ring filled as far as the current track has played
     Volume,       // the volume while the encoder turns, see setVolumeLevel()
+    Acknowledge,  // short white flash: a button combination took effect
     Battery,      // the battery level after a tap on the encoder, see setBatteryLevel()
     BatteryLow,   // the ring blinks orange: the battery is low
 };

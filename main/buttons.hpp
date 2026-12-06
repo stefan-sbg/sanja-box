@@ -8,8 +8,10 @@
 #include "port_expander.hpp"
 
 // Turns the Prev / Play-Pause / Next buttons on the port expander into
-// ButtonPressed events, and the encoder's push button into EncoderPressed /
-// EncoderReleased (the core tells a tap from a long press). A task polls the expander every few milliseconds
+// ButtonPressed and ButtonReleased events (releases let the core time
+// buttons held together), and the encoder's push button into EncoderPressed /
+// EncoderReleased (the core tells a tap from a long press). A task polls the
+// expander every few milliseconds
 // and debounces; the expander's INT line (GPIO 36) is not used, because the
 // ESP32 errata make edges on it unreliable once the ADC or Wi-Fi run.
 class Buttons {

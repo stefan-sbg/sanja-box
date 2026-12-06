@@ -83,6 +83,12 @@ export function mockBox() {
         if (req.method === 'POST' && req.url === '/api/cards/learning' && response.status === 200) {
           setTimeout(() => box.simulate('cardPlaced', { uid: randomUid() }), CARD_PLACED_AFTER_MS);
         }
+        // So "Jetzt" has something to show: a newly saved Card is placed again
+        // and plays.
+        const savedCard = /^\/api\/cards\/([0-9A-Fa-f]+)$/.exec(req.url);
+        if (req.method === 'PUT' && savedCard && response.status === 201) {
+          setTimeout(() => box.simulate('cardPlaced', { uid: savedCard[1].toUpperCase() }), CARD_PLACED_AFTER_MS);
+        }
 
         res.statusCode = response.status;
         if (response.setCookie) res.setHeader('Set-Cookie', response.setCookie);

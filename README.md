@@ -32,7 +32,8 @@ the battery level is shown there too). Changed settings are kept in NVS and
 apply at once; the start volume applies from the next boot. Encoder direction and counts per detent are in
 menuconfig ("Sanja Box").
 A fresh box can be set up from a phone (see
-[First-run setup](#first-run-setup)). A Parent can connect the Child's Spotify Account
+[First-run setup](#first-run-setup)). The Web App is a home-screen app (see
+[Home-screen app](#home-screen-app)). A Parent can connect the Child's Spotify Account
 in the Web App (see [Connecting Spotify](#connecting-spotify)); playing
 Spotify Contents comes later.
 
@@ -42,7 +43,7 @@ Spotify Contents comes later.
 | --- | --- |
 | `components/box_core/` | **Box Core**: all behaviour, no ESP-IDF dependencies. Events in (`handle(Event)`), commands out through ports (`include/box_core/ports.hpp`). |
 | `components/box_core/include/box_core/firmware_update.hpp` | **Firmware update**: streams an uploaded image into the inactive OTA slot (`FirmwareUpdate`) and decides whether a new image stays (`BootConfirmation`). Apart from the Box Core, so an upload never holds up playback. |
-| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi, Cards, settings) and the firmware update. No ESP-IDF dependencies. |
+| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Parent Accounts, Wi-Fi, Cards, settings, status) and the firmware update. No ESP-IDF dependencies. |
 | `components/web_app/` | The built Web App (`webapp/dist`), embedded in the app image, with a table from URL path to gzipped file. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
 | `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto, OTA) and the task that feeds events to the core. |
@@ -189,6 +190,30 @@ playback is undisturbed when no known network is in range. Every API call
 except `GET /api/session`, login and first run needs a login, also over the
 access point.
 
+## Home-screen app
+
+In Safari on the iPhone, open `http://sanja-box.local`, log in, then
+Share → "Zum Home-Bildschirm". The app then opens full screen and stays logged
+in for about a year. Its sections:
+
+- **Jetzt**: the Card and track that play (read-only), and the battery level
+  once the box has measured it.
+- **Cards**: see [Cards](#cards).
+- **Einstellungen**: volume, brightness and auto-off, Wi-Fi networks (up to 3; the box joins the strongest one
+  in range), Spotify (see [Connecting Spotify](#connecting-spotify)) and
+  Parent Accounts (Elternkonten). A logged-in Parent can add a
+  second Parent Account with the same rights; the box has at most two.
+
+Button combinations on the box (the ring flashes white when one takes effect):
+
+| Hold | For | Does |
+| --- | --- | --- |
+| Prev + Next | 5 s | Opens the setup access point **Sanja-Box** for 10 minutes, e.g. to add a network on the road. |
+| Prev + Play-Pause + Next | 10 s | Deletes both Parent Accounts and all sessions; the next visit to the Web App is a first run. Cards, Positions, Wi-Fi networks and the SD card stay. |
+
+A press while another button is already held belongs to a combination and
+does not control playback; the first button of a combination still acts.
+
 ## HTTP API
 
 JSON over HTTP; the session is the `session` cookie (HttpOnly, about a year).
@@ -220,10 +245,14 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `GET /api/sd/folders` | `{folders: [{path}]}`: the folders with MP3 files, for the Card's folder picker |
 | `GET /api/firmware` | `{version}` of the running firmware |
 | `POST /api/firmware` | raw body = the firmware image (`application/octet-stream`, streamed, not multipart); `202 {version}` of the new image, then the box restarts |
+| `GET /api/parents` | `{parents: [{name}]}`, oldest first |
+| `POST /api/parents` | `{name, password}` adds a Parent Account with the same rights (at most 2) |
+| `GET /api/status` | "Jetzt": `{state, card, track, battery}`; `state` is `stopped`, `playing` or `paused`; `card` is `{name}` and `track` is `{name, number, count, elapsedMs, durationMs}`, both `null` when stopped; `battery` is `null` until the box has measured it, then `{percent}` |
 
 Errors are `{error: "<code>"}` with `invalid`, `not-firmware` and `incomplete`
 (400), `wrong-credentials` and `unauthorized` (401), `not-found` (404),
-`already-set-up`, `full`, `not-configured` and `restarting` (409),
+`already-set-up`, `full`, `name-taken`, `not-configured` and
+`restarting` (409),
 `too-large` (413), `broken` (422) and `failed` (500).
 A UID is upper-case hex without separators, e.g. `04A1B2C3D4E580`.
 
