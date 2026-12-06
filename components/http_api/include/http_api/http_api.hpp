@@ -56,8 +56,8 @@ public:
 private:
     struct Route;
     // The route table: which resource answers a method and path, and what
-    // the route's "*" or "{}" segments matched (into params, unless it is
-    // null; "{}" segments percent-decoded).
+    // the route's "{}" segments matched, percent-decoded (into params,
+    // unless it is null).
     static const Route* findRoute(const std::string& method, const std::string& path,
                                   std::vector<std::string>* params);
 

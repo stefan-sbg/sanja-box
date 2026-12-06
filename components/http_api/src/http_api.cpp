@@ -281,7 +281,8 @@ std::vector<std::string> segments(const std::string& path) {
 }
 
 // Matches a path against a route pattern whose "{}" segments are
-// parameters; fills params with them, decoded.
+// parameters (any one non-empty segment); fills params with them,
+// percent-decoded.
 bool matchParams(const std::string& pattern, const std::string& path, std::vector<std::string>& params) {
     const auto want = segments(pattern);
     const auto have = segments(path);
@@ -342,13 +343,12 @@ HttpResponse loggedIn(int status, const SessionResult& result, const std::string
 struct HttpApi::Call {
     const HttpRequest& request;
     const std::optional<std::string>& parent;
-    const std::string& segment;  // what the "*" (or first "{}") of the route matched
     const std::vector<std::string>& params;  // what the "{}" segments matched, decoded
 };
 
 struct HttpApi::Route {
     const char* method;
-    const char* path;  // a trailing "*" matches one more path segment; "{}" any one segment
+    const char* path;  // "{}" matches any one path segment
     bool needsSession;  // only for a Parent who is logged in
     HttpResponse (HttpApi::*handler)(const HttpApi::Call&);
     bool streamsBody = false;  // an upload: the body comes as a stream
@@ -364,10 +364,10 @@ const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::s
         {"POST", "/api/session/first-run", false, &HttpApi::firstRun},
         {"GET", "/api/wifi", true, &HttpApi::getWifi},
         {"POST", "/api/wifi/networks", true, &HttpApi::addNetwork},
-        {"DELETE", "/api/wifi/networks/*", true, &HttpApi::deleteNetwork},
+        {"DELETE", "/api/wifi/networks/{}", true, &HttpApi::deleteNetwork},
         {"GET", "/api/parents", true, &HttpApi::getParents},
         {"POST", "/api/parents", true, &HttpApi::addParent},
-        {"DELETE", "/api/parents/*", true, &HttpApi::deleteParent},
+        {"DELETE", "/api/parents/{}", true, &HttpApi::deleteParent},
         {"GET", "/api/status", true, &HttpApi::getStatus},
         {"GET", "/api/spotify", true, &HttpApi::getSpotify},
         {"DELETE", "/api/spotify", true, &HttpApi::disconnectSpotify},
@@ -384,8 +384,8 @@ const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::s
         {"DELETE", "/api/cards/learning", true, &HttpApi::stopLearning},
         {"GET", "/api/cards/export", true, &HttpApi::exportCards},
         {"POST", "/api/cards/import", true, &HttpApi::importCards},
-        {"PUT", "/api/cards/*", true, &HttpApi::putCard},
-        {"DELETE", "/api/cards/*", true, &HttpApi::deleteCard},
+        {"PUT", "/api/cards/{}", true, &HttpApi::putCard},
+        {"DELETE", "/api/cards/{}", true, &HttpApi::deleteCard},
         {"GET", "/api/sd/folders", true, &HttpApi::getSdFolders},
         {"GET", "/api/firmware", true, &HttpApi::getFirmware},
         {"POST", "/api/firmware", true, &HttpApi::uploadFirmware, true},
@@ -403,18 +403,7 @@ const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::s
     for (const Route& route : kRoutes) {
         if (method != route.method) continue;
         std::vector<std::string> matched;
-        const std::string routePath = route.path;
-        if (routePath.back() == '*') {
-            const std::string prefix = routePath.substr(0, routePath.size() - 1);
-            if (path.rfind(prefix, 0) != 0) continue;
-            const std::string rest = path.substr(prefix.size());
-            if (rest.empty() || rest.find('/') != std::string::npos) continue;
-            matched.push_back(rest);
-        } else if (routePath.find("{}") != std::string::npos) {
-            if (!matchParams(routePath, path, matched)) continue;
-        } else if (path != routePath) {
-            continue;
-        }
+        if (!matchParams(route.path, path, matched)) continue;
         if (params != nullptr) *params = std::move(matched);
         return &route;
     }
@@ -432,8 +421,7 @@ HttpResponse HttpApi::handle(const HttpRequest& request) {
     if (route == nullptr) return notFound();
     const std::optional<std::string> parent = core_.useSession(sessionToken(request.cookie));
     if (route->needsSession && !parent) return unauthorized();
-    const std::string segment = params.empty() ? "" : params.front();
-    return (this->*route->handler)(Call{request, parent, segment, params});
+    return (this->*route->handler)(Call{request, parent, params});
 }
 
 HttpResponse HttpApi::getSession(const Call& call) {
@@ -506,9 +494,9 @@ HttpResponse HttpApi::addNetwork(const Call& call) {
     return invalid();
 }
 
-// The segment is the SSID, percent-encoded.
+// The parameter is the SSID.
 HttpResponse HttpApi::deleteNetwork(const Call& call) {
-    switch (core_.deleteNetwork(percentDecoded(call.segment, false))) {
+    switch (core_.deleteNetwork(call.params[0])) {
         case DeleteNetworkOutcome::Ok: return noContent();
         case DeleteNetworkOutcome::NotFound: break;
     }
@@ -544,10 +532,10 @@ HttpResponse HttpApi::addParent(const Call& call) {
     return invalid();
 }
 
-// The segment is the Parent's name, percent-encoded. Deleting one's own
-// account logs out: its sessions end, and the cookie is cleared.
+// The parameter is the Parent's name. Deleting one's own account logs
+// out: its sessions end, and the cookie is cleared.
 HttpResponse HttpApi::deleteParent(const Call& call) {
-    const std::string name = percentDecoded(call.segment, false);
+    const std::string& name = call.params[0];
     switch (core_.deleteParent(name)) {
         case DeleteParentOutcome::Ok: {
             HttpResponse response = noContent();
@@ -692,7 +680,7 @@ HttpResponse HttpApi::getCards(const Call&) {
 }
 
 HttpResponse HttpApi::putCard(const Call& call) {
-    const auto uid = uidOf(call.segment);
+    const auto uid = uidOf(call.params[0]);
     const Json body = parseObject(call.request.body);
     if (!uid || !body) return invalid();
     const auto card = cardOf(body.get(), *uid);
@@ -709,7 +697,7 @@ HttpResponse HttpApi::putCard(const Call& call) {
 }
 
 HttpResponse HttpApi::deleteCard(const Call& call) {
-    const auto uid = uidOf(call.segment);
+    const auto uid = uidOf(call.params[0]);
     if (!uid || !core_.deleteCard(*uid)) return notFound();
     return noContent();
 }
