@@ -319,5 +319,58 @@ TEST_F(SpotifyConnect, NotConnectedHasNoAccessToken) {
     EXPECT_TRUE(spotify.calls.empty());
 }
 
+// Without blocking: a task that must not hold the core while Spotify answers
+// takes the refresh request, asks Spotify itself and hands back the answer.
+
+TEST_F(SpotifyConnect, AValidAccessTokenIsGivenWithoutAskingSpotify) {
+    connect();
+    clock.now += 50 * kMinute;
+
+    EXPECT_EQ(core->spotifyValidAccessToken(), "access-abc");
+    EXPECT_EQ(core->spotifyRefreshRequest(), std::nullopt);
+}
+
+TEST_F(SpotifyConnect, AnExpiredAccessTokenIsRefreshedByWhoeverAsks) {
+    connect();
+    clock.now += 60 * kMinute;
+    EXPECT_EQ(core->spotifyValidAccessToken(), std::nullopt);
+
+    const auto request = core->spotifyRefreshRequest();
+    ASSERT_TRUE(request.has_value());
+    EXPECT_EQ(request->clientId, kClientId);
+    EXPECT_EQ(request->refreshToken, "refresh-abc");
+    core->spotifyRefreshAnswered(*request, SpotifyTokenGrant{SpotifyTokenGrant::Outcome::Ok, "access-neu", "", 3600});
+
+    EXPECT_EQ(core->spotifyValidAccessToken(), "access-neu");
+    EXPECT_TRUE(spotify.calls.size() == 1u);  // only the code exchange; the core did not ask Spotify itself
+}
+
+TEST_F(SpotifyConnect, ARejectedRefreshDisconnects) {
+    connect();
+    clock.now += 60 * kMinute;
+
+    core->spotifyRefreshAnswered(*core->spotifyRefreshRequest(), SpotifyTokenGrant{SpotifyTokenGrant::Outcome::Rejected, {}, {}, 0});
+
+    EXPECT_EQ(core->spotifyStatus().state, State::NotConnected);
+}
+
+TEST_F(SpotifyConnect, ARefreshAnsweredAfterDisconnectingIsIgnored) {
+    connect();
+    clock.now += 60 * kMinute;
+    const auto request = core->spotifyRefreshRequest();
+
+    core->disconnectSpotify();
+    core->spotifyRefreshAnswered(*request, SpotifyTokenGrant{SpotifyTokenGrant::Outcome::Ok, "access-neu", "refresh-neu", 3600});
+
+    EXPECT_EQ(core->spotifyStatus().state, State::NotConnected);
+    EXPECT_EQ(core->spotifyValidAccessToken(), std::nullopt);
+}
+
+TEST_F(SpotifyConnect, NotConnectedHasNothingToRefresh) {
+    core->setSpotifyClientId(kClientId);
+
+    EXPECT_EQ(core->spotifyRefreshRequest(), std::nullopt);
+}
+
 }  // namespace
 }  // namespace sanja

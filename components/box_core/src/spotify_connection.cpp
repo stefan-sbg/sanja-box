@@ -155,17 +155,34 @@ void SpotifyConnectionKeeper::disconnect() {
 }
 
 std::optional<std::string> SpotifyConnectionKeeper::accessToken() {
-    if (connection_.refreshToken.empty()) return std::nullopt;
-    if (access_ && clock_.nowMs() - access_->obtainedAtMs < access_->validForMs) return access_->token;
-    if (accounts_ == nullptr) return std::nullopt;
+    if (auto token = validAccessToken()) return token;
+    const auto request = refreshRequest();
+    if (!request || accounts_ == nullptr) return std::nullopt;
+    refreshAnswered(*request, accounts_->refresh(request->clientId, request->refreshToken));
+    return validAccessToken();
+}
 
-    const SpotifyTokenGrant grant = accounts_->refresh(connection_.clientId, connection_.refreshToken);
+std::optional<std::string> SpotifyConnectionKeeper::validAccessToken() const {
+    if (connection_.refreshToken.empty() || !access_) return std::nullopt;
+    if (clock_.nowMs() - access_->obtainedAtMs >= access_->validForMs) return std::nullopt;
+    return access_->token;
+}
+
+std::optional<SpotifyConnection> SpotifyConnectionKeeper::refreshRequest() const {
+    if (connection_.refreshToken.empty() || validAccessToken()) return std::nullopt;
+    return connection_;
+}
+
+void SpotifyConnectionKeeper::refreshAnswered(const SpotifyConnection& request, const SpotifyTokenGrant& grant) {
+    if (request.clientId != connection_.clientId || request.refreshToken != connection_.refreshToken ||
+        connection_.refreshToken.empty()) {
+        return;  // disconnected, reconnected or refreshed meanwhile
+    }
     switch (grant.outcome) {
-        case SpotifyTokenGrant::Outcome::Ok: keep(grant); return access_->token;
-        case SpotifyTokenGrant::Outcome::Rejected: forgetTokens(); return std::nullopt;
+        case SpotifyTokenGrant::Outcome::Ok: keep(grant); break;
+        case SpotifyTokenGrant::Outcome::Rejected: forgetTokens(); break;
         case SpotifyTokenGrant::Outcome::Unreachable: break;
     }
-    return std::nullopt;
 }
 
 void SpotifyConnectionKeeper::keep(const SpotifyTokenGrant& grant) {

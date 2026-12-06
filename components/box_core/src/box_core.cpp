@@ -326,4 +326,12 @@ void BoxCore::disconnectSpotify() { impl_->spotify.disconnect(); }
 
 std::optional<std::string> BoxCore::spotifyAccessToken() { return impl_->spotify.accessToken(); }
 
+std::optional<std::string> BoxCore::spotifyValidAccessToken() const { return impl_->spotify.validAccessToken(); }
+
+std::optional<SpotifyConnection> BoxCore::spotifyRefreshRequest() const { return impl_->spotify.refreshRequest(); }
+
+void BoxCore::spotifyRefreshAnswered(const SpotifyConnection& request, const SpotifyTokenGrant& grant) {
+    impl_->spotify.refreshAnswered(request, grant);
+}
+
 }  // namespace sanja

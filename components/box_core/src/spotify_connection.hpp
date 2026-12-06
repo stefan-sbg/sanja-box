@@ -28,6 +28,9 @@ public:
     SpotifyCallbackOutcome finishAuthorization(const std::string& state, const std::string& code);
     void disconnect();
     std::optional<std::string> accessToken();
+    std::optional<std::string> validAccessToken() const;
+    std::optional<SpotifyConnection> refreshRequest() const;
+    void refreshAnswered(const SpotifyConnection& request, const SpotifyTokenGrant& grant);
 
 private:
     struct Pending {
