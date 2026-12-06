@@ -101,18 +101,15 @@ struct HttpApi::Call {
     const std::optional<std::string>& parent;
 };
 
-namespace {
-
-struct Route {
+struct HttpApi::Route {
     const char* method;
     const char* path;
     bool needsLogin;
     HttpResponse (HttpApi::*handler)(const HttpApi::Call&);
+    bool streamsBody = false;  // an upload: the body comes as a stream
 };
 
-}  // namespace
-
-HttpResponse HttpApi::handle(const HttpRequest& request) {
+const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::string& pathAndQuery) {
     // Every call except session state, login and first run needs a login.
     static const Route kRoutes[] = {
         {"GET", "/api/session", false, &HttpApi::getSession},
@@ -121,16 +118,28 @@ HttpResponse HttpApi::handle(const HttpRequest& request) {
         {"POST", "/api/session/first-run", false, &HttpApi::firstRun},
         {"GET", "/api/wifi", true, &HttpApi::getWifi},
         {"POST", "/api/wifi/networks", true, &HttpApi::addNetwork},
+        {"GET", "/api/firmware", true, &HttpApi::getFirmware},
+        {"POST", "/api/firmware", true, &HttpApi::uploadFirmware, true},
     };
 
-    const std::string path = request.path.substr(0, request.path.find('?'));
+    const std::string path = pathAndQuery.substr(0, pathAndQuery.find('?'));
     for (const Route& route : kRoutes) {
-        if (request.method != route.method || path != route.path) continue;
-        const std::optional<std::string> parent = core_.parentOfSession(sessionToken(request.cookie));
-        if (route.needsLogin && !parent) return unauthorized();
-        return (this->*route.handler)(Call{request, parent});
+        if (method == route.method && path == route.path) return &route;
     }
-    return notFound();
+    return nullptr;
+}
+
+bool HttpApi::streamsBody(const std::string& method, const std::string& path) {
+    const Route* route = findRoute(method, path);
+    return route != nullptr && route->streamsBody;
+}
+
+HttpResponse HttpApi::handle(const HttpRequest& request) {
+    const Route* route = findRoute(request.method, request.path);
+    if (route == nullptr) return notFound();
+    const std::optional<std::string> parent = core_.parentOfSession(sessionToken(request.cookie));
+    if (route->needsLogin && !parent) return unauthorized();
+    return (this->*route->handler)(Call{request, parent});
 }
 
 HttpResponse HttpApi::getSession(const Call& call) {
@@ -201,6 +210,39 @@ HttpResponse HttpApi::addNetwork(const Call& call) {
         case AddNetworkOutcome::Invalid: break;
     }
     return invalid();
+}
+
+HttpResponse HttpApi::getFirmware(const Call&) {
+    if (firmware_ == nullptr) return notFound();
+    Json body(cJSON_CreateObject());
+    cJSON_AddStringToObject(body.get(), "version", firmware_->runningVersion().c_str());
+    return json(200, body);
+}
+
+HttpResponse HttpApi::uploadFirmware(const Call& call) {
+    if (firmware_ == nullptr) return notFound();
+    FirmwareUpdate& firmware = *firmware_;
+    const std::size_t size = call.request.contentLength;
+    HttpResponse accepted;
+    accepted.status = 100;  // never sent: what receiveBody returns replaces it
+    accepted.receiveBody = [&firmware, size](ByteSource& body) {
+        const InstallResult result = firmware.install(size, body);
+        switch (result.outcome) {
+            case InstallOutcome::Ok: {
+                Json installed(cJSON_CreateObject());
+                cJSON_AddStringToObject(installed.get(), "version", result.version.c_str());
+                return json(202, installed);
+            }
+            case InstallOutcome::NotFirmware: return error(400, "not-firmware");
+            case InstallOutcome::Incomplete: return error(400, "incomplete");
+            case InstallOutcome::TooLarge: return error(413, "too-large");
+            case InstallOutcome::Broken: return error(422, "broken");
+            case InstallOutcome::Restarting: return error(409, "restarting");
+            case InstallOutcome::Failed: break;
+        }
+        return error(500, "failed");
+    };
+    return accepted;
 }
 
 }  // namespace sanja

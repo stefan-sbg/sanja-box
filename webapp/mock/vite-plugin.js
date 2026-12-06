@@ -4,19 +4,22 @@
 //
 // To feel like the real box, a saved network "joins" after 2 s, unless its
 // password contains "falsch", which fails. The access point then closes after
-// 60 s, as on the box.
+// 60 s, as on the box. An uploaded firmware image "restarts" the box after
+// 4 s, which then reports the new version.
 
 import { createMockBox } from './box.js';
 
 const JOIN_DELAY_MS = 2000;
 const ACCESS_POINT_GRACE_MS = 60_000;
 
+const RESTART_DELAY_MS = 4000;
+
+// The body as a Buffer (firmware uploads are binary).
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let body = '';
-    req.setEncoding('utf8');
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', () => resolve(body));
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
 }
@@ -43,8 +46,14 @@ export function mockBox() {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         if (!req.url.startsWith('/api/')) return next();
-        const body = await readBody(req);
+        const raw = await readBody(req);
+        const upload = req.method === 'POST' && req.url === '/api/firmware';
+        const body = upload ? raw : raw.toString('utf8');
         const response = box.handle({ method: req.method, path: req.url, cookie: req.headers.cookie, body });
+
+        if (upload && response.status === 202) {
+          setTimeout(() => box.simulate('restarted'), RESTART_DELAY_MS);
+        }
 
         if (req.method === 'POST' && req.url === '/api/wifi/networks' && response.status === 201) {
           pretendToJoin(response.body.ssid);

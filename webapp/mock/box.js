@@ -6,6 +6,21 @@
 const COOKIE_ATTRIBUTES = '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict';
 const CLEAR_COOKIE = 'session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict';
 const MAX_NETWORKS = 3;
+const OTA_SLOT_BYTES = 0x400000; // partitions.csv
+const MOCK_FIRMWARE_VERSION = '0.0.0-mock';
+
+// The checks the box makes before it writes an upload to its OTA slot
+// (components/box_core/src/firmware_update.cpp): image magic, application
+// description magic and project name. Returns the image's version, or null.
+function firmwareVersion(bytes) {
+  if (bytes.length < 112 || bytes[0] !== 0xe9 || bytes.readUInt32LE(32) !== 0xabcd5432) return null;
+  const text = (offset) => {
+    const field = bytes.subarray(offset, offset + 32);
+    const end = field.indexOf(0);
+    return field.subarray(0, end === -1 ? 32 : end).toString('latin1');
+  };
+  return text(32 + 48) === 'sanja-box' ? text(32 + 16) : null;
+}
 
 const json = (status, body) => ({ status, body });
 const error = (status, code) => json(status, { error: code });
@@ -40,6 +55,8 @@ export function createMockBox() {
   let state = 'not-configured';
   let accessPoint = true;
   let nextToken = 1;
+  let version = MOCK_FIRMWARE_VERSION;
+  let installed = null; // version of an uploaded image waiting for the restart
 
   function startSession(status, name) {
     const token = `mock-${nextToken++}-${Math.random().toString(16).slice(2)}`;
@@ -88,6 +105,17 @@ export function createMockBox() {
       state = 'connecting';
       return json(201, { ssid: input.ssid });
     },
+    'GET /api/firmware': () => json(200, { version }),
+    // The body is the raw image (a Buffer; strings are taken as UTF-8).
+    'POST /api/firmware': ({ body }) => {
+      if (installed !== null) return error(409, 'restarting');
+      const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body ?? '');
+      if (bytes.length > OTA_SLOT_BYTES) return error(413, 'too-large');
+      const uploaded = firmwareVersion(bytes);
+      if (uploaded === null) return error(400, 'not-firmware');
+      installed = uploaded;
+      return json(202, { version: uploaded });
+    },
   };
 
   return {
@@ -116,6 +144,11 @@ export function createMockBox() {
           break;
         case 'accessPointClosed':
           accessPoint = false;
+          break;
+        case 'restarted':
+          // After a firmware upload: the box runs the new image.
+          if (installed !== null) version = installed;
+          installed = null;
           break;
         default:
           throw new Error(`unknown box event ${event}`);

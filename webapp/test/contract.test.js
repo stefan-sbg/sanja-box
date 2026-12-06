@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { createMockBox } from '../mock/box.js';
+import { firmwareImage } from './firmware-image.js';
 
 const contract = JSON.parse(readFileSync(new URL('../../api/contract.json', import.meta.url), 'utf8'));
 
@@ -69,7 +70,9 @@ for (const scenario of contract.scenarios) {
       let cookie = '';
       if (request.session === 'invalid') cookie = 'session=ausgedacht';
       else if (request.session !== 'none' && sessionToken) cookie = `theme=dunkel; session=${sessionToken}`;
-      const body = 'body' in request ? JSON.stringify(request.body) : (request.rawBody ?? '');
+      let body = request.rawBody ?? '';
+      if ('body' in request) body = JSON.stringify(request.body);
+      if ('firmwareImage' in request) body = firmwareImage(request.firmwareImage);
 
       const actual = box.handle({ method: request.method, path: request.path, cookie, body });
 

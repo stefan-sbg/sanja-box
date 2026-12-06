@@ -15,8 +15,10 @@
 #include "box_core/box_core.hpp"
 #include "cJSON.h"
 #include "fake_audio_output.hpp"
+#include "fake_firmware.hpp"
 #include "fake_playback.hpp"
 #include "fakes.hpp"
+#include "firmware_image.hpp"
 #include "http_api/http_api.hpp"
 
 namespace sanja {
@@ -132,7 +134,13 @@ protected:
     FakeNetwork network;
     FakeCrypto crypto;
     BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto}, {}};
-    HttpApi api{core};
+    FakeFirmwareSlot firmwareSlot = [] {
+        FakeFirmwareSlot slot;
+        slot.capacityBytes = 0x400000;  // an OTA slot in partitions.csv
+        return slot;
+    }();
+    FirmwareUpdate firmware{firmwareSlot, "1.0.0"};
+    HttpApi api{core, &firmware};
     std::string sessionToken;
 
     void SetUp() override { core.handle(Booted{}); }
@@ -161,11 +169,28 @@ protected:
         }
         if (const cJSON* body = cJSON_GetObjectItemCaseSensitive(request, "body")) {
             httpRequest.body = print(body);
+        } else if (const cJSON* image = cJSON_GetObjectItemCaseSensitive(request, "firmwareImage")) {
+            httpRequest.body = firmwareImage(stringOf(image, "project"), stringOf(image, "version"),
+                                             cJSON_GetObjectItemCaseSensitive(image, "size")->valueint);
         } else {
             httpRequest.body = stringOf(request, "rawBody");
         }
 
-        const HttpResponse actual = api.handle(httpRequest);
+        // Uploads stream: the API sees only the length first, as on the box,
+        // and takes the body from a stream once it has accepted the request.
+        HttpResponse actual;
+        if (HttpApi::streamsBody(httpRequest.method, httpRequest.path)) {
+            const std::string body = std::move(httpRequest.body);
+            httpRequest.body.clear();
+            httpRequest.contentLength = body.size();
+            actual = api.handle(httpRequest);
+            if (actual.receiveBody) {
+                StringSource source(body, 1436);  // about one TCP segment at a time
+                actual = actual.receiveBody(source);
+            }
+        } else {
+            actual = api.handle(httpRequest);
+        }
 
         const int status = cJSON_GetObjectItemCaseSensitive(response, "status")->valueint;
         EXPECT_EQ(actual.status, status);
