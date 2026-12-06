@@ -62,6 +62,7 @@ constexpr const char* kKeyAccounts = "accounts";
 constexpr const char* kKeySessions = "sessions";
 constexpr const char* kKeyWifi = "wifi";
 constexpr const char* kKeySpotify = "spotify";
+constexpr const char* kKeySpotifyReceiver = "spotify-rx";
 constexpr const char* kKeyCards = "cards";
 
 struct JsonDeleter {
@@ -296,3 +297,7 @@ sanja::SpotifyConnection NvsStorage::loadSpotifyConnection() {
 void NvsStorage::saveSpotifyConnection(const sanja::SpotifyConnection& connection) {
     saveConfig(kKeySpotify, toJson(std::vector<sanja::SpotifyConnection>{connection}, kSpotifyFields));
 }
+
+std::string NvsStorage::loadSpotifyReceiverCredentials() { return loadConfig(kKeySpotifyReceiver); }
+
+void NvsStorage::saveSpotifyReceiverCredentials(const std::string& json) { saveConfig(kKeySpotifyReceiver, json); }

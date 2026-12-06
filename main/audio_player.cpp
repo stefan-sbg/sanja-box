@@ -286,7 +286,6 @@ bool AudioPlayer::decodeFrame() {
             return true;
         }
 
-        setSampleRate(info.hz);
         std::size_t frames = static_cast<std::size_t>(samples);
         if (info.channels == 1) {
             // Duplicate mono to both slots, back to front so nothing is overwritten.
@@ -295,12 +294,7 @@ bool AudioPlayer::decodeFrame() {
                 pcm_[2 * i + 1] = pcm_[i];
             }
         }
-        const std::int32_t gain = gainQ15_.load(std::memory_order_relaxed);
-        for (std::size_t i = 0; i < frames * 2; ++i) {
-            pcm_[i] = static_cast<std::int16_t>((pcm_[i] * gain) >> 15);
-        }
-        std::size_t written = 0;
-        i2s_channel_write(tx_, pcm_, frames * 2 * sizeof(std::int16_t), &written, portMAX_DELAY);
+        output(pcm_, frames, info.hz);
         return true;
     }
 }
@@ -317,6 +311,22 @@ void AudioPlayer::countFrame(std::size_t frameBytes, std::size_t frames, int hz)
     const std::uint64_t durationMs =
         std::uint64_t{elapsedMs} * std::max(audioBytes_, consumedBytes_) / consumedBytes_;
     sink_(sanja::TrackProgress{playId_, elapsedMs, static_cast<std::uint32_t>(durationMs)});
+}
+
+void AudioPlayer::writePcm(std::int16_t* pcm, std::size_t frames, int hz) {
+    if (tx_ == nullptr) return;
+    output(pcm, frames, hz);
+}
+
+void AudioPlayer::output(std::int16_t* pcm, std::size_t frames, int hz) {
+    const std::int32_t gain = gainQ15_.load(std::memory_order_relaxed);
+    for (std::size_t i = 0; i < frames * 2; ++i) {
+        pcm[i] = static_cast<std::int16_t>((pcm[i] * gain) >> 15);
+    }
+    std::lock_guard<std::mutex> lock(output_);
+    setSampleRate(hz);
+    std::size_t written = 0;
+    i2s_channel_write(tx_, pcm, frames * 2 * sizeof(std::int16_t), &written, portMAX_DELAY);
 }
 
 void AudioPlayer::setSampleRate(int hz) {

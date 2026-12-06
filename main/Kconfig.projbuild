@@ -44,4 +44,20 @@ menu "Sanja Box"
             in the log ("battery: ... mV") with a multimeter on the cell
             (without USB) and set the difference.
 
+    config SANJA_SPOTIFY_RECEIVER_CLIENT_ID
+        string "Spotify developer app Client ID for the Spotify Connect receiver"
+        default ""
+        help
+            cspot fetches audio with an access token from the client
+            credentials of a Spotify developer app. Empty: the Client ID
+            the Parent entered in the Web App.
+
+    config SANJA_SPOTIFY_RECEIVER_CLIENT_SECRET
+        string "Spotify developer app Client Secret for the Spotify Connect receiver"
+        default ""
+        help
+            The Client Secret of the same Spotify developer app (Settings in
+            the Spotify developer dashboard). Without it, cspot cannot fetch
+            audio. Keep it out of version control (sdkconfig is ignored).
+
 endmenu

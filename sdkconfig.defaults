@@ -31,3 +31,15 @@ CONFIG_LWIP_MAX_SOCKETS=16
 # certificate bundle.
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+
+# Spotify Connect receiver (cspot, third_party/cspot): it uses C++
+# exceptions, runs its tasks on stacks in PSRAM (none of them writes flash)
+# and keeps TLS buffers (Spotify's access point, the audio CDN, the Web API)
+# in PSRAM.
+CONFIG_COMPILER_CXX_EXCEPTIONS=y
+CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# cspot's code and the PSRAM workarounds overflow IRAM by a little: keep the
+# Wi-Fi driver's hot paths in flash instead (a 160 kbit/s stream does not
+# need the extra throughput).
+CONFIG_ESP_WIFI_IRAM_OPT=n

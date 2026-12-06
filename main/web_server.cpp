@@ -82,7 +82,7 @@ esp_err_t redirect(httpd_req_t* req, const char* location) {
 
 }  // namespace
 
-esp_err_t WebServer::start(ApiHandler apiHandler) {
+esp_err_t WebServer::start(ApiHandler apiHandler, const std::vector<httpd_uri_t>& extraHandlers) {
     apiHandler_ = std::move(apiHandler);
 
     esp_vfs_littlefs_conf_t fs = {};
@@ -100,6 +100,7 @@ esp_err_t WebServer::start(ApiHandler apiHandler) {
     config.stack_size = 12288;
     config.max_open_sockets = 7;
     config.lru_purge_enable = true;  // phones keep idle connections open
+    config.max_uri_handlers = 8 + extraHandlers.size();
     err = httpd_start(&server_, &config);
     if (err != ESP_OK) return err;
 
@@ -107,6 +108,7 @@ esp_err_t WebServer::start(ApiHandler apiHandler) {
         const httpd_uri_t api = {.uri = "/api/*", .method = method, .handler = &WebServer::onApi, .user_ctx = this};
         httpd_register_uri_handler(server_, &api);
     }
+    for (const httpd_uri_t& handler : extraHandlers) httpd_register_uri_handler(server_, &handler);
     const httpd_uri_t files = {.uri = "/*", .method = HTTP_GET, .handler = &WebServer::onFile, .user_ctx = this};
     httpd_register_uri_handler(server_, &files);
     return ESP_OK;

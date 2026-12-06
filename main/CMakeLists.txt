@@ -16,6 +16,8 @@ idf_component_register(
         power_switch.cpp
         sd_card.cpp
         spotify_accounts.cpp
+        spotify_receiver.cpp
+        spotify_web_api.cpp
         web_server.cpp
         wifi.cpp
     INCLUDE_DIRS .
@@ -25,6 +27,23 @@ idf_component_register(
         esp_timer app_update fatfs sdmmc
         esp_wifi esp_netif esp_event esp_http_server esp_http_client nvs_flash mbedtls json lwip esp_adc
 )
+
+# cspot, the Spotify Connect receiver (third_party/cspot, a git submodule;
+# GPL-3.0, which makes the firmware GPL-3.0). Only what cspot needs from
+# bell: no codecs but its Vorbis decoder (tremor), no audio sinks (the box
+# owns I2S), no MQTT, no web server (ZeroConf runs on ours), cJSON only.
+set(BELL_DISABLE_CODECS ON CACHE BOOL "" FORCE)
+set(BELL_DISABLE_SINKS ON CACHE BOOL "" FORCE)
+set(BELL_DISABLE_MQTT ON CACHE BOOL "" FORCE)
+set(BELL_DISABLE_WEBSERVER ON CACHE BOOL "" FORCE)
+set(BELL_ONLY_CJSON ON CACHE BOOL "" FORCE)
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(CSPOT_DIR ${CMAKE_CURRENT_LIST_DIR}/../third_party/cspot/cspot)
+if(NOT EXISTS ${CSPOT_DIR}/CMakeLists.txt OR NOT EXISTS ${CSPOT_DIR}/bell/CMakeLists.txt)
+    message(FATAL_ERROR "cspot is missing: run `git submodule update --init --recursive`.")
+endif()
+add_subdirectory(${CSPOT_DIR} ${CMAKE_CURRENT_BINARY_DIR}/cspot)
+target_link_libraries(${COMPONENT_LIB} PRIVATE cspot)
 
 # The Web App (webapp/, built and gzipped into webapp/dist) becomes the
 # LittleFS image that `idf.py flash` writes next to the firmware.

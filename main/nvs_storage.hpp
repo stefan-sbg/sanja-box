@@ -40,6 +40,11 @@ public:
     sanja::SpotifyConnection loadSpotifyConnection() override;
     void saveSpotifyConnection(const sanja::SpotifyConnection& connection) override;
 
+    // The Spotify Connect receiver's stored credentials (cspot's JSON) after
+    // pairing; firmware only, the Box Core does not need them.
+    std::string loadSpotifyReceiverCredentials();
+    void saveSpotifyReceiverCredentials(const std::string& json);
+
 private:
     std::string loadConfig(const char* key);
     void saveConfig(const char* key, const std::string& json);
