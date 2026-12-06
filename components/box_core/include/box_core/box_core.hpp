@@ -59,6 +59,9 @@ public:
     void logout(const std::string& token);
     // Adds another Parent Account with the same rights (at most two in all).
     AddParentOutcome addParent(const std::string& name, const std::string& password);
+    // Deletes a Parent Account (another's or one's own) and ends all of its
+    // sessions at once. The last Parent Account cannot be deleted.
+    DeleteParentOutcome deleteParent(const std::string& name);
     // The names of the Parent Accounts, oldest first.
     std::vector<std::string> parentNames() const;
     // The name of the Parent the session belongs to, or nothing if the token

@@ -46,6 +46,13 @@ enum class AddParentOutcome {
     NameTaken,  // a Parent Account with this name exists
 };
 
+// Outcome of deleting a Parent Account.
+enum class DeleteParentOutcome {
+    Ok,
+    NotFound,    // no Parent Account with this name
+    LastParent,  // the only Parent Account; only the button-combination reset removes it
+};
+
 enum class AddNetworkOutcome {
     Ok,
     Invalid,  // SSID or password does not meet the Wi-Fi rules

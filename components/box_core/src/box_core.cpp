@@ -271,6 +271,8 @@ AddParentOutcome BoxCore::addParent(const std::string& name, const std::string& 
     return impl_->parentAccounts.add(name, password);
 }
 
+DeleteParentOutcome BoxCore::deleteParent(const std::string& name) { return impl_->parentAccounts.remove(name); }
+
 std::vector<std::string> BoxCore::parentNames() const { return impl_->parentAccounts.names(); }
 
 std::optional<std::string> BoxCore::parentOfSession(const std::string& token) const {

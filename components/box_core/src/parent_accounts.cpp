@@ -47,6 +47,20 @@ AddParentOutcome ParentAccounts::add(const std::string& name, const std::string&
     return AddParentOutcome::Ok;
 }
 
+DeleteParentOutcome ParentAccounts::remove(const std::string& name) {
+    const auto account =
+        std::find_if(accounts_.begin(), accounts_.end(), [&](const ParentAccount& a) { return a.name == name; });
+    if (account == accounts_.end()) return DeleteParentOutcome::NotFound;
+    if (accounts_.size() == 1) return DeleteParentOutcome::LastParent;
+    accounts_.erase(account);
+    sessions_.erase(std::remove_if(sessions_.begin(), sessions_.end(),
+                                   [&](const Session& s) { return s.parentName == name; }),
+                    sessions_.end());
+    storage_.saveParentAccounts(accounts_);
+    storage_.saveSessions(sessions_);
+    return DeleteParentOutcome::Ok;
+}
+
 std::vector<std::string> ParentAccounts::names() const {
     std::vector<std::string> result;
     for (const auto& account : accounts_) result.push_back(account.name);

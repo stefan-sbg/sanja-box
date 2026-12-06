@@ -176,5 +176,55 @@ TEST_F(ParentAccounts, TheSecondParentSurvivesAReboot) {
     EXPECT_EQ(core->login("Papa", "papapass1").outcome, Outcome::Ok);
 }
 
+TEST_F(ParentAccounts, DeletingTheOtherParentEndsAllItsSessionsAtOnce) {
+    const auto mama = core->createFirstParent("Mama", "geheim123").token;
+    core->addParent("Papa", "papapass1");
+    const auto papaPhone = core->login("Papa", "papapass1").token;
+    const auto papaLaptop = core->login("Papa", "papapass1").token;
+
+    EXPECT_EQ(core->deleteParent("Papa"), DeleteParentOutcome::Ok);
+
+    EXPECT_EQ(core->parentOfSession(papaPhone), std::nullopt);
+    EXPECT_EQ(core->parentOfSession(papaLaptop), std::nullopt);
+    EXPECT_EQ(core->parentOfSession(mama), "Mama");
+    EXPECT_EQ(core->login("Papa", "papapass1").outcome, Outcome::WrongCredentials);
+    EXPECT_EQ(core->parentNames(), std::vector<std::string>{"Mama"});
+    reboot();
+    EXPECT_EQ(core->parentOfSession(papaPhone), std::nullopt);
+    EXPECT_EQ(core->parentNames(), std::vector<std::string>{"Mama"});
+}
+
+TEST_F(ParentAccounts, AParentCanDeleteTheirOwnAccountWhileAnotherRemains) {
+    core->createFirstParent("Mama", "geheim123");
+    core->addParent("Papa", "papapass1");
+    const auto mama = core->login("Mama", "geheim123").token;
+
+    EXPECT_EQ(core->deleteParent("Mama"), DeleteParentOutcome::Ok);
+
+    EXPECT_EQ(core->parentOfSession(mama), std::nullopt);
+    EXPECT_EQ(core->parentNames(), std::vector<std::string>{"Papa"});
+    EXPECT_FALSE(core->isFirstRun());
+    EXPECT_EQ(core->addParent("Oma", "omapass12"), AddParentOutcome::Ok) << "there is room for a second Parent again";
+}
+
+TEST_F(ParentAccounts, TheLastParentAccountCannotBeDeleted) {
+    const auto mama = core->createFirstParent("Mama", "geheim123").token;
+
+    EXPECT_EQ(core->deleteParent("Mama"), DeleteParentOutcome::LastParent);
+
+    EXPECT_EQ(core->parentOfSession(mama), "Mama");
+    EXPECT_EQ(core->parentNames(), std::vector<std::string>{"Mama"});
+    EXPECT_FALSE(core->isFirstRun());
+}
+
+TEST_F(ParentAccounts, DeletingAnUnknownParentChangesNothing) {
+    core->createFirstParent("Mama", "geheim123");
+    core->addParent("Papa", "papapass1");
+
+    EXPECT_EQ(core->deleteParent("Oma"), DeleteParentOutcome::NotFound);
+
+    EXPECT_EQ(core->parentNames(), (std::vector<std::string>{"Mama", "Papa"}));
+}
+
 }  // namespace
 }  // namespace sanja
