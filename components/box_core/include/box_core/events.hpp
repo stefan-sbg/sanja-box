@@ -24,6 +24,17 @@ struct CardRemoved {};
 // Periodic tick so the core can run its timers (LED flashes, idle timer, ...).
 struct TimeTick {};
 
-using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick>;
+// The Wi-Fi adapter joined one of the saved networks.
+struct NetworkConnected {};
+
+// The Wi-Fi adapter could not join any saved network (none in range, wrong
+// password, ...). It keeps trying in the background.
+struct NetworkConnectFailed {};
+
+// The connection to the joined network was lost.
+struct NetworkDisconnected {};
+
+using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, NetworkConnected, NetworkConnectFailed,
+                           NetworkDisconnected>;
 
 }  // namespace sanja

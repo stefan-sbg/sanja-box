@@ -2,6 +2,7 @@
 
 #include "card_registry.hpp"
 #include "led_presenter.hpp"
+#include "parent_accounts.hpp"
 
 namespace sanja {
 
@@ -12,11 +13,15 @@ constexpr std::uint32_t kCardFlashMs = 600;
 
 struct BoxCore::Impl {
     Impl(Ports ports, std::vector<Card> knownCards)
-        : ports(ports), cardRegistry(std::move(knownCards)), ledPresenter(ports.led) {}
+        : ports(ports),
+          cardRegistry(std::move(knownCards)),
+          ledPresenter(ports.led),
+          parentAccounts(ports.storage, ports.crypto) {}
 
     Ports ports;
     CardRegistry cardRegistry;
     LedPresenter ledPresenter;
+    ParentAccounts parentAccounts;
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
@@ -30,6 +35,9 @@ struct BoxCore::Impl {
     }
     void on(const CardRemoved&) {}
     void on(const TimeTick&) { ledPresenter.tick(now()); }
+    void on(const NetworkConnected&) {}
+    void on(const NetworkConnectFailed&) {}
+    void on(const NetworkDisconnected&) {}
 };
 
 BoxCore::BoxCore(Ports ports, std::vector<Card> knownCards)
@@ -40,5 +48,27 @@ BoxCore::~BoxCore() = default;
 void BoxCore::handle(const Event& event) {
     std::visit([this](const auto& e) { impl_->on(e); }, event);
 }
+
+bool BoxCore::isFirstRun() const { return impl_->parentAccounts.isFirstRun(); }
+
+SessionResult BoxCore::createFirstParent(const std::string& name, const std::string& password) {
+    return impl_->parentAccounts.createFirst(name, password);
+}
+
+SessionResult BoxCore::login(const std::string& name, const std::string& password) {
+    return impl_->parentAccounts.login(name, password);
+}
+
+void BoxCore::logout(const std::string& token) { impl_->parentAccounts.logout(token); }
+
+std::optional<std::string> BoxCore::parentOfSession(const std::string& token) const {
+    return impl_->parentAccounts.parentOfSession(token);
+}
+
+AddNetworkOutcome BoxCore::addNetwork(const std::string&, const std::string&) { return AddNetworkOutcome::Invalid; }
+
+std::vector<std::string> BoxCore::savedNetworks() const { return {}; }
+
+NetworkStatus BoxCore::networkStatus() const { return {NetworkState::NotConfigured, false}; }
 
 }  // namespace sanja
