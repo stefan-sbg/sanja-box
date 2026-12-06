@@ -116,6 +116,14 @@ void BoxCore::handle(const Event& event) {
     std::visit([this](const auto& e) { impl_->on(e); }, event);
 }
 
+NowPlaying BoxCore::nowPlaying() const {
+    NowPlaying now = impl_->playback.nowPlaying();
+    if (now.state != NowPlaying::State::Stopped) {
+        if (const Card* card = impl_->cardRegistry.find(impl_->playback.card())) now.cardName = card->name;
+    }
+    return now;
+}
+
 bool BoxCore::isFirstRun() const { return impl_->parentAccounts.isFirstRun(); }
 
 SessionResult BoxCore::createFirstParent(const std::string& name, const std::string& password) {

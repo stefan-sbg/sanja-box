@@ -152,6 +152,19 @@ std::uint16_t Playback::progressPerMille() const {
     return static_cast<std::uint16_t>(std::min<std::uint64_t>(perMille, 1000));
 }
 
+NowPlaying Playback::nowPlaying() const {
+    NowPlaying now;
+    if (state_ == State::Stopped) return now;
+    now.state = state_ == State::Playing ? NowPlaying::State::Playing : NowPlaying::State::Paused;
+    const std::string& path = tracks_[trackIndex_];
+    now.trackName = path.substr(path.rfind('/') + 1);
+    now.trackNumber = static_cast<std::uint32_t>(trackIndex_ + 1);
+    now.trackCount = static_cast<std::uint32_t>(tracks_.size());
+    now.elapsedMs = elapsedMs_;
+    now.durationMs = durationMs_;
+    return now;
+}
+
 void Playback::resume() {
     if (trackFinished_) {
         playNextTrack();

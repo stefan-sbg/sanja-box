@@ -8,6 +8,7 @@
 #include "box_core/card.hpp"
 #include "box_core/configuration.hpp"
 #include "box_core/events.hpp"
+#include "box_core/now_playing.hpp"
 #include "box_core/ports.hpp"
 #include "box_core/settings.hpp"
 
@@ -36,6 +37,9 @@ public:
     BoxCore& operator=(const BoxCore&) = delete;
 
     void handle(const Event& event);
+
+    // What the box is doing ("Jetzt" in the Web App).
+    NowPlaying nowPlaying() const;
 
     // --- Configuration input (from the HTTP API) ---
 
