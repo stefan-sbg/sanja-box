@@ -265,5 +265,39 @@ TEST_F(SpotifyPlayback, PoweringOffKeepsThePositionAndStopsTheReceiver) {
     EXPECT_EQ(storage.positions[FakeStorage::key(kSpotifyUid)], (Position{3, 7000}));
 }
 
+TEST_F(SpotifyPlayback, AParentAssignsAPlaylistAlbumOrShowWithItsName) {
+    const CardUid uid{0xDE, 0xAD, 0xBE, 0xEF};
+
+    EXPECT_EQ(core->saveCard(Card{uid, "Album", SpotifyContext{"spotify:album:4aawyAB9vmqN3uQ7FjRGTy", "Lieder"}}),
+              CardChange::Created);
+    EXPECT_EQ(core->saveCard(Card{uid, "Show", SpotifyContext{"spotify:show:5CfCWKI5pZ28U0uOzXkDHe"}}),
+              CardChange::Updated);
+
+    const CardStatus saved = core->cards().back();
+    EXPECT_EQ(std::get<SpotifyContext>(saved.card.content).uri, "spotify:show:5CfCWKI5pZ28U0uOzXkDHe");
+    EXPECT_FALSE(saved.contentMissing);
+}
+
+TEST_F(SpotifyPlayback, OnlyPlaylistAlbumAndShowUrisCanBeAssigned) {
+    const CardUid uid{0xDE, 0xAD, 0xBE, 0xEF};
+    for (const char* uri : {"spotify:track:4aawyAB9vmqN3uQ7FjRGTy", "spotify:audiobook:4aawyAB9vmqN3uQ7FjRGTy",
+                            "spotify:album:4aawyAB9", "spotify:album:4aawyAB9vmqN3uQ7FjRGT!",
+                            "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy", ""}) {
+        EXPECT_EQ(core->saveCard(Card{uid, "X", SpotifyContext{uri}}), CardChange::Invalid) << uri;
+    }
+    EXPECT_EQ(core->saveCard(Card{uid, "X", SpotifyContext{kPlaylist, std::string(129, 'n')}}), CardChange::Invalid);
+}
+
+TEST_F(SpotifyPlayback, RenamingTheContextKeepsThePosition) {
+    handle(CardPlaced{kSpotifyUid});
+    handle(SpotifyStarted{webApi.lastPlayId});
+    handle(SpotifyTrackPlaying{2, 42000, 180000});
+    handle(CardRemoved{});
+
+    core->saveCard(Card{kSpotifyUid, "Lieder", SpotifyContext{kPlaylist, "Kinderlieder"}});
+
+    EXPECT_EQ(storage.positions[FakeStorage::key(kSpotifyUid)], (Position{2, 42000}));
+}
+
 }  // namespace
 }  // namespace sanja

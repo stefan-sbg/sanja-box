@@ -123,7 +123,7 @@ const Fields<sanja::WifiNetwork> kWifiFields = {
 
 // --- Cards ---
 // [{"uid": "04a1b2c3d4e580", "name": "Bobo", "type": "sd-folder", "path": "/Bobo"}]
-// A Spotify Context will be {"type": "spotify", "uri": "spotify:album:..."}.
+// A Spotify Context is {"type": "spotify", "uri": "spotify:album:...", "context": "<its name>"}.
 
 std::string hexOf(const sanja::CardUid& uid) {
     std::string hex;
@@ -155,7 +155,9 @@ std::string cardsToJson(const std::vector<sanja::Card>& cards) {
             cJSON_AddStringToObject(object, "path", folder->path.c_str());
         } else {
             cJSON_AddStringToObject(object, "type", "spotify");
-            cJSON_AddStringToObject(object, "uri", std::get<sanja::SpotifyContext>(card.content).uri.c_str());
+            const auto& context = std::get<sanja::SpotifyContext>(card.content);
+            cJSON_AddStringToObject(object, "uri", context.uri.c_str());
+            if (!context.name.empty()) cJSON_AddStringToObject(object, "context", context.name.c_str());
         }
         cJSON_AddItemToArray(array.get(), object);
     }
@@ -175,7 +177,7 @@ std::vector<sanja::Card> cardsFromJson(const std::string& text) {
             return cJSON_IsString(value) ? std::string(value->valuestring) : std::string();
         };
         sanja::Card card{uidOf(string("uid")), string("name"), sanja::SdFolder{string("path")}};
-        if (string("type") == "spotify") card.content = sanja::SpotifyContext{string("uri")};
+        if (string("type") == "spotify") card.content = sanja::SpotifyContext{string("uri"), string("context")};
         if (card.uid.length() > 0) cards.push_back(std::move(card));
     }
     return cards;

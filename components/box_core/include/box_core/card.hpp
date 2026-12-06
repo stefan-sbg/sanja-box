@@ -45,6 +45,9 @@ struct SdFolder {
 // Content that is a Spotify playlist, album or show, e.g. "spotify:album:...".
 struct SpotifyContext {
     std::string uri;
+    // The Context's name at Spotify, as the Web App looked it up when the
+    // Parent assigned it; only shown, may be empty.
+    std::string name = {};
 };
 
 // What a Card plays.
