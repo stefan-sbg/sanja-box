@@ -132,9 +132,11 @@ protected:
     FakeStorage storage;
     FakeNetwork network;
     FakeCrypto crypto;
-    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto}, {}};
+    FakeSpotifyAccounts spotify;
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, nullptr, &spotify}, {}};
     HttpApi api{core};
     std::string sessionToken;
+    std::string authorizationState;  // of the last authorization URL, for '{state}'
 
     void SetUp() override { core.handle(Booted{}); }
 
@@ -188,6 +190,8 @@ protected:
         HttpRequest httpRequest;
         httpRequest.method = stringOf(request, "method");
         httpRequest.path = stringOf(request, "path");
+        const std::size_t placeholder = httpRequest.path.find("{state}");
+        if (placeholder != std::string::npos) httpRequest.path.replace(placeholder, 7, authorizationState);
         const std::string session = stringOf(request, "session");
         if (session == "invalid") {
             httpRequest.cookie = "session=ausgedacht";
@@ -212,7 +216,14 @@ protected:
             JsonPtr actualBody(cJSON_Parse(actual.body.c_str()));
             std::string why;
             EXPECT_TRUE(matches(body, actualBody.get(), "body", why)) << why << "\n  raw body: " << actual.body;
+            const std::string url = stringOf(actualBody.get(), "url");
+            const std::size_t state = url.find("state=");
+            if (state != std::string::npos) {
+                authorizationState = url.substr(state + 6, url.find('&', state) - state - 6);
+            }
         }
+
+        EXPECT_EQ(actual.location, stringOf(response, "location"));
 
         const std::string cookie = stringOf(response, "session");
         if (cookie == "set") {

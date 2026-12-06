@@ -28,6 +28,7 @@
 #include "port_expander.hpp"
 #include "power_switch.hpp"
 #include "sd_card.hpp"
+#include "spotify_accounts.hpp"
 #include "web_server.hpp"
 #include "wifi.hpp"
 
@@ -57,6 +58,7 @@ Encoder encoder;
 SystemClock systemClock;
 NvsStorage storage;
 EspCrypto crypto;
+EspSpotifyAccounts spotifyAccounts;
 Wifi wifi;
 WebServer webServer;
 std::mutex coreMutex;
@@ -96,9 +98,13 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "audio player did not start");
     }
 
+    sanja::Settings settings;
+    settings.spotify.redirectUri = CONFIG_SANJA_SPOTIFY_REDIRECT_URI;
+    // Spotify token requests block the web server task for up to a few
+    // seconds while it holds coreMutex (only when connecting or refreshing).
     static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer, audioOut, storage, wifi, crypto,
-                                &powerSwitch},
-                               {});
+                                &powerSwitch, &spotifyAccounts},
+                               {}, settings);
     static sanja::HttpApi api(core);
     {
         std::lock_guard<std::mutex> lock(coreMutex);

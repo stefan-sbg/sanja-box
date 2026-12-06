@@ -28,6 +28,8 @@ public:
         Crypto& crypto;
         // Optional: without a Power port the box never switches itself off.
         Power* power = nullptr;
+        // Spotify's accounts service; without it, connecting always fails.
+        SpotifyAccounts* spotifyAccounts = nullptr;
     };
 
     // The Cards and the configuration (Parent Accounts, sessions, Wi-Fi
@@ -59,6 +61,27 @@ public:
     std::vector<std::string> savedNetworks() const;
     NetworkStatus networkStatus() const;
 
+    // The Child's Spotify Account (ADR 0002).
+    // Sets the Client ID of the Parent's Spotify developer app (32 hex
+    // digits); false if malformed. Another Client ID disconnects.
+    bool setSpotifyClientId(const std::string& clientId);
+    SpotifyStatus spotifyStatus() const;
+    // The redirect URI to register in the Spotify developer app.
+    std::string spotifyRedirectUri() const;
+    // Starts connecting: the Spotify authorization page to open. boxUrl is
+    // the origin the Web App runs at ("http://sanja-box.local"), so the relay
+    // page can return there; empty for the default.
+    SpotifyAuthorization startSpotifyAuthorization(const std::string& boxUrl);
+    // Spotify's answer from the relay page. Authenticated by the single-use
+    // state alone, not by a session: an empty code means the Parent
+    // cancelled or Spotify reported an error.
+    SpotifyCallbackOutcome finishSpotifyAuthorization(const std::string& state, const std::string& code);
+    // Forgets the tokens; the Client ID stays.
+    void disconnectSpotify();
+    // A valid access token for the Spotify Web API, refreshed when it has
+    // expired; nothing if not connected or Spotify cannot be reached. May
+    // block for a token request.
+    std::optional<std::string> spotifyAccessToken();
     // Cards.
     // Every known Card, in the order they were added, and whether its
     // Content is missing. Reads the SD card.

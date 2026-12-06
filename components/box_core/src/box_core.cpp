@@ -8,6 +8,7 @@
 #include "networking.hpp"
 #include "parent_accounts.hpp"
 #include "playback.hpp"
+#include "spotify_connection.hpp"
 #include "sd_folder.hpp"
 #include "volume_policy.hpp"
 
@@ -49,6 +50,7 @@ struct BoxCore::Impl {
           volumePolicy(ports.audioOutput, settings.volume),
           parentAccounts(ports.storage, ports.crypto),
           networking(ports.storage, ports.network),
+          spotify(ports.storage, ports.crypto, ports.clock, ports.spotifyAccounts, settings.spotify),
           powerSettings(settings.power) {}
 
     Ports ports;
@@ -58,6 +60,7 @@ struct BoxCore::Impl {
     VolumePolicy volumePolicy;
     ParentAccounts parentAccounts;
     Networking networking;
+    SpotifyConnectionKeeper spotify;
     LearningStatus learning;
     std::uint32_t learningSinceMs = 0;
     PowerSettings powerSettings;
@@ -273,5 +276,27 @@ CardChange BoxCore::importCards(const std::vector<Card>& cards) {
 }
 
 std::vector<std::string> BoxCore::sdFolders() { return playableFolders(impl_->ports.sdFiles); }
+
+}  // namespace sanja
+
+namespace sanja {
+
+bool BoxCore::setSpotifyClientId(const std::string& clientId) { return impl_->spotify.setClientId(clientId); }
+
+SpotifyStatus BoxCore::spotifyStatus() const { return impl_->spotify.status(); }
+
+std::string BoxCore::spotifyRedirectUri() const { return impl_->spotify.redirectUri(); }
+
+SpotifyAuthorization BoxCore::startSpotifyAuthorization(const std::string& boxUrl) {
+    return impl_->spotify.startAuthorization(boxUrl);
+}
+
+SpotifyCallbackOutcome BoxCore::finishSpotifyAuthorization(const std::string& state, const std::string& code) {
+    return impl_->spotify.finishAuthorization(state, code);
+}
+
+void BoxCore::disconnectSpotify() { impl_->spotify.disconnect(); }
+
+std::optional<std::string> BoxCore::spotifyAccessToken() { return impl_->spotify.accessToken(); }
 
 }  // namespace sanja
