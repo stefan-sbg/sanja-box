@@ -4,3 +4,5 @@ managed_components/
 sdkconfig
 sdkconfig.old
 dependencies.lock.bak
+webapp/node_modules/
+webapp/dist/

@@ -1,0 +1,263 @@
+import { useEffect, useState } from 'preact/hooks';
+
+import { api, ApiError } from './api.js';
+
+const POLL_MS = 2000;
+
+// Top level: decides between first run, login and the logged-in app.
+export function App() {
+  const [session, setSession] = useState(null); // GET /api/session
+  const [failed, setFailed] = useState(false);
+
+  const reload = () =>
+    api
+      .session()
+      .then((s) => {
+        setSession(s);
+        setFailed(false);
+      })
+      .catch(() => setFailed(true));
+
+  useEffect(() => {
+    reload();
+  }, []);
+
+  if (failed) {
+    return (
+      <Page title="Sanja Box">
+        <p class="error">Die Box antwortet nicht.</p>
+        <button onClick={reload}>Nochmal versuchen</button>
+      </Page>
+    );
+  }
+  if (!session) return <Page title="Sanja Box">Laden …</Page>;
+  if (session.firstRun) return <FirstRun onDone={reload} />;
+  if (!session.loggedIn) return <Login onDone={reload} />;
+  return <Home parent={session.parent} onLoggedOut={reload} />;
+}
+
+function Page({ title, children }) {
+  return (
+    <main>
+      <h1>{title}</h1>
+      {children}
+    </main>
+  );
+}
+
+function Field({ label, type = 'text', value, onInput, autocomplete, hint }) {
+  return (
+    <label>
+      {label}
+      <input
+        type={type}
+        value={value}
+        autocomplete={autocomplete}
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck={false}
+        onInput={(e) => onInput(e.currentTarget.value)}
+      />
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+
+// Runs an async form action and keeps busy/error state for the form.
+function useSubmit(action, messages) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      setError(messages[code] ?? 'Das hat nicht geklappt. Bitte nochmal versuchen.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, setError, submit };
+}
+
+function FirstRun({ onDone }) {
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const form = useSubmit(
+    async () => {
+      if (password !== repeat) throw new ApiError(400, 'mismatch');
+      await api.firstRun(name.trim(), password);
+      await onDone();
+    },
+    {
+      mismatch: 'Die Passwörter sind nicht gleich.',
+      invalid: 'Bitte einen Namen und ein Passwort mit mindestens 8 Zeichen eingeben.',
+      'already-set-up': 'Die Box ist schon eingerichtet. Bitte anmelden.',
+    },
+  );
+
+  return (
+    <Page title="Willkommen!">
+      <p>Lege zuerst dein Elternkonto an. Damit meldest du dich später in dieser App an.</p>
+      <form onSubmit={form.submit}>
+        <Field label="Dein Name" value={name} onInput={setName} autocomplete="username" />
+        <Field
+          label="Passwort"
+          type="password"
+          value={password}
+          onInput={setPassword}
+          autocomplete="new-password"
+          hint="Mindestens 8 Zeichen"
+        />
+        <Field
+          label="Passwort wiederholen"
+          type="password"
+          value={repeat}
+          onInput={setRepeat}
+          autocomplete="new-password"
+        />
+        {form.error && <p class="error">{form.error}</p>}
+        <button disabled={form.busy}>Elternkonto anlegen</button>
+      </form>
+    </Page>
+  );
+}
+
+function Login({ onDone }) {
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const form = useSubmit(
+    async () => {
+      await api.login(name.trim(), password);
+      await onDone();
+    },
+    {
+      'wrong-credentials': 'Name oder Passwort stimmt nicht.',
+      invalid: 'Bitte Name und Passwort eingeben.',
+    },
+  );
+
+  return (
+    <Page title="Anmelden">
+      <form onSubmit={form.submit}>
+        <Field label="Name" value={name} onInput={setName} autocomplete="username" />
+        <Field label="Passwort" type="password" value={password} onInput={setPassword} autocomplete="current-password" />
+        {form.error && <p class="error">{form.error}</p>}
+        <button disabled={form.busy}>Anmelden</button>
+      </form>
+    </Page>
+  );
+}
+
+function Home({ parent, onLoggedOut }) {
+  const logout = async () => {
+    await api.logout().catch(() => {});
+    onLoggedOut();
+  };
+
+  return (
+    <Page title="Sanja Box">
+      <p class="who">
+        Angemeldet als <strong>{parent}</strong>{' '}
+        <button class="link" onClick={logout}>
+          Abmelden
+        </button>
+      </p>
+      <Wifi onUnauthorized={onLoggedOut} />
+    </Page>
+  );
+}
+
+const STATE_TEXT = {
+  'not-configured': 'Noch kein WLAN eingetragen.',
+  connecting: 'Verbinde …',
+  connected: 'Verbunden.',
+  failed: 'Keine Verbindung. Ist das Passwort richtig und das WLAN in Reichweite?',
+};
+
+function Wifi({ onUnauthorized }) {
+  const [wifi, setWifi] = useState(null);
+
+  const reload = () =>
+    api
+      .wifi()
+      .then(setWifi)
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 401) onUnauthorized();
+      });
+
+  useEffect(() => {
+    reload();
+  }, []);
+
+  // While the box is joining a network, or while the phone may still be on
+  // the setup access point, keep the status fresh.
+  const waiting = wifi && (wifi.state === 'connecting' || (wifi.accessPoint && wifi.state === 'connected'));
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = setInterval(reload, POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting]);
+
+  if (!wifi) return <section>Laden …</section>;
+
+  const joinedDuringSetup = wifi.accessPoint && wifi.state === 'connected';
+  return (
+    <section>
+      <h2>WLAN</h2>
+      {joinedDuringSetup ? (
+        <div class="success">
+          <p>Die Box ist jetzt in deinem WLAN.</p>
+          <p>
+            Verbinde dein iPhone wieder mit deinem WLAN und öffne{' '}
+            <a href="http://sanja-box.local/">sanja-box.local</a>. Dort meldest du dich mit deinem Elternkonto an.
+          </p>
+          <p>
+            <small>Der Einrichtungs-Hotspot der Box schließt sich in einer Minute.</small>
+          </p>
+        </div>
+      ) : (
+        <p class={wifi.state === 'failed' ? 'error' : ''}>{STATE_TEXT[wifi.state]}</p>
+      )}
+      {wifi.networks.length > 0 && (
+        <ul class="networks">
+          {wifi.networks.map((n) => (
+            <li key={n.ssid}>{n.ssid}</li>
+          ))}
+        </ul>
+      )}
+      {wifi.networks.length < 3 && <AddNetwork first={wifi.networks.length === 0} onAdded={reload} />}
+    </section>
+  );
+}
+
+function AddNetwork({ first, onAdded }) {
+  const [ssid, setSsid] = useState('');
+  const [password, setPassword] = useState('');
+  const form = useSubmit(
+    async () => {
+      await api.addNetwork(ssid, password);
+      setSsid('');
+      setPassword('');
+      await onAdded();
+    },
+    {
+      invalid: 'Bitte den WLAN-Namen und ein Passwort mit 8 bis 63 Zeichen eingeben (leer bei offenem WLAN).',
+      full: 'Es sind schon 3 WLANs gespeichert.',
+    },
+  );
+
+  return (
+    <form onSubmit={form.submit}>
+      <h3>{first ? 'Dein WLAN eintragen' : 'Weiteres WLAN eintragen'}</h3>
+      <Field label="WLAN-Name" value={ssid} onInput={setSsid} />
+      <Field label="WLAN-Passwort" type="password" value={password} onInput={setPassword} autocomplete="off" />
+      {form.error && <p class="error">{form.error}</p>}
+      <button disabled={form.busy}>Speichern und verbinden</button>
+    </form>
+  );
+}
