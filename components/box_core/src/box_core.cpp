@@ -46,7 +46,7 @@ struct BoxCore::Impl {
         : ports(ports),
           cardRegistry(ports.storage, std::move(knownCards)),
           ledPresenter(ports.led),
-          playback(ports.sdFiles, ports.player, ports.storage),
+          playback(ports.sdFiles, ports.player, ports.storage, ports.spotifyReceiver, ports.spotifyWebApi),
           volumePolicy(ports.audioOutput, settings.volume),
           parentAccounts(ports.storage, ports.crypto),
           networking(ports.storage, ports.network),
@@ -85,9 +85,20 @@ struct BoxCore::Impl {
             ledPresenter.overlay(LedPattern::KnownCard, now(), kCardFlashMs);
             return;
         }
+        if (card && std::holds_alternative<SpotifyContext>(card->content) && !readyForSpotify()) {
+            ledPresenter.overlay(LedPattern::CannotPlay, now(), kCardFlashMs);
+            return;
+        }
         ledPresenter.overlay(card ? LedPattern::KnownCard : LedPattern::UnknownCard, now(), kCardFlashMs);
         if (card) playback.cardPlaced(*card);
         showPlayback();
+    }
+    // A Spotify Context needs Wi-Fi, the Child's Spotify Account and the
+    // Spotify ports.
+    bool readyForSpotify() const {
+        return ports.spotifyReceiver != nullptr && ports.spotifyWebApi != nullptr &&
+               networking.status().state == NetworkState::Connected &&
+               spotify.status().state == SpotifyConnectionState::Connected;
     }
     void on(const CardRemoved&) {
         playback.cardRemoved();
@@ -121,6 +132,22 @@ struct BoxCore::Impl {
     }
     void on(const TrackProgress& e) {
         playback.trackProgress(e.playId, e.elapsedMs, e.durationMs);
+        showPlayback();
+    }
+    void on(const SpotifyStarted& e) {
+        playback.spotifyStarted(e.playId);
+        showPlayback();
+    }
+    void on(const SpotifyStartFailed& e) {
+        if (playback.spotifyStartFailed(e.playId)) ledPresenter.overlay(LedPattern::CannotPlay, now(), kCardFlashMs);
+        showPlayback();
+    }
+    void on(const SpotifyTrackPlaying& e) {
+        playback.spotifyTrackPlaying(e.trackIndex, e.elapsedMs, e.durationMs);
+        showPlayback();
+    }
+    void on(const SpotifyContextEnded&) {
+        playback.spotifyContextEnded();
         showPlayback();
     }
     void on(const NetworkConnected&) { networking.connected(now()); }

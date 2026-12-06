@@ -21,6 +21,7 @@ enum class LedPattern {
     Idle,         // nothing to report
     KnownCard,    // short green flash: the box knows the placed Card
     UnknownCard,  // short red flash: the box does not know the placed Card
+    CannotPlay,   // short red flash: the Card's Content cannot play now (no Wi-Fi, no Spotify, ...)
     Progress,     // the ring filled as far as the current track has played
     Volume,       // the volume while the encoder turns, see setVolumeLevel()
     Battery,      // the battery level after a tap on the encoder, see setBatteryLevel()
@@ -193,6 +194,47 @@ public:
     virtual SpotifyTokenGrant exchangeCode(const std::string& clientId, const std::string& code,
                                            const std::string& codeVerifier, const std::string& redirectUri) = 0;
     virtual SpotifyTokenGrant refresh(const std::string& clientId, const std::string& refreshToken) = 0;
+};
+
+// The box's own Spotify Connect receiver (cspot), which plays a Spotify
+// Context the Web API started on it. Commands return at once. It reports
+// back through events: SpotifyTrackPlaying while a track plays,
+// SpotifyContextEnded when the Context has run out.
+class SpotifyReceiver {
+public:
+    virtual ~SpotifyReceiver() = default;
+    // Logged in to the Child's Spotify Account, so the Web API can see the
+    // box as a Spotify Connect device.
+    virtual bool isRegistered() const = 0;
+    // Logs in (again) with the stored credentials; returns at once.
+    virtual void registerDevice() = 0;
+    virtual void pause() = 0;
+    virtual void resume() = 0;
+    virtual void next() = 0;
+    virtual void previous() = 0;      // the track before the current one
+    virtual void restartTrack() = 0;  // the current track from its beginning
+    // Stops and lets go of the Context, e.g. because an SD Folder plays now.
+    virtual void stop() = 0;
+};
+
+// Starting a Spotify Context on the box at a Position.
+struct SpotifyStart {
+    std::uint32_t playId = 0;  // comes back in SpotifyStarted / SpotifyStartFailed
+    std::string contextUri;    // "spotify:playlist:..."
+    Position from;             // track index within the Context, offset within the track
+};
+
+// The Spotify Web API (api.spotify.com) for the Child's Spotify Account.
+// Requests return at once; the adapter answers them through events, so the
+// core never waits for Spotify.
+class SpotifyWebApi {
+public:
+    virtual ~SpotifyWebApi() = default;
+    // Plays the Context on the box's own Spotify Connect device (waiting a
+    // little for it to show up after registering), in its original order:
+    // shuffle and repeat off. Answers with SpotifyStarted or
+    // SpotifyStartFailed carrying start.playId.
+    virtual void startContext(const SpotifyStart& start) = 0;
 };
 
 }  // namespace sanja

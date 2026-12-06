@@ -30,6 +30,10 @@ public:
         Power* power = nullptr;
         // Spotify's accounts service; without it, connecting always fails.
         SpotifyAccounts* spotifyAccounts = nullptr;
+        // The box's Spotify Connect receiver and the Spotify Web API; without
+        // them, Cards with a Spotify Context flash red.
+        SpotifyReceiver* spotifyReceiver = nullptr;
+        SpotifyWebApi* spotifyWebApi = nullptr;
     };
 
     // The Cards and the configuration (Parent Accounts, sessions, Wi-Fi
