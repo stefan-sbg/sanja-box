@@ -34,7 +34,7 @@ struct BoxCore::Impl {
         ledPresenter.overlay(card ? LedPattern::KnownCard : LedPattern::UnknownCard, now(), kCardFlashMs);
         if (card) playback.cardPlaced(*card);
     }
-    void on(const CardRemoved&) {}
+    void on(const CardRemoved&) { playback.cardRemoved(); }
     void on(const TimeTick&) { ledPresenter.tick(now()); }
     void on(const TrackEnded& e) { playback.trackEnded(e.playId); }
 };
