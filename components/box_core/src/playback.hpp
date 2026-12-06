@@ -14,24 +14,28 @@ namespace sanja {
 // track by track.
 class Playback {
 public:
-    Playback(SdFiles& sdFiles, Player& player) : sdFiles_(sdFiles), player_(player) {}
+    Playback(SdFiles& sdFiles, Player& player, Storage& storage)
+        : sdFiles_(sdFiles), player_(player), storage_(storage) {}
 
     void cardPlaced(const Card& card);
     void cardRemoved();
     void trackEnded(std::uint32_t playId);
+    void positionUpdate(std::uint32_t playId, std::uint32_t offsetMs);
 
 private:
     enum class State { Stopped, Playing, Paused };
 
-    void playTrack(std::size_t index);
+    void playTrack(std::size_t index, std::uint32_t offsetMs = 0);
     void playNextTrack();  // or stop when the Content has ended
 
     SdFiles& sdFiles_;
     Player& player_;
+    Storage& storage_;
     State state_ = State::Stopped;
     CardUid cardUid_;  // the Card whose Content is playing or paused
     std::vector<std::string> tracks_;  // full paths, in play order
     std::size_t trackIndex_ = 0;
+    std::uint32_t offsetMs_ = 0;  // within the current track, as last reported
     std::uint32_t playId_ = 0;   // of the track the Player was last told to play
     bool trackFinished_ = false;  // the current track ended while paused
 };

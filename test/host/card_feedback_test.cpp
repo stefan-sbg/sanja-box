@@ -42,7 +42,8 @@ protected:
     FakeClock clock;
     FakeSdFiles sd;
     FakePlayer player;
-    BoxCore core{BoxCore::Ports{led, clock, sd, player},
+    FakeStorage storage;
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, storage},
                  {Card{kKnownUid, "Bobo Siebenschläfer", SdFolder{"/bobo"}}}};
 
     void advance(std::uint32_t ms) {

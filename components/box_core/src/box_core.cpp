@@ -16,7 +16,7 @@ struct BoxCore::Impl {
         : ports(ports),
           cardRegistry(std::move(knownCards)),
           ledPresenter(ports.led),
-          playback(ports.sdFiles, ports.player) {}
+          playback(ports.sdFiles, ports.player, ports.storage) {}
 
     Ports ports;
     CardRegistry cardRegistry;
@@ -37,6 +37,7 @@ struct BoxCore::Impl {
     void on(const CardRemoved&) { playback.cardRemoved(); }
     void on(const TimeTick&) { ledPresenter.tick(now()); }
     void on(const TrackEnded& e) { playback.trackEnded(e.playId); }
+    void on(const PositionUpdate& e) { playback.positionUpdate(e.playId, e.offsetMs); }
 };
 
 BoxCore::BoxCore(Ports ports, std::vector<Card> knownCards)

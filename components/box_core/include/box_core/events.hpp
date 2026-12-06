@@ -30,6 +30,13 @@ struct TrackEnded {
     std::uint32_t playId;
 };
 
-using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded>;
+// How far the Player is into the track it was told to play with this
+// playId. Sent about twice a second while the track plays.
+struct PositionUpdate {
+    std::uint32_t playId;
+    std::uint32_t offsetMs;
+};
+
+using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, PositionUpdate>;
 
 }  // namespace sanja

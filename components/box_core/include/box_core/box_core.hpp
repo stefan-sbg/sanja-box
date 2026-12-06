@@ -18,6 +18,7 @@ public:
         Clock& clock;
         SdFiles& sdFiles;
         Player& player;
+        Storage& storage;
     };
 
     // knownCards seeds the Card Registry.
