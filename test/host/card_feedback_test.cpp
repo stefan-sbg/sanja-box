@@ -20,6 +20,7 @@ void PrintTo(LedPattern pattern, std::ostream* os) {
         case LedPattern::CannotPlay: *os << "CannotPlay"; return;
         case LedPattern::Progress: *os << "Progress"; return;
         case LedPattern::Volume: *os << "Volume"; return;
+        case LedPattern::Acknowledge: *os << "Acknowledge"; return;
         case LedPattern::Battery: *os << "Battery"; return;
         case LedPattern::BatteryLow: *os << "BatteryLow"; return;
     }

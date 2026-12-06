@@ -72,7 +72,8 @@ esp_err_t AudioPlayer::start(EventSink sink) {
                                                        MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     input_ = static_cast<std::uint8_t*>(heap_caps_malloc(kInputSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     commands_ = xQueueCreate(kCommandQueueLength, sizeof(Command));
-    if (decoder_ == nullptr || pcm_ == nullptr || input_ == nullptr || commands_ == nullptr) {
+    stopped_ = xSemaphoreCreateBinary();
+    if (decoder_ == nullptr || pcm_ == nullptr || input_ == nullptr || commands_ == nullptr || stopped_ == nullptr) {
         return ESP_ERR_NO_MEM;
     }
 
@@ -96,7 +97,15 @@ void AudioPlayer::play(const std::string& trackPath, std::uint32_t playId, std::
 
 void AudioPlayer::pause() { send(Command{Command::Type::Pause, 0, 0, {}}); }
 void AudioPlayer::resume() { send(Command{Command::Type::Resume, 0, 0, {}}); }
-void AudioPlayer::stop() { send(Command{Command::Type::Stop, 0, 0, {}}); }
+void AudioPlayer::stop() {
+    if (stopped_ == nullptr) return;  // not started
+    xSemaphoreTake(stopped_, 0);       // forget a late signal of an earlier stop
+    send(Command{Command::Type::Stop, 0, 0, {}});
+    // The decoder task takes commands at least once per frame (~26 ms).
+    if (xSemaphoreTake(stopped_, pdMS_TO_TICKS(500)) != pdTRUE) {
+        ESP_LOGE(kTag, "stop not confirmed in time");
+    }
+}
 
 void AudioPlayer::setVolume(std::uint8_t volume) {
     std::int32_t gain = 0;
@@ -144,6 +153,7 @@ void AudioPlayer::apply(const Command& command) {
             break;
         case Command::Type::Stop:
             closeTrack();
+            xSemaphoreGive(stopped_);
             break;
     }
 }

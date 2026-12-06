@@ -6,6 +6,25 @@
 const COOKIE_ATTRIBUTES = '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict';
 const CLEAR_COOKIE = 'session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict';
 const MAX_NETWORKS = 3;
+const MAX_PARENTS = 2;
+const OTA_SLOT_BYTES = 0x400000; // partitions.csv
+const MOCK_FIRMWARE_VERSION = '0.0.0-mock';
+
+// The checks the box makes before it writes an upload to its OTA slot
+// (components/box_core/src/firmware_update.cpp): image magic, application
+// description magic and project name. Returns the image's version, or null.
+function firmwareVersion(bytes) {
+  if (bytes.length < 112 || bytes[0] !== 0xe9 || bytes.readUInt32LE(32) !== 0xabcd5432) return null;
+  const text = (offset) => {
+    const field = bytes.subarray(offset, offset + 32);
+    const end = field.indexOf(0);
+    return field.subarray(0, end === -1 ? 32 : end).toString('latin1');
+  };
+  return text(32 + 48) === 'sanja-box' ? text(32 + 16) : null;
+}
+const MAX_VOLUME = 30; // the volume scale, as in box_core/settings.hpp
+const MAX_AUTO_OFF_MINUTES = 240;
+const DEFAULT_SETTINGS = { startVolume: 12, speakerMaxVolume: 24, headphoneMaxVolume: 16, ledBrightness: 100, autoOffMinutes: 10 };
 export const SPOTIFY_REDIRECT_URI = 'https://stefan-sbg.github.io/sanja-box/callback/';
 const SPOTIFY_SCOPES =
   'user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative';
@@ -13,6 +32,10 @@ const MAX_CARDS = 100;
 const LEARNING_MS = 5 * 60 * 1000;
 const EXPORT_FORMAT = 'sanja-box-cards';
 const EXPORT_VERSION = 1;
+const MAX_BODY_BYTES = 16384; // JSON bodies; uploads stream
+const MAX_FOLDER_NAME_BYTES = 64;
+const MAX_FILE_NAME_BYTES = 120;
+const FRESH_SD_FREE_BYTES = 8 * 1024 ** 3;
 
 const json = (status, body) => ({ status, body });
 const error = (status, code) => json(status, { error: code });
@@ -35,8 +58,25 @@ function parseObject(body) {
 }
 
 const isString = (value) => typeof value === 'string';
+// A percent-encoded path segment; undefined if malformed.
+function decoded(segment) {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return undefined;
+  }
+}
 const validAccount = (name, password) =>
   name.length >= 1 && name.length <= 32 && password.length >= 8 && password.length <= 64;
+const isWhole = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+const validSettings = (s) =>
+  isWhole(s.speakerMaxVolume, 1, MAX_VOLUME) &&
+  isWhole(s.headphoneMaxVolume, 1, MAX_VOLUME) &&
+  isWhole(s.startVolume, 1, Math.min(s.speakerMaxVolume, s.headphoneMaxVolume)) &&
+  isWhole(s.ledBrightness, 1, 100) &&
+  isWhole(s.autoOffMinutes, 0, MAX_AUTO_OFF_MINUTES);
+// Charge of the LiFePO4 cell from its voltage; only roughly like the box.
+const batteryPercentAt = (millivolts) => Math.max(0, Math.min(100, Math.round(((millivolts - 2800) * 100) / 600)));
 const validNetwork = (ssid, password) =>
   ssid.length >= 1 && ssid.length <= 32 && (password.length === 0 || (password.length >= 8 && password.length <= 63));
 const validClientId = (clientId) => /^[0-9a-fA-F]{32}$/.test(clientId);
@@ -44,6 +84,56 @@ const validClientId = (clientId) => /^[0-9a-fA-F]{32}$/.test(clientId);
 const validBoxUrl = (url) => url.length <= 64 && /^http:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/.test(url);
 const base64Url = (text) => Buffer.from(text).toString('base64url');
 const redirect = (location) => ({ status: 302, location });
+
+// SD naming rules, as in the Box Core (components/box_core/src/file_names.cpp).
+const utf8Bytes = (text) => new TextEncoder().encode(text).length;
+const validName = (name, maxBytes) =>
+  isString(name) &&
+  name.length > 0 &&
+  utf8Bytes(name) <= maxBytes &&
+  !name.startsWith('.') &&
+  !name.endsWith('.') &&
+  !name.endsWith(' ') &&
+  name !== 'System Volume Information' &&
+  !/[\u0000-\u001f\u007f/\\:*?"<>|]/.test(name);
+const isMp3 = (name) => name.toLowerCase().endsWith('.mp3') && name.length > 4;
+const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+// File-name order: case ignored, digit runs compared by value ("2" < "10").
+export function fileNameCompare(a, b) {
+  const lower = (c) => (c >= 'A' && c <= 'Z' ? c.toLowerCase() : c);
+  const isDigit = (c) => c >= '0' && c <= '9';
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (isDigit(a[i]) && isDigit(b[j])) {
+      while (i < a.length && a[i] === '0') i++;
+      while (j < b.length && b[j] === '0') j++;
+      let endA = i;
+      let endB = j;
+      while (endA < a.length && isDigit(a[endA])) endA++;
+      while (endB < b.length && isDigit(b[endB])) endB++;
+      if (endA - i !== endB - j) return endA - i - (endB - j);
+      const digitsA = a.slice(i, endA);
+      const digitsB = b.slice(j, endB);
+      if (digitsA !== digitsB) return digitsA < digitsB ? -1 : 1;
+      i = endA;
+      j = endB;
+      continue;
+    }
+    const ca = lower(a[i]);
+    const cb = lower(b[j]);
+    if (ca !== cb) return ca < cb ? -1 : 1;
+    i++;
+    j++;
+  }
+  if (i < a.length || j < b.length) return j < b.length ? -1 : 1;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// Request body size; uploads arrive as a Buffer in the dev server.
+const bodyBytes = (body) => (body === undefined ? 0 : Buffer.byteLength(body));
+
 
 function queryParam(path, name) {
   const query = path.includes('?') ? path.slice(path.indexOf('?') + 1) : '';
@@ -103,6 +193,11 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
   let state = 'not-configured';
   let accessPoint = true;
   let nextToken = 1;
+  let version = MOCK_FIRMWARE_VERSION;
+  let installed = null; // version of an uploaded image waiting for the restart
+  let settings = { ...DEFAULT_SETTINGS };
+  let batteryPercent = null; // until the box has measured the battery
+  const settingsBody = () => ({ ...settings, maxVolume: MAX_VOLUME, batteryPercent });
   const spotify = { clientId: '', connected: false, pending: null }; // pending: { state }
 
   const spotifyStatus = () =>
@@ -114,6 +209,26 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
   const cards = []; // { uid, name, content }, in the order they were added
   let learning = { state: 'off' }; // and uid, name when placed; since
   let learningSince = 0;
+  let playing = null; // { uid, trackIndex, paused }: the Card whose Content plays
+
+  function status() {
+    const battery = batteryPercent === null ? null : { percent: batteryPercent };
+    const card = playing && findCard(playing.uid);
+    if (!card) return { state: 'stopped', card: null, track: null, battery };
+    const tracks = tracksIn(card.content.path).sort(fileNameOrder);
+    return {
+      state: playing.paused ? 'paused' : 'playing',
+      card: { name: card.name },
+      track: {
+        name: tracks[playing.trackIndex],
+        number: playing.trackIndex + 1,
+        count: tracks.length,
+        elapsedMs: 0,
+        durationMs: 0,
+      },
+      battery,
+    };
+  }
 
   const tracksIn = (path) => (sd[path] ?? []).filter(isTrack);
   const cardStatus = (card) => ({
@@ -125,6 +240,11 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
     if (learning.state !== 'off' && now() - learningSince >= LEARNING_MS) learning = { state: 'off' };
     return learning;
   }
+  // The SD section changes the same SD card the Cards see: sd is copied, so
+  // the caller's object stays as it was.
+  sd = Object.fromEntries(Object.entries(sd).map(([path, files]) => [path, [...files]]));
+  const sdSizes = new Map(); // file path -> bytes, of uploaded files
+  let sdFreeBytes = FRESH_SD_FREE_BYTES;
 
   function startSession(status, name) {
     const token = `mock-${nextToken++}-${Math.random().toString(16).slice(2)}`;
@@ -183,6 +303,62 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       else networks.push({ ssid: input.ssid, password: input.password });
       state = 'connecting';
       return json(201, { ssid: input.ssid });
+    },
+    // The segment is the SSID, percent-encoded. The box leaves a deleted
+    // network it is on (networkDisconnected); with none left, it opens the
+    // setup access point as on a fresh box.
+    'DELETE /api/wifi/networks/*': ({ segment }) => {
+      const index = networks.findIndex((n) => n.ssid === decoded(segment));
+      if (index < 0) return error(404, 'not-found');
+      networks.splice(index, 1);
+      if (networks.length === 0) {
+        state = 'not-configured';
+        accessPoint = true;
+      }
+      return { status: 204 };
+    },
+    'GET /api/parents': () => json(200, { parents: accounts.map(({ name }) => ({ name })) }),
+    'POST /api/parents': ({ body }) => {
+      const input = parseObject(body);
+      if (!input || !isString(input.name) || !isString(input.password)) return error(400, 'invalid');
+      if (!validAccount(input.name, input.password)) return error(400, 'invalid');
+      if (accounts.some((a) => a.name === input.name)) return error(409, 'name-taken');
+      if (accounts.length >= MAX_PARENTS) return error(409, 'full');
+      accounts.push({ name: input.name, password: input.password });
+      return json(201, { name: input.name });
+    },
+    // The segment is the Parent's name, percent-encoded. All of the
+    // account's sessions end; deleting one's own logs out.
+    'DELETE /api/parents/*': ({ segment, parent }) => {
+      const name = decoded(segment);
+      const index = accounts.findIndex((a) => a.name === name);
+      if (index < 0) return error(404, 'not-found');
+      if (accounts.length === 1) return error(409, 'last-parent');
+      accounts.splice(index, 1);
+      for (const [token, owner] of sessions) if (owner === name) sessions.delete(token);
+      return name === parent ? { status: 204, setCookie: CLEAR_COOKIE } : { status: 204 };
+    },
+    'GET /api/status': () => json(200, status()),
+    'GET /api/firmware': () => json(200, { version }),
+    // The body is the raw image (a Buffer; strings are taken as UTF-8).
+    'POST /api/firmware': ({ body }) => {
+      if (installed !== null) return error(409, 'restarting');
+      const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body ?? '');
+      if (bytes.length > OTA_SLOT_BYTES) return error(413, 'too-large');
+      const uploaded = firmwareVersion(bytes);
+      if (uploaded === null) return error(400, 'not-firmware');
+      installed = uploaded;
+      return json(202, { version: uploaded });
+    },
+    'GET /api/settings': () => json(200, settingsBody()),
+    'PUT /api/settings': ({ body }) => {
+      const input = parseObject(body);
+      if (!input) return error(400, 'invalid');
+      const changed = {};
+      for (const key of Object.keys(DEFAULT_SETTINGS)) changed[key] = input[key];
+      if (!validSettings(changed)) return error(400, 'invalid');
+      settings = changed;
+      return json(200, settingsBody());
     },
     'GET /api/spotify': () => spotifyStatus(),
     'DELETE /api/spotify': () => {
@@ -288,6 +464,122 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       }),
   };
 
+  const sdError = {
+    invalid: () => error(400, 'invalid'),
+    notFound: () => error(404, 'not-found'),
+    exists: () => error(409, 'exists'),
+  };
+  const sortedNames = (names) => [...names].sort(fileNameCompare);
+  // SD Folders here are the folders at the SD root, by name ("Bobo" is sd['/Bobo']).
+  const insideFolder = (name) => (path) => path === `/${name}` || path.startsWith(`/${name}/`);
+  const rootFolders = () => [
+    ...new Set(
+      Object.keys(sd)
+        .map((path) => path.split('/')[1])
+        .filter((name) => name && !name.startsWith('.')),
+    ),
+  ];
+  const folderExists = (name) => validName(name, MAX_FOLDER_NAME_BYTES) && rootFolders().includes(name);
+  const visibleFiles = (name) => (sd[`/${name}`] ?? []).filter((file) => !file.startsWith('.'));
+
+  // SD Folders. Routes with path parameters ({}), which arrive decoded. The
+  // upload route streams on the box; here its body is a string or Buffer.
+  const sdRoutes = [
+    {
+      route: 'GET /api/sd',
+      handler: () =>
+        json(200, {
+          folders: sortedNames(rootFolders()).map((name) => ({ name, tracks: visibleFiles(name).filter(isMp3).length })),
+          freeBytes: sdFreeBytes,
+        }),
+    },
+    {
+      route: 'POST /api/sd/folders',
+      handler: ({ body }) => {
+        const input = parseObject(body);
+        if (!input || !isString(input.name)) return sdError.invalid();
+        if (!validName(input.name, MAX_FOLDER_NAME_BYTES)) return sdError.invalid();
+        if (rootFolders().some((name) => sameName(name, input.name))) return sdError.exists();
+        sd[`/${input.name}`] = [];
+        return json(201, { name: input.name });
+      },
+    },
+    {
+      route: 'GET /api/sd/folders/{}',
+      handler: ({ params: [folder] }) => {
+        if (!folderExists(folder)) return sdError.notFound();
+        return json(200, { name: folder, files: sortedNames(visibleFiles(folder)).map((name) => ({ name })) });
+      },
+    },
+    {
+      route: 'DELETE /api/sd/folders/{}',
+      handler: ({ params: [folder] }) => {
+        if (!folderExists(folder)) return sdError.notFound();
+        for (const path of Object.keys(sd).filter(insideFolder(folder))) delete sd[path];
+        for (const [path, size] of sdSizes) {
+          if (insideFolder(folder)(path)) {
+            sdFreeBytes += size;
+            sdSizes.delete(path);
+          }
+        }
+        return { status: 204 };
+      },
+    },
+    {
+      route: 'PUT /api/sd/folders/{}/files/{}',
+      streamed: true,
+      handler: ({ params: [folder, file], body }) => {
+        if (!validName(file, MAX_FILE_NAME_BYTES) || !isMp3(file)) return sdError.invalid();
+        if (!folderExists(folder)) return sdError.notFound();
+        const files = (sd[`/${folder}`] ??= []);
+        if (files.some((name) => sameName(name, file))) return sdError.exists();
+        const size = bodyBytes(body);
+        if (size > sdFreeBytes) return error(507, 'no-space');
+        files.push(file);
+        sdSizes.set(`/${folder}/${file}`, size);
+        sdFreeBytes -= size;
+        return json(201, { name: file });
+      },
+    },
+    {
+      route: 'DELETE /api/sd/folders/{}/files/{}',
+      handler: ({ params: [folder, file] }) => {
+        if (!folderExists(folder) || !visibleFiles(folder).includes(file)) return sdError.notFound();
+        sd[`/${folder}`] = sd[`/${folder}`].filter((name) => name !== file);
+        const path = `/${folder}/${file}`;
+        sdFreeBytes += sdSizes.get(path) ?? 0;
+        sdSizes.delete(path);
+        return { status: 204 };
+      },
+    },
+  ];
+
+  // Matches "METHOD /path" against a route with {} parameters; returns the
+  // decoded parameters, or null.
+  function match(route, method, path) {
+    const [routeMethod, routePath] = route.split(' ');
+    if (routeMethod !== method) return null;
+    const want = routePath.split('/');
+    const have = path.split('/');
+    if (want.length !== have.length) return null;
+    const params = [];
+    for (let i = 0; i < want.length; i++) {
+      if (want[i] === '{}') {
+        let decoded;
+        try {
+          decoded = decodeURIComponent(have[i]);
+        } catch {
+          return null;
+        }
+        if (decoded === '') return null;
+        params.push(decoded);
+      } else if (want[i] !== have[i]) {
+        return null;
+      }
+    }
+    return params;
+  }
+
   return {
     // request: { method, path, cookie, body } -> { status, body?, setCookie?, location? }
     handle({ method, path, cookie, body }) {
@@ -304,33 +596,60 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       const token = sessionToken(cookie);
       const parent = sessions.get(token);
       if (publicRoutes[key]) return publicRoutes[key]({ token, parent, body, path });
-      if (!loginRoutes[key]) return error(404, 'not-found');
-      if (parent === undefined) return error(401, 'unauthorized');
-      return loginRoutes[key]({ token, parent, body, path, segment });
+      if (loginRoutes[key]) {
+        if (parent === undefined) return error(401, 'unauthorized');
+        return loginRoutes[key]({ token, parent, body, path, segment });
+      }
+      for (const { route, handler, streamed } of sdRoutes) {
+        const params = match(route, method, bare);
+        if (!params) continue;
+        if (parent === undefined) return error(401, 'unauthorized');
+        if (!streamed && bodyBytes(body) > MAX_BODY_BYTES) return error(413, 'too-large');
+        return handler({ params, body });
+      }
+      return error(404, 'not-found');
     },
 
     // Something the hardware reports, as named in the contract's boxEvent.
-    // details: what the event carries, e.g. { uid } for cardPlaced.
+    // details: what the event carries, e.g. { uid } for cardPlaced or
+    // { millivolts } for batteryMeasured.
     simulate(event, details = {}) {
       switch (event) {
+        case 'batteryMeasured':
+          batteryPercent = batteryPercentAt(details.millivolts);
+          break;
         case 'cardPlaced':
           if (learningNow().state !== 'off') {
             learning = { state: 'placed', uid: details.uid, name: findCard(details.uid)?.name ?? null };
+          } else if (playing?.uid === details.uid) {
+            playing.paused = false;
+          } else if (findCard(details.uid) && tracksIn(findCard(details.uid).content.path).length > 0) {
+            playing = { uid: details.uid, trackIndex: 0, paused: false };
           }
           break;
         case 'cardRemoved':
+          if (playing) playing.paused = true;
           break;
         case 'networkConnected':
-          state = 'connected';
+          if (networks.length > 0) state = 'connected';
           break;
         case 'networkConnectFailed':
-          state = 'failed';
+          if (networks.length > 0) state = 'failed';
           break;
         case 'networkDisconnected':
-          state = 'connecting';
+          if (networks.length > 0) state = 'connecting';
           break;
         case 'accessPointClosed':
-          accessPoint = false;
+          // Without a saved network it stays open, as on a fresh box.
+          if (networks.length > 0) accessPoint = false;
+          break;
+        case 'sdCardFull':
+          sdFreeBytes = 0;
+          break;
+        case 'restarted':
+          // After a firmware upload: the box runs the new image.
+          if (installed !== null) version = installed;
+          installed = null;
           break;
         default:
           throw new Error(`unknown box event ${event}`);

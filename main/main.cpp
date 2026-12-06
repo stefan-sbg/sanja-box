@@ -9,7 +9,7 @@
 #include <type_traits>
 
 #include <esp_log.h>
-#include <esp_ota_ops.h>
+#include <sdkconfig.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -19,6 +19,7 @@
 #include "audio_player.hpp"
 #include "battery_gauge.hpp"
 #include "box_core/box_core.hpp"
+#include "box_core/firmware_update.hpp"
 #include "buttons.hpp"
 #include "card_reader.hpp"
 #include "encoder.hpp"
@@ -27,6 +28,7 @@
 #include "http_api/http_api.hpp"
 #include "led_ring.hpp"
 #include "nvs_storage.hpp"
+#include "ota.hpp"
 #include "port_expander.hpp"
 #include "power_switch.hpp"
 #include "sd_card.hpp"
@@ -70,6 +72,16 @@ WebServer webServer;
 std::mutex coreMutex;
 BatteryGauge batteryGauge;
 PowerSwitch powerSwitch{portExpander, ledRing};
+sanja::BoxCore* runningCore = nullptr;
+// Before restarting into a new firmware, pause and keep the Position, as
+// when the Card is taken off; the reader finds the Card again after the
+// restart and playback continues there.
+OtaSlot otaSlot([] {
+    if (runningCore == nullptr) return;
+    std::lock_guard<std::mutex> lock(coreMutex);
+    runningCore->handle(sanja::CardRemoved{});
+});
+OtaRunningImage runningImage;
 
 void postEvent(const sanja::Event& event) {
     if (xQueueSend(events, &event, 0) != pdTRUE) {
@@ -95,7 +107,8 @@ extern "C" void app_main(void) {
 
     ESP_ERROR_CHECK(ledRing.init());
     // Without NVS the box still plays; Positions and settings are then not kept.
-    if (storage.init() != ESP_OK) ESP_LOGE(kTag, "NVS storage did not start");
+    const bool storageOk = storage.init() == ESP_OK;
+    if (!storageOk) ESP_LOGE(kTag, "NVS storage did not start");
     ESP_ERROR_CHECK(wifi.init(postEvent));
 
     // Without an SD card the box still runs; SD Folders then play nothing.
@@ -113,7 +126,9 @@ extern "C" void app_main(void) {
     ports.spotifyReceiver = &spotifyReceiver;
     ports.spotifyWebApi = &spotifyWebApi;
     static sanja::BoxCore core(ports, {}, settings);
-    static sanja::HttpApi api(core);
+    runningCore = &core;
+    static sanja::FirmwareUpdate firmwareUpdate(otaSlot, runningFirmwareVersion());
+    static sanja::HttpApi api(core, &firmwareUpdate);
     {
         std::lock_guard<std::mutex> lock(coreMutex);
         // Headphones plugged in at boot are reported before Booted, so the
@@ -188,8 +203,17 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "battery measurement did not start");
     }
 
-    // The image booted far enough to run the core: keep it (OTA rollback).
-    esp_ota_mark_app_valid_cancel_rollback();
+    // After a firmware update: the new image stays only if it can keep its
+    // data and serve the Web App (so a Parent can update again), and then
+    // runs stably for a while; otherwise the box returns to the old image.
+    static sanja::BootConfirmation bootConfirmation(runningImage);
+#ifdef CONFIG_SANJA_ROLLBACK_TEST
+    const bool rollbackTest = true;
+#else
+    const bool rollbackTest = false;
+#endif
+    if (rollbackTest) ESP_LOGW(kTag, "rollback test image: failing the self-check");
+    bootConfirmation.selfCheck(storageOk && webErr == ESP_OK && !rollbackTest, systemClock.nowMs());
 
     sanja::Event event;
     for (;;) {
@@ -200,5 +224,6 @@ extern "C" void app_main(void) {
             core.handle(sanja::TimeTick{});
         }
         ledRing.render(systemClock.nowMs());
+        bootConfirmation.tick(systemClock.nowMs());
     }
 }

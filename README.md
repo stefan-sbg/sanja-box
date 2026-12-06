@@ -26,10 +26,14 @@ orange once a minute, a critical one (2.90 V) saves the Position and powers
 off. The battery voltage correction is in menuconfig.
 These defaults live in
 [components/box_core/include/box_core/settings.hpp](components/box_core/include/box_core/settings.hpp)
-until the Web App sets them. Encoder direction and counts per detent are in
+until a Parent changes them under "Einstellungen" in the Web App (speaker and
+headphone limits, start volume, LED brightness, auto-off minutes, 0 = never;
+the battery level is shown there too). Changed settings are kept in NVS and
+apply at once; the start volume applies from the next boot. Encoder direction and counts per detent are in
 menuconfig ("Sanja Box").
 A fresh box can be set up from a phone (see
-[First-run setup](#first-run-setup)). A Parent can connect the Child's Spotify Account
+[First-run setup](#first-run-setup)). The Web App is a home-screen app (see
+[Home-screen app](#home-screen-app)). A Parent can connect the Child's Spotify Account
 in the Web App (see [Connecting Spotify](#connecting-spotify)); a Card
 then plays a Spotify playlist, album or show on the box itself (see
 [Spotify Cards](#spotify-cards)).
@@ -39,15 +43,18 @@ then plays a Spotify playlist, album or show on the box itself (see
 | Path | What |
 | --- | --- |
 | `components/box_core/` | **Box Core**: all behaviour, no ESP-IDF dependencies. Events in (`handle(Event)`), commands out through ports (`include/box_core/ports.hpp`). |
-| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi, Cards). No ESP-IDF dependencies. |
+| `components/box_core/include/box_core/firmware_update.hpp` | **Firmware update**: streams an uploaded image into the inactive OTA slot (`FirmwareUpdate`) and decides whether a new image stays (`BootConfirmation`). Apart from the Box Core, so an upload never holds up playback. |
+| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Parent Accounts, Wi-Fi, Cards, settings, status, SD Folders) and the firmware update. No ESP-IDF dependencies. |
+| `components/web_app/` | The built Web App (`webapp/dist`), embedded in the app image, with a table from URL path to gzipped file. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
-| `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto) and the task that feeds events to the core. |
+| `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto, OTA, Spotify Connect receiver and Spotify Web API) and the task that feeds events to the core. |
 | `third_party/cspot/` | [cspot](https://github.com/philippe44/cspot) (philippe44's fork), the Spotify Connect receiver, as a git submodule pinned to a commit (GPL-3.0). |
 | `components/minimp3/` | [minimp3](https://github.com/lieff/minimp3) MP3 decoder (CC0), vendored unchanged. |
 | `pages/` | **Spotify relay page** (ADR 0002), published on GitHub Pages by `.github/workflows/pages.yml`; its logic is tested in `webapp/test/relay.test.js`. |
 | `webapp/` | **Web App** (Preact + Vite, German UI) with the mock box for development (`webapp/mock/`) and its contract tests (`webapp/test/`). |
 | `test/host/` | Host tests (GoogleTest): the Box Core through events and fake ports, and the HTTP API against `api/contract.json`. |
-| `partitions.csv` | 16 MB flash: NVS, two OTA slots (4 MB each), LittleFS (the Web App). |
+| `partitions.csv` | 16 MB flash: NVS, two OTA slots (4 MB each), a spare LittleFS partition (unused). |
+| `version.txt` | The firmware version the Web App shows; raise it for every release. |
 | `scripts/` | Build and test commands, run inside the ESP-IDF Docker image. |
 
 ## Requirements
@@ -96,12 +103,13 @@ scripts/build-firmware.sh
 
 It first builds the Web App (`scripts/build-webapp.sh`: `npm ci && npm run
 build` in `webapp/`, which writes gzipped files to `webapp/dist`), because the
-firmware build packs `webapp/dist` into the LittleFS image. The firmware lands
-in `build/sanja-box.bin`, the Web App image in `build/littlefs.bin`; both are
-in `build/flash_args`. Set `SANJA_SKIP_WEBAPP=1` to reuse an existing
+firmware build embeds `webapp/dist` in the app image. The firmware, Web App
+included, lands in `build/sanja-box.bin`; `build/flash_args` lists everything
+a USB flash writes. Set `SANJA_SKIP_WEBAPP=1` to reuse an existing
 `webapp/dist`. Any `idf.py` arguments can be passed,
 e.g. `scripts/build-firmware.sh menuconfig`. Options of the box (LED count,
-maximum LED brightness) are under "Sanja Box" in menuconfig.
+maximum LED brightness, which the Web App's brightness is a percentage of)
+are under "Sanja Box" in menuconfig.
 cspot generates protobuf code with nanopb; the first build installs nanopb's
 Python dependencies (protobuf 4, grpcio-tools for `protoc`) into
 `build-pydeps/`, which needs internet once. After changing
@@ -126,7 +134,55 @@ docker run --rm -it --device=/dev/ttyUSB0 -u "$(id -u):$(id -g)" -e HOME=/tmp \
   idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
-USB flashing is also the recovery path if an update ever fails.
+USB flashing is also the recovery path if an update ever fails (see below).
+
+## Firmware update
+
+In the Web App, section **Firmware** (below Einstellungen): choose `build/sanja-box.bin`
+and tap "Firmware installieren". The box streams the file into its inactive
+OTA slot, checks it, restarts into it (about 1.5 s after answering) and the
+app reloads itself with the new Web App. Cards, Positions, Parent Accounts,
+sessions and Wi-Fi networks live in NVS, which an update does not touch; a
+Card that is playing is paused and its Position saved before the restart.
+
+- The box rejects a file that is not a Sanja Box image (`not-firmware`), is
+  larger than a slot (`too-large`), arrives incomplete (`incomplete`) or
+  fails ESP-IDF's image verification (`broken`). In all these cases it keeps
+  running the old firmware untouched.
+- **Rollback.** A new image stays only once it has passed its self-check
+  (NVS opens and the web server runs, so the Web App can update again) and
+  then run 30 s without a reset. If the self-check fails, it marks itself
+  invalid and restarts into the previous image; a crash or watchdog reset
+  before it is confirmed makes the bootloader return to the previous image
+  (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). The Web App then reports that
+  the box runs the old version again.
+- **Testing the rollback.** Build an image with "Build a deliberately broken
+  image (rollback test)" enabled under "Sanja Box" in menuconfig and install
+  it from the Web App: the box must come back with the previous version.
+- **Web App packaging.** The Web App is embedded in the app image
+  (`components/web_app`), not stored in the LittleFS partition, because an
+  OTA update writes only the app slot: in LittleFS the Web App would stay
+  old while the API changed underneath it. One `.bin` updates both, and the
+  build is the only place the pair is put together. The cost is about 10 KB
+  of the 4 MB slot. The partition table itself cannot change through an
+  update, so the (now unused) LittleFS partition stays in it.
+- The version comes from `version.txt` and is shown in the Web App.
+
+### USB recovery
+
+If a box no longer answers in the Web App (e.g. an image that passed its
+self-check but cannot join the Wi-Fi), flash it over USB as in
+[Flash (USB)](#flash-usb). This writes the bootloader, the partition table,
+the firmware to the first OTA slot and an empty OTA state, so the box boots
+the flashed firmware whatever was in the other slot. NVS is not erased, so
+Cards, Positions, accounts and networks are kept. Only if NVS itself is
+broken, erase everything first (`python -m esptool --chip esp32 erase_flash`)
+and set the box up again (first run).
+
+Without the build tree, the three files plus `ota_data_initial.bin` from a
+CI run (`sanja-box-firmware` artifact) are enough:
+`python -m esptool --chip esp32 -b 460800 write_flash @flash_args` in the
+folder that holds them.
 
 ## First-run setup
 
@@ -143,6 +199,35 @@ playback is undisturbed when no known network is in range. Every API call
 except `GET /api/session`, login and first run needs a login, also over the
 access point.
 
+## Home-screen app
+
+In Safari on the iPhone, open `http://sanja-box.local`, log in, then
+Share → "Zum Home-Bildschirm". The app then opens full screen and stays logged
+in for about a year. Its sections:
+
+- **Jetzt**: the Card and track that play (read-only), and the battery level
+  once the box has measured it.
+- **Cards**: see [Cards](#cards).
+- **Einstellungen**: volume, brightness and auto-off, Wi-Fi networks (up to 3; the box joins the strongest one
+  in range), Spotify (see [Connecting Spotify](#connecting-spotify)) and
+  Parent Accounts (Elternkonten). A logged-in Parent can add a
+  second Parent Account with the same rights; the box has at most two.
+  Networks and Parent Accounts can be deleted after a confirmation. Deleting
+  the network the box is on moves it to another saved one; deleting the last
+  one opens the setup access point as on a fresh box. Deleting a Parent
+  Account ends its sessions at once (your own logs you out); the last one can
+  only be removed by the button-combination reset.
+
+Button combinations on the box (the ring flashes white when one takes effect):
+
+| Hold | For | Does |
+| --- | --- | --- |
+| Prev + Next | 5 s | Opens the setup access point **Sanja-Box** for 10 minutes, e.g. to add a network on the road. |
+| Prev + Play-Pause + Next | 10 s | Deletes both Parent Accounts and all sessions; the next visit to the Web App is a first run. Cards, Positions, Wi-Fi networks and the SD card stay. |
+
+A press while another button is already held belongs to a combination and
+does not control playback; the first button of a combination still acts.
+
 ## HTTP API
 
 JSON over HTTP; the session is the `session` cookie (HttpOnly, about a year).
@@ -156,6 +241,9 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `DELETE /api/session` | logs out |
 | `GET /api/wifi` | `{networks: [{ssid}], state, accessPoint}`; `state` is `not-configured`, `connecting`, `connected` or `failed` |
 | `POST /api/wifi/networks` | `{ssid, password}` saves a network (at most 3; same SSID replaces) and joins |
+| `DELETE /api/wifi/networks/{ssid}` | forgets a network (SSID percent-encoded); 204, 404 `not-found`. The box leaves it if on it; with none left, the setup access point opens |
+| `GET /api/settings` | `{startVolume, speakerMaxVolume, headphoneMaxVolume, maxVolume, ledBrightness, autoOffMinutes, batteryPercent}`; volumes on the scale 0..`maxVolume`, brightness in %, `batteryPercent` is `null` until the battery was measured |
+| `PUT /api/settings` | `{startVolume, speakerMaxVolume, headphoneMaxVolume, ledBrightness, autoOffMinutes}` (all whole numbers) changes the settings and answers like `GET`; `invalid` unless limits are 1..30, the start volume is 1..both limits, brightness 1..100 and auto-off 0..240 |
 | `GET /api/spotify` | `{clientId, connection, redirectUri}`; `connection` is `not-configured`, `not-connected` or `connected` |
 | `PUT /api/spotify/client-id` | `{clientId}` (32 hex digits) sets the Client ID of the Parent's Spotify app; another one disconnects |
 | `POST /api/spotify/authorize` | `{boxUrl?}` (e.g. `http://sanja-box.local`) returns `{url}`, the Spotify authorization page to open |
@@ -171,11 +259,47 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `GET /api/cards/export` | `{format: "sanja-box-cards", version: 1, cards: [{uid, name, content}]}` |
 | `POST /api/cards/import` | an export; adds its Cards and replaces those with the same UID, all or nothing; `{imported}` |
 | `GET /api/sd/folders` | `{folders: [{path}]}`: the folders with MP3 files, for the Card's folder picker |
+| `GET /api/sd` | `{folders: [{name, tracks}], freeBytes}`: the SD section, all folders at the SD root in file-name order |
+| `POST /api/sd/folders` | `{name}` creates an SD Folder |
+| `GET /api/sd/folders/{folder}` | `{name, files: [{name}]}`: its visible files in file-name order |
+| `DELETE /api/sd/folders/{folder}` | deletes the folder with everything in it |
+| `PUT /api/sd/folders/{folder}/files/{file}` | uploads one MP3; the body is the raw file |
+| `DELETE /api/sd/folders/{folder}/files/{file}` | deletes a file |
+| `GET /api/firmware` | `{version}` of the running firmware |
+| `POST /api/firmware` | raw body = the firmware image (`application/octet-stream`, streamed, not multipart); `202 {version}` of the new image, then the box restarts |
+| `GET /api/parents` | `{parents: [{name}]}`, oldest first |
+| `POST /api/parents` | `{name, password}` adds a Parent Account with the same rights (at most 2) |
+| `DELETE /api/parents/{name}` | deletes a Parent Account (name percent-encoded) and ends its sessions; 204 (clears the cookie if it was one's own), 404 `not-found`, 409 `last-parent` |
+| `GET /api/status` | "Jetzt": `{state, card, track, battery}`; `state` is `stopped`, `playing` or `paused`; `card` is `{name}` and `track` is `{name, number, count, elapsedMs, durationMs}`, both `null` when stopped; `battery` is `null` until the box has measured it, then `{percent}` |
 
-Errors are `{error: "<code>"}` with `invalid` (400), `wrong-credentials` and
-`unauthorized` (401), `not-found` (404), `already-set-up`, `full` and
-`not-configured` and `not-connected` (409), `unreachable` (503).
+Errors are `{error: "<code>"}` with `invalid`, `not-firmware` and `incomplete`
+(400), `wrong-credentials` and `unauthorized` (401), `not-found` (404),
+`already-set-up`, `full`, `name-taken`, `not-configured`, `not-connected`,
+`exists` and `restarting` (409), `too-large` (413), `broken` (422), `failed`
+and `sd-error` (500), `unreachable` (503) and `no-space` (507).
 A UID is upper-case hex without separators, e.g. `04A1B2C3D4E580`.
+
+### SD Folders
+
+The SD section manages the folders at the SD card's root (`GET /api/sd`);
+folders nested deeper, e.g. copied on a PC, are deleted with their root
+folder. `GET /api/sd/folders` lists the folders a Card can play, nested ones
+included, by path. `{folder}` and `{file}` are percent-encoded names.
+
+Names are 1 to 64 (folders) or 120 (files) bytes of UTF-8, not hidden
+(`.name`), without `/ \ : * ? " < > |`, and do not end in a space or dot. Uploads take MP3s only and never replace a file, and FAT ignores
+case, so `01.MP3` counts as `01.mp3`. Renaming and moving are not offered.
+
+Uploads are one request per file, raw body, without multipart, streamed like
+firmware uploads: the HTTP API accepts the upload on its name and size under
+the core lock, then the body streams onto the SD card outside it, so the box
+keeps playing. It goes to a hidden `.<name>.part` file in 8 KB pieces and is
+renamed once complete, so a broken upload leaves no track behind; an upload
+larger than the free space is rejected before anything is written.
+Deleting files or the folder of the Card that is playing stops playback
+first; the Card continues at its Position when placed again. A Card whose SD
+Folder is gone or holds no MP3 shows as `missing` in `GET /api/cards` and
+plays nothing.
 
 ## Connecting Spotify
 

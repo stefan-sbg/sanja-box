@@ -33,22 +33,11 @@ dependencies:
     source:
       type: idf
     version: 5.5.1
-  joltwallet/littlefs:
-    component_hash: 98b5f96bcfbbfad65630fc3c47374e1b0da438c85432f76c7f4676010247576b
-    dependencies:
-    - name: idf
-      require: private
-      version: '>=5.0'
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    version: 1.23.4
 direct_dependencies:
 - abobija/rc522
 - espressif/led_strip
 - espressif/mdns
 - idf
-- joltwallet/littlefs
-manifest_hash: 9c8e02a00d6a22062150ef4354d6c73b85a71a72de69304958f6146ad02bde53
+manifest_hash: 65bf0673c33e37fd56b3c8af3c9977f8a63c2b25256bdf1772bafbf7bdfd5b2f
 target: esp32
 version: 2.0.0

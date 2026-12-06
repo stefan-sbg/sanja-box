@@ -8,7 +8,9 @@
 #include "box_core/card.hpp"
 #include "box_core/configuration.hpp"
 #include "box_core/events.hpp"
+#include "box_core/now_playing.hpp"
 #include "box_core/ports.hpp"
+#include "box_core/sd.hpp"
 #include "box_core/settings.hpp"
 
 namespace sanja {
@@ -39,13 +41,17 @@ public:
     // The Cards and the configuration (Parent Accounts, sessions, Wi-Fi
     // networks) are loaded from Storage. knownCards are added to the stored
     // Cards as if they were stored (tests set up Cards this way; the firmware
-    // passes none).
+    // passes none). The Settings are loaded from Storage too; settings are
+    // the defaults until a Parent saves others.
     BoxCore(Ports ports, std::vector<Card> knownCards, Settings settings = {});
     ~BoxCore();
     BoxCore(const BoxCore&) = delete;
     BoxCore& operator=(const BoxCore&) = delete;
 
     void handle(const Event& event);
+
+    // What the box is doing ("Jetzt" in the Web App).
+    NowPlaying nowPlaying() const;
 
     // --- Configuration input (from the HTTP API) ---
 
@@ -56,15 +62,33 @@ public:
     SessionResult createFirstParent(const std::string& name, const std::string& password);
     SessionResult login(const std::string& name, const std::string& password);
     void logout(const std::string& token);
+    // Adds another Parent Account with the same rights (at most two in all).
+    AddParentOutcome addParent(const std::string& name, const std::string& password);
+    // Deletes a Parent Account (another's or one's own) and ends all of its
+    // sessions at once. The last Parent Account cannot be deleted.
+    DeleteParentOutcome deleteParent(const std::string& name);
+    // The names of the Parent Accounts, oldest first.
+    std::vector<std::string> parentNames() const;
     // The name of the Parent the session belongs to, or nothing if the token
     // is not a valid session.
     std::optional<std::string> parentOfSession(const std::string& token) const;
 
     // Wi-Fi.
     AddNetworkOutcome addNetwork(const std::string& ssid, const std::string& password);
+    // Forgets a saved network. The box leaves it if connected to it and
+    // joins the strongest remaining one; with none left, it opens the setup
+    // access point as on a fresh box.
+    DeleteNetworkOutcome deleteNetwork(const std::string& ssid);
     std::vector<std::string> savedNetworks() const;
     NetworkStatus networkStatus() const;
 
+    // Settings ("Einstellungen").
+    Settings settings() const;
+    // Validates the Settings, saves them and applies them at once.
+    UpdateSettingsOutcome updateSettings(const Settings& settings);
+    // The battery's charge, 0..100 per cent; nothing before the first
+    // measurement.
+    std::optional<std::uint8_t> batteryPercent() const;
     // The Child's Spotify Account (ADR 0002).
     // Sets the Client ID of the Parent's Spotify developer app (32 hex
     // digits); false if malformed. Another Client ID disconnects.
@@ -116,6 +140,28 @@ public:
     // The SD Folders a Card can play: folders on the SD card that hold MP3
     // files, as absolute paths in file-name order.
     std::vector<std::string> sdFolders();
+
+    // The SD section: the folders at the SD card's root, as Parents manage
+    // them, named without the leading "/" ("Bobo" for "/Bobo").
+    // All of them in file-name order, also empty ones.
+    std::vector<SdFolderSummary> sdFolderSummaries();
+    // The visible files of an SD Folder, by name, in file-name order;
+    // nothing if there is no such folder.
+    std::optional<std::vector<std::string>> sdFolderFiles(const std::string& folder);
+    // Creates an empty SD Folder.
+    SdOutcome createSdFolder(const std::string& folder);
+    // Accepts an upload of an MP3 of size bytes into an SD Folder, on its
+    // name and size alone; its body then goes through the returned SdUpload,
+    // outside the core. Never replaces an existing file.
+    SdUploadStart startSdUpload(const std::string& folder, const std::string& file, std::size_t size);
+    // Free space on the SD card in bytes.
+    std::uint64_t sdFreeBytes();
+    // Delete a visible file of an SD Folder, or an SD Folder with everything
+    // in it. If the Content playing or paused is that folder, playback stops
+    // first; the Card continues at its Position when placed again. A Card
+    // whose folder is gone shows as missing its Content in cards().
+    SdOutcome deleteSdFile(const std::string& folder, const std::string& file);
+    SdOutcome deleteSdFolder(const std::string& folder);
 
 private:
     struct Impl;

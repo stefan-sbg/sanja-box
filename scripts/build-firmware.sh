@@ -2,7 +2,7 @@
 # Builds the firmware inside the ESP-IDF Docker image.
 # Usage: scripts/build-firmware.sh [idf.py args...]   (default: build)
 # First builds the Web App (scripts/build-webapp.sh), because the firmware
-# build packs webapp/dist into the LittleFS image; SANJA_SKIP_WEBAPP=1 skips
+# build embeds webapp/dist in the app image; SANJA_SKIP_WEBAPP=1 skips
 # that and uses the existing webapp/dist.
 # With SANJA_IN_CONTAINER=1 it runs directly, e.g. in CI inside the image;
 # webapp/dist must then exist already.

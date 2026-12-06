@@ -132,5 +132,99 @@ TEST_F(ParentAccounts, TheOldestSessionEndsWhenTooManyAreOpen) {
     EXPECT_EQ(core->parentOfSession(second), "Mama");
 }
 
+TEST_F(ParentAccounts, ALoggedInParentAddsASecondParentWithEqualRights) {
+    core->createFirstParent("Mama", "geheim123");
+
+    EXPECT_EQ(core->addParent("Papa", "papapass1"), AddParentOutcome::Ok);
+
+    const auto result = core->login("Papa", "papapass1");
+    ASSERT_EQ(result.outcome, Outcome::Ok);
+    EXPECT_EQ(core->parentOfSession(result.token), "Papa");
+    EXPECT_EQ(core->parentNames(), (std::vector<std::string>{"Mama", "Papa"}));
+}
+
+TEST_F(ParentAccounts, TheBoxHasAtMostTwoParentAccounts) {
+    core->createFirstParent("Mama", "geheim123");
+    core->addParent("Papa", "papapass1");
+
+    EXPECT_EQ(core->addParent("Oma", "omapass12"), AddParentOutcome::Full);
+    EXPECT_EQ(core->login("Oma", "omapass12").outcome, Outcome::WrongCredentials);
+    EXPECT_EQ(core->parentNames().size(), 2u);
+}
+
+TEST_F(ParentAccounts, TheSecondParentFollowsTheSameRulesAndNeedsItsOwnName) {
+    core->createFirstParent("Mama", "geheim123");
+
+    EXPECT_EQ(core->addParent("Papa", "kurz"), AddParentOutcome::Invalid);
+    EXPECT_EQ(core->addParent("", "papapass1"), AddParentOutcome::Invalid);
+    EXPECT_EQ(core->addParent("Mama", "anderes12"), AddParentOutcome::NameTaken);
+    EXPECT_EQ(core->login("Mama", "anderes12").outcome, Outcome::WrongCredentials);
+    EXPECT_EQ(core->parentNames(), (std::vector<std::string>{"Mama"}));
+}
+
+TEST_F(ParentAccounts, NoSecondParentBeforeFirstRun) {
+    EXPECT_EQ(core->addParent("Papa", "papapass1"), AddParentOutcome::Invalid);
+    EXPECT_TRUE(core->isFirstRun());
+}
+
+TEST_F(ParentAccounts, TheSecondParentSurvivesAReboot) {
+    core->createFirstParent("Mama", "geheim123");
+    core->addParent("Papa", "papapass1");
+
+    reboot();
+
+    EXPECT_EQ(core->login("Papa", "papapass1").outcome, Outcome::Ok);
+}
+
+TEST_F(ParentAccounts, DeletingTheOtherParentEndsAllItsSessionsAtOnce) {
+    const auto mama = core->createFirstParent("Mama", "geheim123").token;
+    core->addParent("Papa", "papapass1");
+    const auto papaPhone = core->login("Papa", "papapass1").token;
+    const auto papaLaptop = core->login("Papa", "papapass1").token;
+
+    EXPECT_EQ(core->deleteParent("Papa"), DeleteParentOutcome::Ok);
+
+    EXPECT_EQ(core->parentOfSession(papaPhone), std::nullopt);
+    EXPECT_EQ(core->parentOfSession(papaLaptop), std::nullopt);
+    EXPECT_EQ(core->parentOfSession(mama), "Mama");
+    EXPECT_EQ(core->login("Papa", "papapass1").outcome, Outcome::WrongCredentials);
+    EXPECT_EQ(core->parentNames(), std::vector<std::string>{"Mama"});
+    reboot();
+    EXPECT_EQ(core->parentOfSession(papaPhone), std::nullopt);
+    EXPECT_EQ(core->parentNames(), std::vector<std::string>{"Mama"});
+}
+
+TEST_F(ParentAccounts, AParentCanDeleteTheirOwnAccountWhileAnotherRemains) {
+    core->createFirstParent("Mama", "geheim123");
+    core->addParent("Papa", "papapass1");
+    const auto mama = core->login("Mama", "geheim123").token;
+
+    EXPECT_EQ(core->deleteParent("Mama"), DeleteParentOutcome::Ok);
+
+    EXPECT_EQ(core->parentOfSession(mama), std::nullopt);
+    EXPECT_EQ(core->parentNames(), std::vector<std::string>{"Papa"});
+    EXPECT_FALSE(core->isFirstRun());
+    EXPECT_EQ(core->addParent("Oma", "omapass12"), AddParentOutcome::Ok) << "there is room for a second Parent again";
+}
+
+TEST_F(ParentAccounts, TheLastParentAccountCannotBeDeleted) {
+    const auto mama = core->createFirstParent("Mama", "geheim123").token;
+
+    EXPECT_EQ(core->deleteParent("Mama"), DeleteParentOutcome::LastParent);
+
+    EXPECT_EQ(core->parentOfSession(mama), "Mama");
+    EXPECT_EQ(core->parentNames(), std::vector<std::string>{"Mama"});
+    EXPECT_FALSE(core->isFirstRun());
+}
+
+TEST_F(ParentAccounts, DeletingAnUnknownParentChangesNothing) {
+    core->createFirstParent("Mama", "geheim123");
+    core->addParent("Papa", "papapass1");
+
+    EXPECT_EQ(core->deleteParent("Oma"), DeleteParentOutcome::NotFound);
+
+    EXPECT_EQ(core->parentNames(), (std::vector<std::string>{"Mama", "Papa"}));
+}
+
 }  // namespace
 }  // namespace sanja

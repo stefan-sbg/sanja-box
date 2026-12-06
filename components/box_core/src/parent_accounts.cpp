@@ -5,6 +5,8 @@
 namespace sanja {
 
 namespace {
+// Both Parents have their own Parent Account with the same rights.
+constexpr std::size_t kMaxAccounts = 2;
 constexpr std::size_t kMaxNameLength = 32;
 constexpr std::size_t kMinPasswordLength = 8;
 constexpr std::size_t kMaxPasswordLength = 64;
@@ -31,6 +33,45 @@ SessionResult ParentAccounts::createFirst(const std::string& name, const std::st
     accounts_.push_back(ParentAccount{name, salt, crypto_.hashPassword(password, salt)});
     storage_.saveParentAccounts(accounts_);
     return {SessionResult::Outcome::Ok, startSession(name)};
+}
+
+AddParentOutcome ParentAccounts::add(const std::string& name, const std::string& password) {
+    if (isFirstRun() || !isValidAccount(name, password)) return AddParentOutcome::Invalid;
+    const bool taken =
+        std::any_of(accounts_.begin(), accounts_.end(), [&](const ParentAccount& a) { return a.name == name; });
+    if (taken) return AddParentOutcome::NameTaken;
+    if (accounts_.size() >= kMaxAccounts) return AddParentOutcome::Full;
+    const std::string salt = crypto_.randomToken();
+    accounts_.push_back(ParentAccount{name, salt, crypto_.hashPassword(password, salt)});
+    storage_.saveParentAccounts(accounts_);
+    return AddParentOutcome::Ok;
+}
+
+DeleteParentOutcome ParentAccounts::remove(const std::string& name) {
+    const auto account =
+        std::find_if(accounts_.begin(), accounts_.end(), [&](const ParentAccount& a) { return a.name == name; });
+    if (account == accounts_.end()) return DeleteParentOutcome::NotFound;
+    if (accounts_.size() == 1) return DeleteParentOutcome::LastParent;
+    accounts_.erase(account);
+    sessions_.erase(std::remove_if(sessions_.begin(), sessions_.end(),
+                                   [&](const Session& s) { return s.parentName == name; }),
+                    sessions_.end());
+    storage_.saveParentAccounts(accounts_);
+    storage_.saveSessions(sessions_);
+    return DeleteParentOutcome::Ok;
+}
+
+std::vector<std::string> ParentAccounts::names() const {
+    std::vector<std::string> result;
+    for (const auto& account : accounts_) result.push_back(account.name);
+    return result;
+}
+
+void ParentAccounts::reset() {
+    accounts_.clear();
+    sessions_.clear();
+    storage_.saveParentAccounts(accounts_);
+    storage_.saveSessions(sessions_);
 }
 
 SessionResult ParentAccounts::login(const std::string& name, const std::string& password) {

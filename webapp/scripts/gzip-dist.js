@@ -1,5 +1,5 @@
 // Replaces every file in dist/ with its gzipped version (name.gz). The box
-// serves them with "Content-Encoding: gzip", which keeps LittleFS small and
+// serves them with "Content-Encoding: gzip", which keeps the firmware small and
 // transfers fast. Every browser the Web App targets accepts gzip.
 
 import { readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';

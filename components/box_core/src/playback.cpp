@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "file_names.hpp"
 #include "sd_folder.hpp"
 
 namespace sanja {
@@ -39,6 +40,7 @@ void Playback::placeSdFolder(const Card& card, const SdFolder& folder) {
     source_ = Source::SdFolder;
     tracks_ = std::move(tracks);
     cardUid_ = card.uid;
+    folderPath_ = folder.path;
     const Position position = positionKeeper_.recall(card.uid);
     if (position.trackIndex < tracks_.size()) {
         playTrack(position.trackIndex, position.offsetMs);
@@ -185,6 +187,14 @@ void Playback::spotifyContextEnded() {
     contentEnded();
 }
 
+void Playback::releaseSdFolder(const std::string& folderPath) {
+    if (state_ == State::Stopped || source_ != Source::SdFolder || !sameName(folderPath_, folderPath)) return;
+    if (!trackFinished_) positionKeeper_.keep(position());
+    tracks_.clear();
+    state_ = State::Stopped;
+    player_.stop();
+}
+
 void Playback::powerOff() {
     if (state_ == State::Playing) positionKeeper_.keep(position());
     if (state_ != State::Stopped) stop();
@@ -206,6 +216,21 @@ void Playback::pause() {
         player_.pause();
     }
     positionKeeper_.keep(position());
+}
+
+NowPlaying Playback::nowPlaying() const {
+    NowPlaying now;
+    if (state_ == State::Stopped) return now;
+    now.state = state_ == State::Paused ? NowPlaying::State::Paused : NowPlaying::State::Playing;
+    now.trackNumber = static_cast<std::uint32_t>(trackIndex_ + 1);
+    if (source_ == Source::SdFolder) {
+        const std::string& path = tracks_[trackIndex_];
+        now.trackName = path.substr(path.rfind('/') + 1);
+        now.trackCount = static_cast<std::uint32_t>(tracks_.size());
+    }  // a Spotify Context: the receiver reports neither track names nor the count
+    now.elapsedMs = elapsedMs_;
+    now.durationMs = durationMs_;
+    return now;
 }
 
 void Playback::resume() {

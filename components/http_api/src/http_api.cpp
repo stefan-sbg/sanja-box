@@ -1,6 +1,7 @@
 #include "http_api/http_api.hpp"
 
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <vector>
@@ -71,6 +72,18 @@ std::optional<std::string> field(const Json& body, const char* key) {
     return std::string(item->valuestring);
 }
 
+// Reads a whole-number field within 0..max; nothing if it is missing, not a
+// number, fractional or out of range.
+std::optional<std::uint16_t> integer(const Json& body, const char* key, std::uint16_t max) {
+    const cJSON* item = cJSON_GetObjectItemCaseSensitive(body.get(), key);
+    if (!cJSON_IsNumber(item)) return std::nullopt;
+    const double value = item->valuedouble;
+    if (value < 0 || value > max || value != static_cast<double>(static_cast<std::uint16_t>(value))) {
+        return std::nullopt;
+    }
+    return static_cast<std::uint16_t>(value);
+}
+
 Json parseObject(const std::string& body) {
     Json parsed(cJSON_ParseWithLength(body.c_str(), body.size()));
     if (!cJSON_IsObject(parsed.get())) return nullptr;
@@ -87,6 +100,30 @@ const char* networkStateName(NetworkState state) {
     return "failed";
 }
 
+const char* playStateName(NowPlaying::State state) {
+    switch (state) {
+        case NowPlaying::State::Stopped: return "stopped";
+        case NowPlaying::State::Playing: return "playing";
+        case NowPlaying::State::Paused: return "paused";
+    }
+    return "stopped";
+}
+
+// Percent-decodes text; in a query, "+" stands for a space too.
+std::string percentDecoded(const std::string& text, bool plusIsSpace) {
+    std::string value;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '%' && i + 2 < text.size() && std::isxdigit(static_cast<unsigned char>(text[i + 1])) &&
+            std::isxdigit(static_cast<unsigned char>(text[i + 2]))) {
+            value += static_cast<char>(std::stoi(text.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else {
+            value += plusIsSpace && text[i] == '+' ? ' ' : text[i];
+        }
+    }
+    return value;
+}
+
 // The value of a query parameter, percent-decoded; empty if missing.
 std::string queryParam(const std::string& path, const std::string& name) {
     std::size_t start = path.find('?');
@@ -96,17 +133,7 @@ std::string queryParam(const std::string& path, const std::string& name) {
         const std::string pair = path.substr(start, end == std::string::npos ? std::string::npos : end - start);
         start = end;
         if (pair.rfind(name + "=", 0) != 0) continue;
-        std::string value;
-        for (std::size_t i = name.size() + 1; i < pair.size(); ++i) {
-            if (pair[i] == '%' && i + 2 < pair.size() && std::isxdigit(static_cast<unsigned char>(pair[i + 1])) &&
-                std::isxdigit(static_cast<unsigned char>(pair[i + 2]))) {
-                value += static_cast<char>(std::stoi(pair.substr(i + 1, 2), nullptr, 16));
-                i += 2;
-            } else {
-                value += pair[i] == '+' ? ' ' : pair[i];
-            }
-        }
-        return value;
+        return percentDecoded(pair.substr(name.size() + 1), true);
     }
     return "";
 }
@@ -223,6 +250,83 @@ std::optional<Card> cardOf(const cJSON* json, const CardUid& uid) {
     return Card{uid, name->valuestring, *content};
 }
 
+// "Bobo%20Siebenschl%C3%A4fer" -> "Bobo Siebenschläfer"; nothing if malformed.
+std::optional<std::string> percentDecode(const std::string& text) {
+    std::string decoded;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '%') {
+            decoded += text[i];
+            continue;
+        }
+        if (i + 2 >= text.size()) return std::nullopt;
+        const int high = hexDigit(text[i + 1]);
+        const int low = hexDigit(text[i + 2]);
+        if (high < 0 || low < 0) return std::nullopt;
+        decoded += static_cast<char>(high * 16 + low);
+        i += 2;
+    }
+    return decoded;
+}
+
+std::vector<std::string> segments(const std::string& path) {
+    std::vector<std::string> parts;
+    std::size_t start = 1;  // after the leading '/'
+    while (start <= path.size()) {
+        std::size_t end = path.find('/', start);
+        if (end == std::string::npos) end = path.size();
+        parts.push_back(path.substr(start, end - start));
+        start = end + 1;
+    }
+    return parts;
+}
+
+// Matches a path against a route pattern whose "{}" segments are
+// parameters; fills params with them, decoded.
+bool matchParams(const std::string& pattern, const std::string& path, std::vector<std::string>& params) {
+    const auto want = segments(pattern);
+    const auto have = segments(path);
+    if (want.size() != have.size()) return false;
+    params.clear();
+    for (std::size_t i = 0; i < want.size(); ++i) {
+        if (want[i] == "{}") {
+            const auto decoded = percentDecode(have[i]);
+            if (!decoded || decoded->empty()) return false;
+            params.push_back(*decoded);
+        } else if (want[i] != have[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+const char* sdErrorCode(SdOutcome outcome) {
+    switch (outcome) {
+        case SdOutcome::Invalid: return "invalid";
+        case SdOutcome::NotFound: return "not-found";
+        case SdOutcome::Exists: return "exists";
+        case SdOutcome::NoSpace: return "no-space";
+        default: return "sd-error";
+    }
+}
+
+int sdErrorStatus(SdOutcome outcome) {
+    switch (outcome) {
+        case SdOutcome::Invalid: return 400;
+        case SdOutcome::NotFound: return 404;
+        case SdOutcome::Exists: return 409;
+        case SdOutcome::NoSpace: return 507;
+        default: return 500;
+    }
+}
+
+HttpResponse sdError(SdOutcome outcome) { return error(sdErrorStatus(outcome), sdErrorCode(outcome)); }
+
+HttpResponse named(int status, const std::string& name) {
+    Json body(cJSON_CreateObject());
+    cJSON_AddStringToObject(body.get(), "name", name.c_str());
+    return json(status, body);
+}
+
 HttpResponse loggedIn(int status, const SessionResult& result, const std::string& parent) {
     Json body(cJSON_CreateObject());
     cJSON_AddStringToObject(body.get(), "parent", parent.c_str());
@@ -238,21 +342,20 @@ HttpResponse loggedIn(int status, const SessionResult& result, const std::string
 struct HttpApi::Call {
     const HttpRequest& request;
     const std::optional<std::string>& parent;
-    const std::string& segment;  // what the "*" of the route matched
+    const std::string& segment;  // what the "*" (or first "{}") of the route matched
+    const std::vector<std::string>& params;  // what the "{}" segments matched, decoded
 };
 
-namespace {
-
-struct Route {
+struct HttpApi::Route {
     const char* method;
-    const char* path;  // a trailing "*" matches one more path segment
+    const char* path;  // a trailing "*" matches one more path segment; "{}" any one segment
     bool needsLogin;
     HttpResponse (HttpApi::*handler)(const HttpApi::Call&);
+    bool streamsBody = false;  // an upload: the body comes as a stream
 };
 
-}  // namespace
-
-HttpResponse HttpApi::handle(const HttpRequest& request) {
+const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::string& pathAndQuery,
+                                         std::vector<std::string>* params) {
     // Every call except session state, login and first run needs a login.
     static const Route kRoutes[] = {
         {"GET", "/api/session", false, &HttpApi::getSession},
@@ -261,6 +364,11 @@ HttpResponse HttpApi::handle(const HttpRequest& request) {
         {"POST", "/api/session/first-run", false, &HttpApi::firstRun},
         {"GET", "/api/wifi", true, &HttpApi::getWifi},
         {"POST", "/api/wifi/networks", true, &HttpApi::addNetwork},
+        {"DELETE", "/api/wifi/networks/*", true, &HttpApi::deleteNetwork},
+        {"GET", "/api/parents", true, &HttpApi::getParents},
+        {"POST", "/api/parents", true, &HttpApi::addParent},
+        {"DELETE", "/api/parents/*", true, &HttpApi::deleteParent},
+        {"GET", "/api/status", true, &HttpApi::getStatus},
         {"GET", "/api/spotify", true, &HttpApi::getSpotify},
         {"DELETE", "/api/spotify", true, &HttpApi::disconnectSpotify},
         {"PUT", "/api/spotify/client-id", true, &HttpApi::setSpotifyClientId},
@@ -279,26 +387,53 @@ HttpResponse HttpApi::handle(const HttpRequest& request) {
         {"PUT", "/api/cards/*", true, &HttpApi::putCard},
         {"DELETE", "/api/cards/*", true, &HttpApi::deleteCard},
         {"GET", "/api/sd/folders", true, &HttpApi::getSdFolders},
+        {"GET", "/api/firmware", true, &HttpApi::getFirmware},
+        {"POST", "/api/firmware", true, &HttpApi::uploadFirmware, true},
+        {"GET", "/api/settings", true, &HttpApi::getSettings},
+        {"PUT", "/api/settings", true, &HttpApi::putSettings},
+        {"GET", "/api/sd", true, &HttpApi::getSd},
+        {"POST", "/api/sd/folders", true, &HttpApi::createSdFolder},
+        {"GET", "/api/sd/folders/{}", true, &HttpApi::getSdFolder},
+        {"DELETE", "/api/sd/folders/{}", true, &HttpApi::deleteSdFolder},
+        {"PUT", "/api/sd/folders/{}/files/{}", true, &HttpApi::uploadSdFile, true},
+        {"DELETE", "/api/sd/folders/{}/files/{}", true, &HttpApi::deleteSdFile},
     };
 
-    const std::string path = request.path.substr(0, request.path.find('?'));
+    const std::string path = pathAndQuery.substr(0, pathAndQuery.find('?'));
     for (const Route& route : kRoutes) {
-        if (request.method != route.method) continue;
-        std::string segment;
+        if (method != route.method) continue;
+        std::vector<std::string> matched;
         const std::string routePath = route.path;
         if (routePath.back() == '*') {
             const std::string prefix = routePath.substr(0, routePath.size() - 1);
             if (path.rfind(prefix, 0) != 0) continue;
-            segment = path.substr(prefix.size());
-            if (segment.empty() || segment.find('/') != std::string::npos) continue;
+            const std::string rest = path.substr(prefix.size());
+            if (rest.empty() || rest.find('/') != std::string::npos) continue;
+            matched.push_back(rest);
+        } else if (routePath.find("{}") != std::string::npos) {
+            if (!matchParams(routePath, path, matched)) continue;
         } else if (path != routePath) {
             continue;
         }
-        const std::optional<std::string> parent = core_.parentOfSession(sessionToken(request.cookie));
-        if (route.needsLogin && !parent) return unauthorized();
-        return (this->*route.handler)(Call{request, parent, segment});
+        if (params != nullptr) *params = std::move(matched);
+        return &route;
     }
-    return notFound();
+    return nullptr;
+}
+
+bool HttpApi::streamsBody(const std::string& method, const std::string& path) {
+    const Route* route = findRoute(method, path, nullptr);
+    return route != nullptr && route->streamsBody;
+}
+
+HttpResponse HttpApi::handle(const HttpRequest& request) {
+    std::vector<std::string> params;
+    const Route* route = findRoute(request.method, request.path, &params);
+    if (route == nullptr) return notFound();
+    const std::optional<std::string> parent = core_.parentOfSession(sessionToken(request.cookie));
+    if (route->needsLogin && !parent) return unauthorized();
+    const std::string segment = params.empty() ? "" : params.front();
+    return (this->*route->handler)(Call{request, parent, segment, params});
 }
 
 HttpResponse HttpApi::getSession(const Call& call) {
@@ -371,6 +506,93 @@ HttpResponse HttpApi::addNetwork(const Call& call) {
     return invalid();
 }
 
+// The segment is the SSID, percent-encoded.
+HttpResponse HttpApi::deleteNetwork(const Call& call) {
+    switch (core_.deleteNetwork(percentDecoded(call.segment, false))) {
+        case DeleteNetworkOutcome::Ok: return noContent();
+        case DeleteNetworkOutcome::NotFound: break;
+    }
+    return notFound();
+}
+
+HttpResponse HttpApi::getParents(const Call&) {
+    Json body(cJSON_CreateObject());
+    cJSON* parents = cJSON_AddArrayToObject(body.get(), "parents");
+    for (const auto& name : core_.parentNames()) {
+        cJSON* parent = cJSON_CreateObject();
+        cJSON_AddStringToObject(parent, "name", name.c_str());
+        cJSON_AddItemToArray(parents, parent);
+    }
+    return json(200, body);
+}
+
+HttpResponse HttpApi::addParent(const Call& call) {
+    const Json body = parseObject(call.request.body);
+    const auto name = field(body, "name");
+    const auto password = field(body, "password");
+    if (!name || !password) return invalid();
+    switch (core_.addParent(*name, *password)) {
+        case AddParentOutcome::Ok: {
+            Json created(cJSON_CreateObject());
+            cJSON_AddStringToObject(created.get(), "name", name->c_str());
+            return json(201, created);
+        }
+        case AddParentOutcome::Full: return error(409, "full");
+        case AddParentOutcome::NameTaken: return error(409, "name-taken");
+        case AddParentOutcome::Invalid: break;
+    }
+    return invalid();
+}
+
+// The segment is the Parent's name, percent-encoded. Deleting one's own
+// account logs out: its sessions end, and the cookie is cleared.
+HttpResponse HttpApi::deleteParent(const Call& call) {
+    const std::string name = percentDecoded(call.segment, false);
+    switch (core_.deleteParent(name)) {
+        case DeleteParentOutcome::Ok: {
+            HttpResponse response = noContent();
+            if (name == *call.parent) response.setCookie = kClearCookie;
+            return response;
+        }
+        case DeleteParentOutcome::LastParent: return error(409, "last-parent");
+        case DeleteParentOutcome::NotFound: break;
+    }
+    return notFound();
+}
+
+HttpResponse HttpApi::getFirmware(const Call&) {
+    if (firmware_ == nullptr) return notFound();
+    Json body(cJSON_CreateObject());
+    cJSON_AddStringToObject(body.get(), "version", firmware_->runningVersion().c_str());
+    return json(200, body);
+}
+
+HttpResponse HttpApi::uploadFirmware(const Call& call) {
+    if (firmware_ == nullptr) return notFound();
+    FirmwareUpdate& firmware = *firmware_;
+    const std::size_t size = call.request.contentLength;
+    HttpResponse accepted;
+    accepted.status = 100;  // never sent: what receiveBody returns replaces it
+    accepted.receiveBody = [&firmware, size](ByteSource& body) {
+        const InstallResult result = firmware.install(size, body);
+        switch (result.outcome) {
+            case InstallOutcome::Ok: {
+                Json installed(cJSON_CreateObject());
+                cJSON_AddStringToObject(installed.get(), "version", result.version.c_str());
+                return json(202, installed);
+            }
+            case InstallOutcome::NotFirmware: return error(400, "not-firmware");
+            case InstallOutcome::Incomplete: return error(400, "incomplete");
+            case InstallOutcome::TooLarge: return error(413, "too-large");
+            case InstallOutcome::Broken: return error(422, "broken");
+            case InstallOutcome::Restarting: return error(409, "restarting");
+            case InstallOutcome::Failed: break;
+        }
+        return error(500, "failed");
+    };
+    return accepted;
+}
+
 HttpResponse HttpApi::getSpotify(const Call&) {
     const SpotifyStatus status = core_.spotifyStatus();
     Json body(cJSON_CreateObject());
@@ -404,6 +626,32 @@ HttpResponse HttpApi::authorizeSpotify(const Call& call) {
         case SpotifyAuthorization::Outcome::Invalid: break;
     }
     return invalid();
+}
+
+HttpResponse HttpApi::getStatus(const Call&) {
+    const NowPlaying now = core_.nowPlaying();
+    Json body(cJSON_CreateObject());
+    cJSON_AddStringToObject(body.get(), "state", playStateName(now.state));
+    if (now.state == NowPlaying::State::Stopped) {
+        cJSON_AddNullToObject(body.get(), "card");
+        cJSON_AddNullToObject(body.get(), "track");
+    } else {
+        cJSON* card = cJSON_AddObjectToObject(body.get(), "card");
+        cJSON_AddStringToObject(card, "name", now.cardName.c_str());
+        cJSON* track = cJSON_AddObjectToObject(body.get(), "track");
+        cJSON_AddStringToObject(track, "name", now.trackName.c_str());
+        cJSON_AddNumberToObject(track, "number", now.trackNumber);
+        cJSON_AddNumberToObject(track, "count", now.trackCount);
+        cJSON_AddNumberToObject(track, "elapsedMs", now.elapsedMs);
+        cJSON_AddNumberToObject(track, "durationMs", now.durationMs);
+    }
+    if (const auto percent = core_.batteryPercent()) {
+        cJSON* battery = cJSON_AddObjectToObject(body.get(), "battery");
+        cJSON_AddNumberToObject(battery, "percent", *percent);
+    } else {
+        cJSON_AddNullToObject(body.get(), "battery");
+    }
+    return json(200, body);
 }
 
 HttpResponse HttpApi::spotifyCallback(const Call& call) {
@@ -534,6 +782,104 @@ HttpResponse HttpApi::getSdFolders(const Call&) {
         cJSON_AddItemToArray(folders, folder);
     }
     return json(200, body);
+}
+
+HttpResponse HttpApi::getSettings(const Call&) {
+    const Settings settings = core_.settings();
+    Json body(cJSON_CreateObject());
+    cJSON_AddNumberToObject(body.get(), "startVolume", settings.volume.startVolume);
+    cJSON_AddNumberToObject(body.get(), "speakerMaxVolume", settings.volume.speakerMaxVolume);
+    cJSON_AddNumberToObject(body.get(), "headphoneMaxVolume", settings.volume.headphoneMaxVolume);
+    cJSON_AddNumberToObject(body.get(), "maxVolume", kMaxVolume);
+    cJSON_AddNumberToObject(body.get(), "ledBrightness", settings.led.brightnessPercent);
+    cJSON_AddNumberToObject(body.get(), "autoOffMinutes", settings.power.autoOffMinutes);
+    if (const auto battery = core_.batteryPercent()) {
+        cJSON_AddNumberToObject(body.get(), "batteryPercent", *battery);
+    } else {
+        cJSON_AddNullToObject(body.get(), "batteryPercent");
+    }
+    return json(200, body);
+}
+
+HttpResponse HttpApi::putSettings(const Call& call) {
+    const Json body = parseObject(call.request.body);
+    const auto startVolume = integer(body, "startVolume", 255);
+    const auto speakerMaxVolume = integer(body, "speakerMaxVolume", 255);
+    const auto headphoneMaxVolume = integer(body, "headphoneMaxVolume", 255);
+    const auto ledBrightness = integer(body, "ledBrightness", 255);
+    const auto autoOffMinutes = integer(body, "autoOffMinutes", 0xFFFF);
+    if (!startVolume || !speakerMaxVolume || !headphoneMaxVolume || !ledBrightness || !autoOffMinutes) {
+        return invalid();
+    }
+    Settings settings = core_.settings();
+    settings.volume.startVolume = static_cast<std::uint8_t>(*startVolume);
+    settings.volume.speakerMaxVolume = static_cast<std::uint8_t>(*speakerMaxVolume);
+    settings.volume.headphoneMaxVolume = static_cast<std::uint8_t>(*headphoneMaxVolume);
+    settings.led.brightnessPercent = static_cast<std::uint8_t>(*ledBrightness);
+    settings.power.autoOffMinutes = *autoOffMinutes;
+    if (core_.updateSettings(settings) != UpdateSettingsOutcome::Ok) return invalid();
+    return getSettings(call);
+}
+
+HttpResponse HttpApi::getSd(const Call&) {
+    Json body(cJSON_CreateObject());
+    cJSON* folders = cJSON_AddArrayToObject(body.get(), "folders");
+    for (const auto& summary : core_.sdFolderSummaries()) {
+        cJSON* folder = cJSON_CreateObject();
+        cJSON_AddStringToObject(folder, "name", summary.name.c_str());
+        cJSON_AddNumberToObject(folder, "tracks", static_cast<double>(summary.tracks));
+        cJSON_AddItemToArray(folders, folder);
+    }
+    cJSON_AddNumberToObject(body.get(), "freeBytes", static_cast<double>(core_.sdFreeBytes()));
+    return json(200, body);
+}
+
+HttpResponse HttpApi::createSdFolder(const Call& call) {
+    const auto name = field(parseObject(call.request.body), "name");
+    if (!name) return invalid();
+    const SdOutcome outcome = core_.createSdFolder(*name);
+    return outcome == SdOutcome::Ok ? named(201, *name) : sdError(outcome);
+}
+
+HttpResponse HttpApi::getSdFolder(const Call& call) {
+    const std::string& name = call.params[0];
+    const auto files = core_.sdFolderFiles(name);
+    if (!files) return notFound();
+    Json body(cJSON_CreateObject());
+    cJSON_AddStringToObject(body.get(), "name", name.c_str());
+    cJSON* list = cJSON_AddArrayToObject(body.get(), "files");
+    for (const auto& file : *files) {
+        cJSON* entry = cJSON_CreateObject();
+        cJSON_AddStringToObject(entry, "name", file.c_str());
+        cJSON_AddItemToArray(list, entry);
+    }
+    return json(200, body);
+}
+
+HttpResponse HttpApi::deleteSdFolder(const Call& call) {
+    const SdOutcome outcome = core_.deleteSdFolder(call.params[0]);
+    return outcome == SdOutcome::Ok ? noContent() : sdError(outcome);
+}
+
+// Checked under the core lock on the headers alone; the body then streams
+// onto the SD card outside it, so the box keeps playing.
+HttpResponse HttpApi::uploadSdFile(const Call& call) {
+    const std::string file = call.params[1];
+    SdUploadStart start = core_.startSdUpload(call.params[0], file, call.request.contentLength);
+    if (start.outcome != SdOutcome::Ok) return sdError(start.outcome);
+    std::shared_ptr<SdUpload> upload(std::move(start.upload));
+    HttpResponse accepted;
+    accepted.status = 100;  // never sent: what receiveBody returns replaces it
+    accepted.receiveBody = [upload, file](ByteSource& body) {
+        const SdOutcome outcome = upload->receive(body);
+        return outcome == SdOutcome::Ok ? named(201, file) : sdError(outcome);
+    };
+    return accepted;
+}
+
+HttpResponse HttpApi::deleteSdFile(const Call& call) {
+    const SdOutcome outcome = core_.deleteSdFile(call.params[0], call.params[1]);
+    return outcome == SdOutcome::Ok ? noContent() : sdError(outcome);
 }
 
 }  // namespace sanja

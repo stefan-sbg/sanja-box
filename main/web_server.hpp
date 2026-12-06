@@ -10,17 +10,18 @@
 
 // The box's web server on port 80:
 // - /api/... goes to the HTTP API (through apiHandler, which serialises
-//   access to the Box Core),
+//   access to the Box Core); uploads (firmware, SD files) stream their body through
+//   the API's receiveBody outside that lock,
 // - extra handlers (e.g. Spotify Connect's ZeroConf endpoint) for their paths,
-// - everything else is the Web App, served gzipped from LittleFS,
+// - everything else is the Web App, served gzipped from the app image
+//   (components/web_app),
 // - requests for foreign hosts (captive-portal probes on the setup access
 //   point) are redirected to the Web App.
 class WebServer {
 public:
     using ApiHandler = std::function<sanja::HttpResponse(const sanja::HttpRequest&)>;
 
-    // Mounts the Web App's LittleFS partition and starts the server.
-    // extraHandlers are matched before the Web App's files.
+    // Starts the server; extraHandlers are matched before the Web App's files.
     esp_err_t start(ApiHandler apiHandler, const std::vector<httpd_uri_t>& extraHandlers = {});
 
 private:

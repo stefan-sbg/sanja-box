@@ -168,5 +168,63 @@ TEST_F(WifiSetup, AddingASavedNetworkAgainReplacesItsPassword) {
     EXPECT_EQ(network.joining.back()[0].password, "richtig12");
 }
 
+TEST_F(WifiSetup, DeletingASavedNetworkMakesRoomForAnother) {
+    boot();
+    core->addNetwork("Zuhause", "wlanpass1");
+    core->addNetwork("Oma", "wlanpass2");
+    core->addNetwork("Ferienhaus", "wlanpass3");
+
+    EXPECT_EQ(core->deleteNetwork("Oma"), DeleteNetworkOutcome::Ok);
+
+    EXPECT_EQ(core->savedNetworks(), (std::vector<std::string>{"Zuhause", "Ferienhaus"}));
+    EXPECT_EQ(core->addNetwork("Nachbar", "wlanpass4"), AddNetworkOutcome::Ok);
+    boot();
+    EXPECT_EQ(core->savedNetworks(), (std::vector<std::string>{"Zuhause", "Ferienhaus", "Nachbar"}));
+}
+
+TEST_F(WifiSetup, DeletingANetworkJoinsTheRemainingOnes) {
+    storage.networks = {WifiNetwork{"Zuhause", "wlanpass1"}, WifiNetwork{"Oma", "wlanpass2"}};
+    boot();
+    core->handle(NetworkConnected{});
+
+    core->deleteNetwork("Zuhause");
+
+    ASSERT_EQ(network.joining.back().size(), 1u) << "the box leaves Zuhause if it is on it";
+    EXPECT_EQ(network.joining.back()[0].ssid, "Oma");
+    EXPECT_FALSE(network.accessPointOpen);
+
+    core->handle(NetworkDisconnected{});
+    EXPECT_EQ(state(), NetworkState::Connecting);
+    core->handle(NetworkConnected{});
+    EXPECT_EQ(state(), NetworkState::Connected);
+}
+
+TEST_F(WifiSetup, DeletingTheLastNetworkOpensTheSetupAccessPointAsOnAFreshBox) {
+    storage.networks = {WifiNetwork{"Zuhause", "wlanpass1"}};
+    boot();
+    core->handle(NetworkConnected{});
+
+    core->deleteNetwork("Zuhause");
+
+    EXPECT_TRUE(network.joining.back().empty()) << "the box leaves the deleted network";
+    EXPECT_TRUE(network.accessPointOpen);
+    EXPECT_EQ(state(), NetworkState::NotConfigured);
+    core->handle(NetworkDisconnected{});
+    advance(60 * 60 * 1000);
+    EXPECT_EQ(state(), NetworkState::NotConfigured);
+    EXPECT_TRUE(core->networkStatus().setupAccessPointOpen) << "it stays open until a network is added";
+}
+
+TEST_F(WifiSetup, DeletingAnUnknownNetworkChangesNothing) {
+    storage.networks = {WifiNetwork{"Zuhause", "wlanpass1"}};
+    boot();
+    const auto joins = network.joining.size();
+
+    EXPECT_EQ(core->deleteNetwork("Nachbar"), DeleteNetworkOutcome::NotFound);
+
+    EXPECT_EQ(core->savedNetworks(), std::vector<std::string>{"Zuhause"});
+    EXPECT_EQ(network.joining.size(), joins);
+}
+
 }  // namespace
 }  // namespace sanja

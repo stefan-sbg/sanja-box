@@ -11,6 +11,7 @@
 #include <esp_err.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <minimp3.h>
 
@@ -22,7 +23,8 @@
 // which reads, decodes (minimp3) and writes PCM to I2S. When a track ends
 // (or cannot be read) it posts TrackEnded with the track's playId; while a
 // track plays it posts TrackProgress about twice a second. A track can start
-// at an offset (a Card's Position).
+// at an offset (a Card's Position). stop() waits until the decoder task has
+// closed the file, so the Box Core can delete it right after.
 // It is also the one output stage for Spotify: the Spotify Connect receiver
 // writes its PCM through writePcm(), so the volume applies the same way.
 class AudioPlayer : public sanja::Player {
@@ -76,6 +78,7 @@ private:
 
     EventSink sink_ = nullptr;
     QueueHandle_t commands_ = nullptr;
+    SemaphoreHandle_t stopped_ = nullptr;  // given once a Stop command closed the file
     i2s_chan_handle_t tx_ = nullptr;
     int sampleRate_ = 44100;
     std::atomic<std::int32_t> gainQ15_{0};  // PCM scale factor, 32768 = 1.0

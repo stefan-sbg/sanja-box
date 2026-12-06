@@ -6,7 +6,7 @@ CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_USE_MALLOC=y
 
-# Two OTA slots, NVS and LittleFS (partitions.csv)
+# Two OTA slots, NVS and a spare LittleFS partition (partitions.csv)
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
@@ -26,6 +26,8 @@ CONFIG_FATFS_VFS_FSTAT_BLKSIZE=4096
 # Web server: phones send long headers (cookies) and open many connections,
 # especially for captive-portal probes on the setup access point.
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+# SD file names arrive percent-encoded in the path (umlauts take 6 bytes each).
+CONFIG_HTTPD_MAX_URI_LEN=1024
 CONFIG_LWIP_MAX_SOCKETS=16
 # Spotify token requests over TLS check the server against the built-in
 # certificate bundle.

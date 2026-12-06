@@ -64,6 +64,10 @@ protected:
     }
 
     void handle(const Event& event) { core->handle(event); }
+    void press(Button button) {
+        handle(ButtonPressed{button});
+        handle(ButtonReleased{button});
+    }
 };
 
 TEST_F(SpotifyPlayback, PlacingTheCardStartsItsContextOnTheBoxFromTheBeginning) {
@@ -173,14 +177,14 @@ TEST_F(SpotifyPlayback, TheButtonsControlTheReceiver) {
     handle(SpotifyStarted{webApi.lastPlayId});
     handle(SpotifyTrackPlaying{1, 10000, 200000});
 
-    handle(ButtonPressed{Button::PlayPause});
-    handle(ButtonPressed{Button::PlayPause});
-    handle(ButtonPressed{Button::Next});
+    press(Button::PlayPause);
+    press(Button::PlayPause);
+    press(Button::Next);
     handle(SpotifyTrackPlaying{2, 1000, 200000});
-    handle(ButtonPressed{Button::Prev});
+    press(Button::Prev);
     handle(SpotifyTrackPlaying{1, 1000, 200000});
     handle(SpotifyTrackPlaying{1, 5000, 200000});
-    handle(ButtonPressed{Button::Prev});
+    press(Button::Prev);
 
     EXPECT_EQ(receiver.commands, (Commands{"pause", "resume", "next", "previous", "restart"}));
 }
@@ -297,6 +301,20 @@ TEST_F(SpotifyPlayback, RenamingTheContextKeepsThePosition) {
     core->saveCard(Card{kSpotifyUid, "Lieder", SpotifyContext{kPlaylist, "Kinderlieder"}});
 
     EXPECT_EQ(storage.positions[FakeStorage::key(kSpotifyUid)], (Position{2, 42000}));
+}
+
+TEST_F(SpotifyPlayback, NowPlayingShowsTheCardAndTheTrackNumberOfTheContext) {
+    handle(CardPlaced{kSpotifyUid});
+    handle(SpotifyStarted{webApi.lastPlayId});
+    handle(SpotifyTrackPlaying{2, 42000, 180000});
+
+    const NowPlaying now = core->nowPlaying();
+
+    EXPECT_EQ(now.state, NowPlaying::State::Playing);
+    EXPECT_EQ(now.cardName, "Lieder");
+    EXPECT_EQ(now.trackNumber, 3u);
+    EXPECT_EQ(now.trackCount, 0u);  // unknown for a Spotify Context
+    EXPECT_EQ(now.elapsedMs, 42000u);
 }
 
 }  // namespace

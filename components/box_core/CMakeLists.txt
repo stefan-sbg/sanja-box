@@ -8,10 +8,15 @@ set(BOX_CORE_SOURCES
     src/led_presenter.cpp
     src/playback.cpp
     src/sd_folder.cpp
+    src/file_names.cpp
+    src/sd_folders.cpp
     src/position_keeper.cpp
     src/volume_policy.cpp
     src/networking.cpp
     src/parent_accounts.cpp
+    src/control_mapping.cpp
+    src/firmware_update.cpp
+    src/settings_rules.cpp
     src/spotify_connection.cpp
 )
 

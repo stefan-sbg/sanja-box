@@ -40,10 +40,16 @@ add_executable(box_core_tests
     volume_test.cpp
     parent_accounts_test.cpp
     wifi_setup_test.cpp
+    button_combinations_test.cpp
+    now_playing_test.cpp
     spotify_connection_test.cpp
     cards_test.cpp
     power_test.cpp
     spotify_playback_test.cpp
+    firmware_update_test.cpp
+    boot_confirmation_test.cpp
+    settings_test.cpp
+    sd_management_test.cpp
 )
 target_link_libraries(box_core_tests PRIVATE box_core GTest::gtest_main)
 target_compile_options(box_core_tests PRIVATE -Wall -Wextra -Werror)
@@ -56,6 +62,10 @@ target_link_libraries(api_contract_tests PRIVATE http_api box_core cjson GTest::
 target_compile_options(api_contract_tests PRIVATE -Wall -Wextra -Werror)
 target_compile_definitions(api_contract_tests PRIVATE
     SANJA_API_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/../../api/contract.json")
+# The scenarios are discovered as tests after a build: a changed contract
+# rebuilds the test so new scenarios are not missed.
+set_source_files_properties(api_contract_test.cpp PROPERTIES
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../../api/contract.json")
 
 enable_testing()
 include(GoogleTest)

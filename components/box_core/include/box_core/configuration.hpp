@@ -38,10 +38,30 @@ struct SessionResult {
     std::string token;  // set when outcome is Ok
 };
 
+// Outcome of adding the second Parent Account.
+enum class AddParentOutcome {
+    Ok,
+    Invalid,    // name or password does not meet the rules, or first run is not over
+    Full,       // the box already has as many Parent Accounts as it allows
+    NameTaken,  // a Parent Account with this name exists
+};
+
+// Outcome of deleting a Parent Account.
+enum class DeleteParentOutcome {
+    Ok,
+    NotFound,    // no Parent Account with this name
+    LastParent,  // the only Parent Account; only the button-combination reset removes it
+};
+
 enum class AddNetworkOutcome {
     Ok,
     Invalid,  // SSID or password does not meet the Wi-Fi rules
     Full,     // already as many networks saved as the box allows
+};
+
+enum class DeleteNetworkOutcome {
+    Ok,
+    NotFound,  // no network with this SSID is saved
 };
 
 // How the box is connected to Wi-Fi.

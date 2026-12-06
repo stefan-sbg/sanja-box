@@ -4,12 +4,15 @@
 
 #include "battery_monitor.hpp"
 #include "card_registry.hpp"
+#include "control_mapping.hpp"
 #include "led_presenter.hpp"
 #include "networking.hpp"
 #include "parent_accounts.hpp"
 #include "playback.hpp"
+#include "settings_rules.hpp"
 #include "spotify_connection.hpp"
 #include "sd_folder.hpp"
+#include "sd_folders.hpp"
 #include "volume_policy.hpp"
 
 namespace sanja {
@@ -18,6 +21,7 @@ namespace {
 constexpr std::uint32_t kBootAnimationMs = 1500;
 constexpr std::uint32_t kCardFlashMs = 600;
 constexpr std::uint32_t kVolumeShownMs = 2000;  // after the last encoder turn
+constexpr std::uint32_t kAcknowledgeMs = 600;
 constexpr std::uint32_t kLearningMs = 5 * 60 * 1000;  // a forgotten "Card hinzufügen" ends
 
 bool sameContent(const Content& a, const Content& b) {
@@ -42,8 +46,9 @@ bool isChildInput(const Event& event) {
 }  // namespace
 
 struct BoxCore::Impl {
-    Impl(Ports ports, std::vector<Card> knownCards, const Settings& settings)
+    Impl(Ports ports, std::vector<Card> knownCards, const Settings& defaults)
         : ports(ports),
+          settings(savedOr(ports.storage, defaults)),
           cardRegistry(ports.storage, std::move(knownCards)),
           ledPresenter(ports.led),
           playback(ports.sdFiles, ports.player, ports.storage, ports.spotifyReceiver, ports.spotifyWebApi),
@@ -51,24 +56,34 @@ struct BoxCore::Impl {
           parentAccounts(ports.storage, ports.crypto),
           networking(ports.storage, ports.network),
           spotify(ports.storage, ports.crypto, ports.clock, ports.spotifyAccounts, settings.spotify),
-          powerSettings(settings.power) {}
+          sdFolders(ports.sdFiles) {}
+
+    // The Settings a Parent saved, or the defaults if they are missing or
+    // no longer valid.
+    static Settings savedOr(Storage& storage, const Settings& defaults) {
+        const std::optional<Settings> saved = storage.loadSettings();
+        return saved && isValid(*saved) ? withParentSettings(defaults, *saved) : defaults;
+    }
 
     Ports ports;
+    Settings settings;
     CardRegistry cardRegistry;
     LedPresenter ledPresenter;
     Playback playback;
     VolumePolicy volumePolicy;
     ParentAccounts parentAccounts;
     Networking networking;
+    ControlMapping controlMapping;
     SpotifyConnectionKeeper spotify;
     LearningStatus learning;
     std::uint32_t learningSinceMs = 0;
-    PowerSettings powerSettings;
     std::uint32_t activeAtMs = 0;  // when the box last played or the Child last used it
+    SdFolders sdFolders;
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
     void on(const Booted&) {
+        ports.led.setBrightness(settings.led.brightnessPercent);
         ledPresenter.overlay(LedPattern::Boot, now(), kBootAnimationMs);
         ledPresenter.setBase(LedPattern::Idle);
         volumePolicy.boot();
@@ -106,6 +121,17 @@ struct BoxCore::Impl {
     }
     void on(const TimeTick&) {
         ledPresenter.tick(now());
+        switch (controlMapping.tick(now())) {
+            case ControlMapping::Gesture::OpenAccessPoint:
+                networking.openAccessPointOnDemand(now());
+                acknowledge();
+                break;
+            case ControlMapping::Gesture::ResetParentAccounts:
+                parentAccounts.reset();
+                acknowledge();
+                break;
+            case ControlMapping::Gesture::None: break;
+        }
         networking.tick(now());
         if (learning.state != LearningState::Off && now() - learningSinceMs >= kLearningMs) learning = {};
         blinkIfBatteryLow();
@@ -113,16 +139,19 @@ struct BoxCore::Impl {
             powerOff();
         } else if (playback.isPlaying()) {
             activeAtMs = now();
-        } else if (powerSettings.autoOffMinutes != 0 &&
-                   now() - activeAtMs >= std::uint32_t{powerSettings.autoOffMinutes} * kMinuteMs) {
+        } else if (settings.power.autoOffMinutes != 0 &&
+                   now() - activeAtMs >= std::uint32_t{settings.power.autoOffMinutes} * kMinuteMs) {
             powerOff();
         }
     }
+    // Shows the Parent that a button combination took effect.
+    void acknowledge() { ledPresenter.overlay(LedPattern::Acknowledge, now(), kAcknowledgeMs); }
     void on(const TrackEnded& e) {
         playback.trackEnded(e.playId);
         showPlayback();
     }
     void on(const ButtonPressed& e) {
+        if (!controlMapping.pressed(e.button, now())) return;
         switch (e.button) {
             case Button::PlayPause: playback.playPause(); break;
             case Button::Prev: playback.previous(); break;
@@ -130,6 +159,7 @@ struct BoxCore::Impl {
         }
         showPlayback();
     }
+    void on(const ButtonReleased& e) { controlMapping.released(e.button, now()); }
     void on(const TrackProgress& e) {
         playback.trackProgress(e.playId, e.elapsedMs, e.durationMs);
         showPlayback();
@@ -160,6 +190,12 @@ struct BoxCore::Impl {
     }
     void on(const HeadphonesPlugged&) { volumePolicy.setHeadphones(true); }
     void on(const HeadphonesUnplugged&) { volumePolicy.setHeadphones(false); }
+
+    SdOutcome deleteFromSdFolder(const std::string& folderPath, const std::string& path) {
+        playback.releaseSdFolder(folderPath);
+        showPlayback();
+        return sdFolders.remove(path);
+    }
 
     // The Card's Content changed or the Card is gone: it starts from the
     // beginning, also if it was paused.
@@ -210,6 +246,16 @@ struct BoxCore::Impl {
         *lowBatteryBlinkAtMs = now() + kLowBatteryEveryMs;
     }
 
+    UpdateSettingsOutcome update(const Settings& changed) {
+        if (!isValid(changed)) return UpdateSettingsOutcome::Invalid;
+        if (changed == settings) return UpdateSettingsOutcome::Ok;  // spare the flash
+        settings = withParentSettings(settings, changed);
+        ports.storage.saveSettings(settings);
+        volumePolicy.update(settings.volume);
+        ports.led.setBrightness(settings.led.brightnessPercent);
+        return UpdateSettingsOutcome::Ok;
+    }
+
     // The one way off: the Position is kept before the power goes.
     void powerOff() {
         if (ports.power == nullptr) return;
@@ -237,6 +283,14 @@ void BoxCore::handle(const Event& event) {
     std::visit([this](const auto& e) { impl_->on(e); }, event);
 }
 
+NowPlaying BoxCore::nowPlaying() const {
+    NowPlaying now = impl_->playback.nowPlaying();
+    if (now.state != NowPlaying::State::Stopped) {
+        if (const Card* card = impl_->cardRegistry.find(impl_->playback.card())) now.cardName = card->name;
+    }
+    return now;
+}
+
 bool BoxCore::isFirstRun() const { return impl_->parentAccounts.isFirstRun(); }
 
 SessionResult BoxCore::createFirstParent(const std::string& name, const std::string& password) {
@@ -249,6 +303,14 @@ SessionResult BoxCore::login(const std::string& name, const std::string& passwor
 
 void BoxCore::logout(const std::string& token) { impl_->parentAccounts.logout(token); }
 
+AddParentOutcome BoxCore::addParent(const std::string& name, const std::string& password) {
+    return impl_->parentAccounts.add(name, password);
+}
+
+DeleteParentOutcome BoxCore::deleteParent(const std::string& name) { return impl_->parentAccounts.remove(name); }
+
+std::vector<std::string> BoxCore::parentNames() const { return impl_->parentAccounts.names(); }
+
 std::optional<std::string> BoxCore::parentOfSession(const std::string& token) const {
     return impl_->parentAccounts.parentOfSession(token);
 }
@@ -257,10 +319,17 @@ AddNetworkOutcome BoxCore::addNetwork(const std::string& ssid, const std::string
     return impl_->networking.add(ssid, password);
 }
 
+DeleteNetworkOutcome BoxCore::deleteNetwork(const std::string& ssid) { return impl_->networking.remove(ssid); }
+
 std::vector<std::string> BoxCore::savedNetworks() const { return impl_->networking.ssids(); }
 
 NetworkStatus BoxCore::networkStatus() const { return impl_->networking.status(); }
 
+Settings BoxCore::settings() const { return impl_->settings; }
+
+UpdateSettingsOutcome BoxCore::updateSettings(const Settings& settings) { return impl_->update(settings); }
+
+std::optional<std::uint8_t> BoxCore::batteryPercent() const { return impl_->battery.percent(); }
 std::vector<CardStatus> BoxCore::cards() {
     std::vector<CardStatus> cards;
     for (const Card& card : impl_->cardRegistry.all()) {
@@ -332,6 +401,32 @@ std::optional<SpotifyConnection> BoxCore::spotifyRefreshRequest() const { return
 
 void BoxCore::spotifyRefreshAnswered(const SpotifyConnection& request, const SpotifyTokenGrant& grant) {
     impl_->spotify.refreshAnswered(request, grant);
+}
+
+std::vector<SdFolderSummary> BoxCore::sdFolderSummaries() { return impl_->sdFolders.list(); }
+
+std::optional<std::vector<std::string>> BoxCore::sdFolderFiles(const std::string& folder) {
+    return impl_->sdFolders.files(folder);
+}
+
+SdOutcome BoxCore::createSdFolder(const std::string& folder) { return impl_->sdFolders.create(folder); }
+
+SdUploadStart BoxCore::startSdUpload(const std::string& folder, const std::string& file, std::size_t size) {
+    return impl_->sdFolders.startUpload(folder, file, size);
+}
+
+std::uint64_t BoxCore::sdFreeBytes() { return impl_->sdFolders.freeBytes(); }
+
+SdOutcome BoxCore::deleteSdFile(const std::string& folder, const std::string& file) {
+    const auto path = impl_->sdFolders.filePath(folder, file);
+    if (!path) return SdOutcome::NotFound;
+    return impl_->deleteFromSdFolder(*impl_->sdFolders.folderPath(folder), *path);
+}
+
+SdOutcome BoxCore::deleteSdFolder(const std::string& folder) {
+    const auto path = impl_->sdFolders.folderPath(folder);
+    if (!path) return SdOutcome::NotFound;
+    return impl_->deleteFromSdFolder(*path, *path);
 }
 
 }  // namespace sanja

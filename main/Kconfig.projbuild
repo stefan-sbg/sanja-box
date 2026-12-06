@@ -11,6 +11,8 @@ menu "Sanja Box"
         default 48
         help
             Caps the brightness of every pattern so the ring does not glare.
+            The brightness a Parent sets in the Web App is a percentage of
+            this maximum.
 
     config SANJA_ENCODER_COUNTS_PER_DETENT
         int "Encoder counts per detent"
@@ -25,6 +27,14 @@ menu "Sanja Box"
         default n
         help
             Set this if turning clockwise makes the box quieter.
+
+    config SANJA_ROLLBACK_TEST
+        bool "Build a deliberately broken image (rollback test)"
+        default n
+        help
+            The image fails its start-up self-check, so after a firmware
+            update the box rolls back to the previous image. Only for
+            testing the rollback; never ship such an image.
 
     config SANJA_SPOTIFY_REDIRECT_URI
         string "Spotify redirect URI (the relay page on GitHub Pages)"

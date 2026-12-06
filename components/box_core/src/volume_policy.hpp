@@ -20,6 +20,9 @@ public:
     void turn(int steps);
     // Headphones plugged in (speaker off, headphone limit) or pulled out.
     void setHeadphones(bool plugged);
+    // A Parent changed the settings: a lowered limit lowers the volume at
+    // once; the start volume applies from the next boot.
+    void update(const VolumeSettings& settings);
 
     std::uint8_t volume() const { return volume_; }
     // The active limit: the speaker's or the headphones' maximum volume.
