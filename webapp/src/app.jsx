@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
+import { Settings } from './settings.jsx';
 
 const POLL_MS = 2000;
 
@@ -168,6 +169,7 @@ function Home({ parent, onLoggedOut }) {
         </button>
       </p>
       <Wifi onUnauthorized={onLoggedOut} />
+      <Settings onUnauthorized={onLoggedOut} />
     </Page>
   );
 }

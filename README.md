@@ -26,7 +26,10 @@ orange once a minute, a critical one (2.90 V) saves the Position and powers
 off. The battery voltage correction is in menuconfig.
 These defaults live in
 [components/box_core/include/box_core/settings.hpp](components/box_core/include/box_core/settings.hpp)
-until the Web App sets them. Encoder direction and counts per detent are in
+until a Parent changes them under "Einstellungen" in the Web App (speaker and
+headphone limits, start volume, LED brightness, auto-off minutes, 0 = never;
+the battery level is shown there too). Changed settings are kept in NVS and
+apply at once; the start volume applies from the next boot. Encoder direction and counts per detent are in
 menuconfig ("Sanja Box").
 A fresh box can be set up from a phone (see
 [First-run setup](#first-run-setup)).
@@ -36,7 +39,7 @@ A fresh box can be set up from a phone (see
 | Path | What |
 | --- | --- |
 | `components/box_core/` | **Box Core**: all behaviour, no ESP-IDF dependencies. Events in (`handle(Event)`), commands out through ports (`include/box_core/ports.hpp`). |
-| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi). No ESP-IDF dependencies. |
+| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi, settings). No ESP-IDF dependencies. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
 | `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto) and the task that feeds events to the core. |
 | `components/minimp3/` | [minimp3](https://github.com/lieff/minimp3) MP3 decoder (CC0), vendored unchanged. |
@@ -93,7 +96,8 @@ in `build/sanja-box.bin`, the Web App image in `build/littlefs.bin`; both are
 in `build/flash_args`. Set `SANJA_SKIP_WEBAPP=1` to reuse an existing
 `webapp/dist`. Any `idf.py` arguments can be passed,
 e.g. `scripts/build-firmware.sh menuconfig`. Options of the box (LED count,
-maximum LED brightness) are under "Sanja Box" in menuconfig.
+maximum LED brightness, which the Web App's brightness is a percentage of)
+are under "Sanja Box" in menuconfig.
 
 ## Flash (USB)
 
@@ -144,6 +148,8 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `DELETE /api/session` | logs out |
 | `GET /api/wifi` | `{networks: [{ssid}], state, accessPoint}`; `state` is `not-configured`, `connecting`, `connected` or `failed` |
 | `POST /api/wifi/networks` | `{ssid, password}` saves a network (at most 3; same SSID replaces) and joins |
+| `GET /api/settings` | `{startVolume, speakerMaxVolume, headphoneMaxVolume, maxVolume, ledBrightness, autoOffMinutes, batteryPercent}`; volumes on the scale 0..`maxVolume`, brightness in %, `batteryPercent` is `null` until the battery was measured |
+| `PUT /api/settings` | `{startVolume, speakerMaxVolume, headphoneMaxVolume, ledBrightness, autoOffMinutes}` (all whole numbers) changes the settings and answers like `GET`; `invalid` unless limits are 1..30, the start volume is 1..both limits, brightness 1..100 and auto-off 0..240 |
 
 Errors are `{error: "<code>"}` with `invalid` (400), `wrong-credentials` and
 `unauthorized` (401), `not-found` (404), `already-set-up` and `full` (409).
