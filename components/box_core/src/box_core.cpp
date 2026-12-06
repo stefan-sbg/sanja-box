@@ -176,6 +176,10 @@ struct BoxCore::Impl {
         playback.spotifyTrackPlaying(e.trackIndex, e.elapsedMs, e.durationMs);
         showPlayback();
     }
+    void on(const SpotifyTakenOver&) {
+        playback.spotifyTakenOver();
+        showPlayback();
+    }
     void on(const SpotifyContextEnded&) {
         playback.spotifyContextEnded();
         showPlayback();
