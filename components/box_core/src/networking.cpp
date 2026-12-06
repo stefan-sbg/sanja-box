@@ -55,6 +55,26 @@ AddNetworkOutcome Networking::add(const std::string& ssid, const std::string& pa
     return AddNetworkOutcome::Ok;
 }
 
+DeleteNetworkOutcome Networking::remove(const std::string& ssid) {
+    const auto saved =
+        std::find_if(networks_.begin(), networks_.end(), [&](const WifiNetwork& n) { return n.ssid == ssid; });
+    if (saved == networks_.end()) return DeleteNetworkOutcome::NotFound;
+    networks_.erase(saved);
+    storage_.saveWifiNetworks(networks_);
+    // The adapter leaves the deleted network if it is on it and joins the
+    // strongest remaining one; it reports that with NetworkDisconnected and
+    // NetworkConnected, so the state stays until then.
+    network_.join(networks_);
+    if (networks_.empty()) {
+        // As on a fresh box: the access point stays open until a network is added.
+        state_ = NetworkState::NotConfigured;
+        closeAccessPointAtMs_.reset();
+        onDemandClosesAtMs_.reset();
+        if (!accessPointOpen_) openAccessPoint();
+    }
+    return DeleteNetworkOutcome::Ok;
+}
+
 std::vector<std::string> Networking::ssids() const {
     std::vector<std::string> result;
     for (const auto& n : networks_) result.push_back(n.ssid);
@@ -66,10 +86,12 @@ void Networking::connected(std::uint32_t nowMs) {
     if (accessPointOpen_ && !onDemandClosesAtMs_) closeAccessPointAtMs_ = nowMs + kAccessPointGraceMs;
 }
 
-void Networking::connectFailed() { state_ = NetworkState::Failed; }
+void Networking::connectFailed() {
+    if (!networks_.empty()) state_ = NetworkState::Failed;
+}
 
 void Networking::disconnected() {
-    state_ = NetworkState::Connecting;
+    if (!networks_.empty()) state_ = NetworkState::Connecting;
     closeAccessPointAtMs_.reset();
 }
 

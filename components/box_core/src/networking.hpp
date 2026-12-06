@@ -21,6 +21,7 @@ public:
 
     void start();
     AddNetworkOutcome add(const std::string& ssid, const std::string& password);
+    DeleteNetworkOutcome remove(const std::string& ssid);
     std::vector<std::string> ssids() const;
     NetworkStatus status() const { return {state_, accessPointOpen_}; }
 

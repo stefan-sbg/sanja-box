@@ -70,14 +70,26 @@ void Wifi::closeSetupAccessPoint() {
 
 void Wifi::join(const std::vector<sanja::WifiNetwork>& networks) {
     bool connected;
+    bool leave;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         networks_ = networks;
         connected = connected_;
+        leave = !joinedSsid_.empty() &&
+                std::none_of(networks_.begin(), networks_.end(),
+                             [&](const sanja::WifiNetwork& n) { return n.ssid == joinedSsid_; });
+        if (leave) joinedSsid_.clear();
     }
-    // Staying on a joined network is fine; the new list applies on the next
-    // reconnect. Otherwise look for a network right away.
-    if (!connected) scan();
+    if (leave) {
+        // The network was deleted: leave it. The disconnect event reports
+        // back and looks for the strongest remaining network.
+        ESP_LOGI(kTag, "leaving a deleted network");
+        esp_wifi_disconnect();
+    } else if (!connected) {
+        // Staying on a joined network is fine; the new list applies on the
+        // next reconnect. Otherwise look for a network right away.
+        scan();
+    }
 }
 
 void Wifi::scan() {
@@ -127,6 +139,7 @@ void Wifi::connectToStrongestKnown() {
     std::strncpy(reinterpret_cast<char*>(config.sta.password), best->password.c_str(), sizeof(config.sta.password));
     config.sta.threshold.authmode = best->password.empty() ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK;
     ESP_LOGI(kTag, "joining \"%s\" (%d dBm)", best->ssid.c_str(), bestRssi);
+    joinedSsid_ = best->ssid;
     esp_wifi_set_config(WIFI_IF_STA, &config);
     esp_wifi_connect();
 }

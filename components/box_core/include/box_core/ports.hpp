@@ -164,7 +164,9 @@ public:
     virtual void openSetupAccessPoint() = 0;
     virtual void closeSetupAccessPoint() = 0;
     // Join the strongest of these networks that is in range, and keep
-    // trying in the background while none is.
+    // trying in the background while none is. Staying on a joined network
+    // that is among them is fine; a joined network that is not (it was
+    // deleted) is left at once. An empty list only leaves.
     virtual void join(const std::vector<WifiNetwork>& networks) = 0;
 };
 

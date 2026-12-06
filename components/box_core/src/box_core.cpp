@@ -281,6 +281,8 @@ AddNetworkOutcome BoxCore::addNetwork(const std::string& ssid, const std::string
     return impl_->networking.add(ssid, password);
 }
 
+DeleteNetworkOutcome BoxCore::deleteNetwork(const std::string& ssid) { return impl_->networking.remove(ssid); }
+
 std::vector<std::string> BoxCore::savedNetworks() const { return impl_->networking.ssids(); }
 
 NetworkStatus BoxCore::networkStatus() const { return impl_->networking.status(); }

@@ -52,6 +52,11 @@ enum class AddNetworkOutcome {
     Full,     // already as many networks saved as the box allows
 };
 
+enum class DeleteNetworkOutcome {
+    Ok,
+    NotFound,  // no network with this SSID is saved
+};
+
 // How the box is connected to Wi-Fi.
 enum class NetworkState {
     NotConfigured,  // no network saved
