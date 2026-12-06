@@ -127,10 +127,8 @@ extern "C" void app_main(void) {
     settings.spotify.redirectUri = CONFIG_SANJA_SPOTIFY_REDIRECT_URI;
     // Spotify token requests block the web server task for up to a few
     // seconds while it holds coreMutex (only when connecting or refreshing).
-    sanja::BoxCore::Ports ports{ledRing,   systemClock, sdCard, audioPlayer,    audioOut,
-                                storage,   wifi,        crypto, &powerSwitch,   &spotifyAccounts};
-    ports.spotifyReceiver = &spotifyReceiver;
-    ports.spotifyWebApi = &spotifyWebApi;
+    sanja::BoxCore::Ports ports{ledRing, systemClock, sdCard, audioPlayer, audioOut, storage, wifi, crypto, &powerSwitch,
+                                sanja::SpotifyPorts{spotifyAccounts, spotifyReceiver, spotifyWebApi}};
     static sanja::BoxCore core(ports, {}, settings);
     runningCore = &core;
     static sanja::FirmwareUpdate firmwareUpdate(otaSlot, runningFirmwareVersion());
@@ -169,17 +167,17 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "Spotify Connect receiver did not start");
     }
     const esp_err_t apiErr = spotifyWebApi.start(postEvent, []() -> std::optional<std::string> {
-        std::optional<sanja::SpotifyConnection> refresh;
+        sanja::SpotifyToken token;
         {
             std::lock_guard<std::mutex> lock(coreMutex);
-            if (auto token = core.spotifyValidAccessToken()) return token;
-            refresh = core.spotifyRefreshRequest();
+            token = core.spotifyToken();
         }
-        if (!refresh) return std::nullopt;
-        const sanja::SpotifyTokenGrant grant = spotifyAccounts.refresh(refresh->clientId, refresh->refreshToken);
+        if (!token.refresh) return token.accessToken;
+        const sanja::SpotifyTokenGrant grant =
+            spotifyAccounts.refresh(token.refresh->clientId, token.refresh->refreshToken);
         std::lock_guard<std::mutex> lock(coreMutex);
-        core.spotifyRefreshAnswered(*refresh, grant);
-        return core.spotifyValidAccessToken();
+        core.spotifyRefreshAnswered(*token.refresh, grant);
+        return core.spotifyToken().accessToken;
     });
     if (apiErr != ESP_OK) ESP_LOGE(kTag, "Spotify Web API task did not start");
 

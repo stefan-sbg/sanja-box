@@ -18,6 +18,7 @@
 #include "fake_audio_output.hpp"
 #include "fake_firmware.hpp"
 #include "fake_playback.hpp"
+#include "fake_spotify.hpp"
 #include "fakes.hpp"
 #include "firmware_image.hpp"
 #include "http_api/http_api.hpp"
@@ -135,7 +136,11 @@ protected:
     FakeNetwork network;
     FakeCrypto crypto;
     FakeSpotifyAccounts spotify;
-    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, nullptr, &spotify}, {}};
+    FakeSpotifyReceiver receiver;
+    FakeSpotifyWebApi webApi;
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, nullptr,
+                                SpotifyPorts{spotify, receiver, webApi}},
+                 {}};
     FakeFirmwareSlot firmwareSlot = [] {
         FakeFirmwareSlot slot;
         slot.capacityBytes = 0x400000;  // an OTA slot in partitions.csv

@@ -38,11 +38,13 @@ struct BoxCore::Impl {
           settings(savedOr(ports.storage, defaults)),
           cardRegistry(ports.storage, std::move(knownCards)),
           ledPresenter(ports.led),
-          playback(ports.sdFiles, ports.player, ports.storage, ports.spotifyReceiver, ports.spotifyWebApi),
+          playback(ports.sdFiles, ports.player, ports.storage, ports.spotify ? &ports.spotify->receiver : nullptr,
+                   ports.spotify ? &ports.spotify->webApi : nullptr),
           volumePolicy(ports.audioOutput, settings.volume),
           parentAccounts(ports.storage, ports.crypto),
           networking(ports.storage, ports.network),
-          spotify(ports.storage, ports.crypto, ports.clock, ports.spotifyAccounts, settings.spotify),
+          spotify(ports.storage, ports.crypto, ports.clock, ports.spotify ? &ports.spotify->accounts : nullptr,
+                  settings.spotify),
           sdFolders(ports.sdFiles),
           power(ledPresenter) {}
 
@@ -96,7 +98,7 @@ struct BoxCore::Impl {
     // A Spotify Context needs Wi-Fi, the Child's Spotify Account and the
     // Spotify ports.
     bool readyForSpotify() const {
-        return ports.spotifyReceiver != nullptr && ports.spotifyWebApi != nullptr &&
+        return ports.spotify.has_value() &&
                networking.status().state == NetworkState::Connected &&
                spotify.status().state == SpotifyConnectionState::Connected;
     }
@@ -380,9 +382,7 @@ void BoxCore::disconnectSpotify() { impl_->spotify.disconnect(); }
 
 std::optional<std::string> BoxCore::spotifyAccessToken() { return impl_->spotify.accessToken(); }
 
-std::optional<std::string> BoxCore::spotifyValidAccessToken() const { return impl_->spotify.validAccessToken(); }
-
-std::optional<SpotifyConnection> BoxCore::spotifyRefreshRequest() const { return impl_->spotify.refreshRequest(); }
+SpotifyToken BoxCore::spotifyToken() const { return impl_->spotify.token(); }
 
 void BoxCore::spotifyRefreshAnswered(const SpotifyConnection& request, const SpotifyTokenGrant& grant) {
     impl_->spotify.refreshAnswered(request, grant);

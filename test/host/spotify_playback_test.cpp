@@ -55,9 +55,8 @@ protected:
     }
 
     void powerOn() {
-        BoxCore::Ports ports{led, clock, sd, player, audio, storage, network, crypto, &power, &accounts};
-        ports.spotifyReceiver = &receiver;
-        ports.spotifyWebApi = &webApi;
+        BoxCore::Ports ports{led, clock, sd, player, audio, storage, network, crypto, &power,
+                             SpotifyPorts{accounts, receiver, webApi}};
         core = std::make_unique<BoxCore>(ports, std::vector<Card>{Card{kSpotifyUid, "Lieder", SpotifyContext{kPlaylist}},
                                                                   Card{kBoboUid, "Bobo", SdFolder{"/bobo"}}});
         core->handle(Booted{});
