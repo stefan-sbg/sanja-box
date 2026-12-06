@@ -31,6 +31,11 @@ export const api = {
   parents: () => call('GET', '/api/parents'),
   addParent: (name, password) => call('POST', '/api/parents', { name, password }),
   status: () => call('GET', '/api/status'),
+  spotify: () => call('GET', '/api/spotify'),
+  setSpotifyClientId: (clientId) => call('PUT', '/api/spotify/client-id', { clientId }),
+  // The Spotify authorization page; boxUrl is where the relay page returns to.
+  authorizeSpotify: (boxUrl) => call('POST', '/api/spotify/authorize', { boxUrl }),
+  disconnectSpotify: () => call('DELETE', '/api/spotify'),
   cards: () => call('GET', '/api/cards'),
   // content: { type: 'sd-folder', path }
   saveCard: (uid, name, content) => call('PUT', `/api/cards/${encodeURIComponent(uid)}`, { name, content }),

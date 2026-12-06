@@ -6,6 +6,7 @@
 #include <esp_random.h>
 #include <mbedtls/md.h>
 #include <mbedtls/pkcs5.h>
+#include <mbedtls/sha256.h>
 
 namespace {
 
@@ -43,4 +44,12 @@ std::string EspCrypto::hashPassword(const std::string& password, const std::stri
         return "";  // never matches a stored hash
     }
     return toHex(key, sizeof(key));
+}
+
+std::string EspCrypto::sha256(const std::string& data) {
+    unsigned char digest[32];
+    const int result =
+        mbedtls_sha256(reinterpret_cast<const unsigned char*>(data.data()), data.size(), digest, 0 /* SHA-256 */);
+    if (result != 0) ESP_LOGE(kTag, "SHA-256 failed: %d", result);
+    return std::string(reinterpret_cast<const char*>(digest), sizeof(digest));
 }

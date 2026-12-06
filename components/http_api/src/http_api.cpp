@@ -1,5 +1,6 @@
 #include "http_api/http_api.hpp"
 
+#include <cctype>
 #include <cstdio>
 #include <memory>
 #include <vector>
@@ -93,6 +94,49 @@ const char* playStateName(NowPlaying::State state) {
         case NowPlaying::State::Paused: return "paused";
     }
     return "stopped";
+}
+
+// The value of a query parameter, percent-decoded; empty if missing.
+std::string queryParam(const std::string& path, const std::string& name) {
+    std::size_t start = path.find('?');
+    while (start != std::string::npos) {
+        ++start;
+        const std::size_t end = path.find('&', start);
+        const std::string pair = path.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        start = end;
+        if (pair.rfind(name + "=", 0) != 0) continue;
+        std::string value;
+        for (std::size_t i = name.size() + 1; i < pair.size(); ++i) {
+            if (pair[i] == '%' && i + 2 < pair.size() && std::isxdigit(static_cast<unsigned char>(pair[i + 1])) &&
+                std::isxdigit(static_cast<unsigned char>(pair[i + 2]))) {
+                value += static_cast<char>(std::stoi(pair.substr(i + 1, 2), nullptr, 16));
+                i += 2;
+            } else {
+                value += pair[i] == '+' ? ' ' : pair[i];
+            }
+        }
+        return value;
+    }
+    return "";
+}
+
+const char* spotifyConnectionName(SpotifyConnectionState state) {
+    switch (state) {
+        case SpotifyConnectionState::NotConfigured: return "not-configured";
+        case SpotifyConnectionState::NotConnected: return "not-connected";
+        case SpotifyConnectionState::Connected: return "connected";
+    }
+    return "not-configured";
+}
+
+const char* spotifyCallbackName(SpotifyCallbackOutcome outcome) {
+    switch (outcome) {
+        case SpotifyCallbackOutcome::Connected: return "connected";
+        case SpotifyCallbackOutcome::WrongState: return "wrong-state";
+        case SpotifyCallbackOutcome::Denied: return "denied";
+        case SpotifyCallbackOutcome::Failed: return "failed";
+    }
+    return "failed";
 }
 
 // --- Cards ---
@@ -220,6 +264,14 @@ HttpResponse HttpApi::handle(const HttpRequest& request) {
         {"GET", "/api/parents", true, &HttpApi::getParents},
         {"POST", "/api/parents", true, &HttpApi::addParent},
         {"GET", "/api/status", true, &HttpApi::getStatus},
+        {"GET", "/api/spotify", true, &HttpApi::getSpotify},
+        {"DELETE", "/api/spotify", true, &HttpApi::disconnectSpotify},
+        {"PUT", "/api/spotify/client-id", true, &HttpApi::setSpotifyClientId},
+        {"POST", "/api/spotify/authorize", true, &HttpApi::authorizeSpotify},
+        // Reached from the relay page, often in a browser without the
+        // session cookie (iOS home-screen apps keep their own): the single-use
+        // state authenticates it.
+        {"GET", "/api/spotify/callback", false, &HttpApi::spotifyCallback},
         {"GET", "/api/cards", true, &HttpApi::getCards},
         {"GET", "/api/cards/learning", true, &HttpApi::getLearning},
         {"POST", "/api/cards/learning", true, &HttpApi::startLearning},
@@ -350,6 +402,41 @@ HttpResponse HttpApi::addParent(const Call& call) {
     return invalid();
 }
 
+HttpResponse HttpApi::getSpotify(const Call&) {
+    const SpotifyStatus status = core_.spotifyStatus();
+    Json body(cJSON_CreateObject());
+    cJSON_AddStringToObject(body.get(), "clientId", status.clientId.c_str());
+    cJSON_AddStringToObject(body.get(), "connection", spotifyConnectionName(status.state));
+    cJSON_AddStringToObject(body.get(), "redirectUri", core_.spotifyRedirectUri().c_str());
+    return json(200, body);
+}
+
+HttpResponse HttpApi::setSpotifyClientId(const Call& call) {
+    const Json body = parseObject(call.request.body);
+    const auto clientId = field(body, "clientId");
+    if (!clientId || !core_.setSpotifyClientId(*clientId)) return invalid();
+    return getSpotify(call);
+}
+
+HttpResponse HttpApi::authorizeSpotify(const Call& call) {
+    const Json body = parseObject(call.request.body);
+    if (!body) return invalid();
+    const cJSON* boxUrlItem = cJSON_GetObjectItemCaseSensitive(body.get(), "boxUrl");
+    if (boxUrlItem != nullptr && !cJSON_IsString(boxUrlItem)) return invalid();
+    const auto boxUrl = field(body, "boxUrl");
+    const SpotifyAuthorization auth = core_.startSpotifyAuthorization(boxUrl.value_or(""));
+    switch (auth.outcome) {
+        case SpotifyAuthorization::Outcome::Ok: {
+            Json result(cJSON_CreateObject());
+            cJSON_AddStringToObject(result.get(), "url", auth.url.c_str());
+            return json(200, result);
+        }
+        case SpotifyAuthorization::Outcome::NotConfigured: return error(409, "not-configured");
+        case SpotifyAuthorization::Outcome::Invalid: break;
+    }
+    return invalid();
+}
+
 HttpResponse HttpApi::getStatus(const Call&) {
     const NowPlaying now = core_.nowPlaying();
     Json body(cJSON_CreateObject());
@@ -374,6 +461,23 @@ HttpResponse HttpApi::getStatus(const Call&) {
         cJSON_AddNullToObject(body.get(), "battery");
     }
     return json(200, body);
+}
+
+HttpResponse HttpApi::spotifyCallback(const Call& call) {
+    const std::string& path = call.request.path;
+    // Spotify sends error=... instead of a code when the Parent cancels.
+    const std::string code = queryParam(path, "error").empty() ? queryParam(path, "code") : "";
+    const SpotifyCallbackOutcome outcome = core_.finishSpotifyAuthorization(queryParam(path, "state"), code);
+    // Back to the Web App, which shows the outcome.
+    HttpResponse response;
+    response.status = 302;
+    response.location = std::string("/?spotify=") + spotifyCallbackName(outcome);
+    return response;
+}
+
+HttpResponse HttpApi::disconnectSpotify(const Call&) {
+    core_.disconnectSpotify();
+    return noContent();
 }
 
 HttpResponse HttpApi::getCards(const Call&) {

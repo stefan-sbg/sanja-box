@@ -1,6 +1,7 @@
 {
   "about": [
     "HTTP API contract of the Sanja Box: the one definition both the box (components/http_api, checked by test/host/api_contract_test.cpp) and the mock server (webapp/mock, checked by webapp/test/contract.test.js) must satisfy.",
+    "Spotify: the box talks to a fake Spotify accounts service that accepts every authorization code except 'ungueltig', which Spotify rejects.",
     "Every scenario starts on a fresh box: no Parent Account, no Wi-Fi network, setup access point open.",
     "scenario.sd (optional): the SD card's folders and their files, e.g. {\"/Bobo\": [\"01.mp3\"]}; their parent folders exist too. Without it the SD card is empty.",
     "A step either sends a request or delivers a boxEvent (something the hardware reports, e.g. networkConnected; cardPlaced carries the Card's uid).",
@@ -8,6 +9,8 @@
     "request.body is sent as JSON; request.rawBody is sent as is.",
     "response.session: 'set' = Set-Cookie with a new session token valid for a year; 'cleared' = Set-Cookie that deletes the session; omitted = no Set-Cookie.",
     "response.body: omitted = no body. Objects must have exactly the listed keys. '$string', '$boolean' and '$number' match any value of that type.",
+    "request.path: '{state}' is replaced by the state parameter of the authorization URL (body.url) in the last response that had one.",
+    "response.location: the Location header of a redirect; omitted = none.",
     "status.battery is null until the box has measured its battery, then {percent}. boxEvent batteryMeasured carries the cell's millivolts."
   ],
   "scenarios": [
@@ -523,6 +526,264 @@
         {
           "request": { "method": "GET", "path": "/api/cards" },
           "response": { "status": 200, "body": { "cards": [] } }
+        }
+      ]
+    },
+    {
+      "name": "Spotify calls need a login, except the callback from the relay page",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/spotify", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "session": "none", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "session": "none", "body": {} },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/spotify", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state=ausgedacht", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=wrong-state" }
+        }
+      ]
+    },
+    {
+      "name": "A fresh box has no Spotify Client ID and shows the redirect URI to register",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "", "connection": "not-configured", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "The Spotify Client ID is validated",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "zu-kurz" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": {} },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "Connecting needs a Client ID and a plain box URL",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 409, "body": { "error": "not-configured" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "https://boese.example/weg" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": {} },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        }
+      ]
+    },
+    {
+      "name": "The Parent connects the Child's Spotify Account through the relay page",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "A callback whose state does not match is rejected",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state=ausgedacht", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=wrong-state" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=wrong-state" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "The state of a callback can be used only once",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=def&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=wrong-state" }
+        }
+      ]
+    },
+    {
+      "name": "Cancelling at Spotify or a rejected code does not connect",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?error=access_denied&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=denied" }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=ungueltig&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=failed" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "Trennen removes the connection and keeps the Client ID",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/spotify" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "Another Client ID disconnects the Spotify Account",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "fedcba9876543210fedcba9876543210" } },
+          "response": { "status": 200, "body": { "clientId": "fedcba9876543210fedcba9876543210", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "fedcba9876543210fedcba9876543210", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
         }
       ]
     },

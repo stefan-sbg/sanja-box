@@ -65,4 +65,41 @@ struct NetworkStatus {
     bool setupAccessPointOpen;
 };
 
+// The connection to the Child's Spotify Account (ADR 0002): the Client ID of
+// the Parent's Spotify developer app and, once connected, the refresh token.
+struct SpotifyConnection {
+    std::string clientId;
+    std::string refreshToken;
+};
+
+enum class SpotifyConnectionState {
+    NotConfigured,  // no Client ID entered yet
+    NotConnected,   // Client ID entered, no Spotify Account connected
+    Connected,      // the box holds a refresh token
+};
+
+struct SpotifyStatus {
+    std::string clientId;
+    SpotifyConnectionState state;
+};
+
+// Outcome of starting to connect: the Spotify authorization page to open.
+struct SpotifyAuthorization {
+    enum class Outcome {
+        Ok,
+        NotConfigured,  // no Client ID entered yet
+        Invalid,        // the box URL is not one the relay page can return to
+    };
+    Outcome outcome;
+    std::string url;  // set when outcome is Ok
+};
+
+// Outcome of Spotify's answer, forwarded by the relay page.
+enum class SpotifyCallbackOutcome {
+    Connected,
+    WrongState,  // no pending connection with this state (forged, reused or expired)
+    Denied,      // the Parent cancelled at Spotify
+    Failed,      // Spotify rejected the code, or could not be reached
+};
+
 }  // namespace sanja
