@@ -131,14 +131,24 @@ protected:
     FakeStorage storage;
     FakeNetwork network;
     FakeCrypto crypto;
-    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto}, {}};
+    // The contract's fixture: the box knows the Card "Bobo".
+    const CardUid boboUid{0x04, 0xA1, 0xB2, 0xC3};
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto},
+                 {Card{boboUid, "Bobo", SdFolder{"/Bobo"}}}};
     HttpApi api{core};
     std::string sessionToken;
 
-    void SetUp() override { core.handle(Booted{}); }
+    void SetUp() override {
+        sd.folders["/Bobo"] = {SdEntry{"02 Ende.mp3", false}, SdEntry{"01 Anfang.mp3", false}};
+        core.handle(Booted{});
+    }
 
     void deliver(const std::string& boxEvent) {
-        if (boxEvent == "networkConnected") {
+        if (boxEvent == "knownCardPlaced") {
+            core.handle(CardPlaced{boboUid});
+        } else if (boxEvent == "cardRemoved") {
+            core.handle(CardRemoved{});
+        } else if (boxEvent == "networkConnected") {
             core.handle(NetworkConnected{});
         } else if (boxEvent == "networkConnectFailed") {
             core.handle(NetworkConnectFailed{});

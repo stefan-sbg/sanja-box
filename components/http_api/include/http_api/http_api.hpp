@@ -43,6 +43,9 @@ private:
     HttpResponse firstRun(const Call& call);
     HttpResponse getWifi(const Call& call);
     HttpResponse addNetwork(const Call& call);
+    HttpResponse getParents(const Call& call);
+    HttpResponse addParent(const Call& call);
+    HttpResponse getStatus(const Call& call);
 
     BoxCore& core_;
 };

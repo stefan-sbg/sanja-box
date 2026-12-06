@@ -6,7 +6,9 @@
     "request.session: omitted = send the session cookie from the last response that set one; 'none' = send no cookie; 'invalid' = send a made-up token.",
     "request.body is sent as JSON; request.rawBody is sent as is.",
     "response.session: 'set' = Set-Cookie with a new session token valid for a year; 'cleared' = Set-Cookie that deletes the session; omitted = no Set-Cookie.",
-    "response.body: omitted = no body. Objects must have exactly the listed keys. '$string', '$boolean' and '$number' match any value of that type."
+    "response.body: omitted = no body. Objects must have exactly the listed keys. '$string', '$boolean' and '$number' match any value of that type.",
+    "The box knows one Card, 'Bobo', whose SD Folder holds the tracks '01 Anfang.mp3' and '02 Ende.mp3'. boxEvent 'knownCardPlaced' places it, 'cardRemoved' takes it off.",
+    "status.battery is a placeholder: always null until the box measures its battery (power ticket), then an object."
   ],
   "scenarios": [
     {
@@ -227,6 +229,104 @@
         {
           "request": { "method": "GET", "path": "/api/wifi" },
           "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }, { "ssid": "Oma" }, { "ssid": "Ferienhaus" }], "state": "connecting", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "A logged-in Parent adds the second Parent Account with the same rights",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/parents" },
+          "response": { "status": 200, "body": { "parents": [{ "name": "Mama" }] } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 201, "body": { "name": "Papa" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session", "session": "none", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 200, "session": "set", "body": { "parent": "Papa" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/parents" },
+          "response": { "status": 200, "body": { "parents": [{ "name": "Mama" }, { "name": "Papa" }] } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [], "state": "not-configured", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "The box has at most two Parent Accounts, each with its own name",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Mama", "password": "anderes12" } },
+          "response": { "status": 409, "body": { "error": "name-taken" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Papa", "password": "kurz" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "rawBody": "{nicht json" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 201, "body": { "name": "Papa" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Oma", "password": "omapass12" } },
+          "response": { "status": 409, "body": { "error": "full" } }
+        }
+      ]
+    },
+    {
+      "name": "Parent Accounts and the status need a login",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/parents", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "session": "none", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/status", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "Jetzt shows the Card and track that play",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/status" },
+          "response": { "status": 200, "body": { "state": "stopped", "card": null, "track": null, "battery": null } }
+        },
+        { "boxEvent": "knownCardPlaced" },
+        {
+          "request": { "method": "GET", "path": "/api/status" },
+          "response": { "status": 200, "body": { "state": "playing", "card": { "name": "Bobo" }, "track": { "name": "01 Anfang.mp3", "number": 1, "count": 2, "elapsedMs": "$number", "durationMs": "$number" }, "battery": null } }
+        },
+        { "boxEvent": "cardRemoved" },
+        {
+          "request": { "method": "GET", "path": "/api/status" },
+          "response": { "status": 200, "body": { "state": "paused", "card": { "name": "Bobo" }, "track": { "name": "01 Anfang.mp3", "number": 1, "count": 2, "elapsedMs": "$number", "durationMs": "$number" }, "battery": null } }
         }
       ]
     },
