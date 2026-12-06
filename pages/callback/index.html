@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Sanja Box – Spotify verbinden</title>
+    <style>
+      body {
+        font-family: -apple-system, system-ui, sans-serif;
+        max-width: 32rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        line-height: 1.5;
+        color: #222;
+      }
+      a.button {
+        display: inline-block;
+        padding: 0.6rem 1rem;
+        border-radius: 0.5rem;
+        background: #1db954;
+        color: #fff;
+        text-decoration: none;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Sanja Box</h1>
+    <!-- Spotify redirects here (the registered redirect URI); see relay.js. -->
+    <div id="forwarding" hidden>
+      <p>Spotify hat geantwortet. Du wirst jetzt zurück zur Sanja Box geleitet …</p>
+      <p>
+        Passiert nichts? Dein Handy muss im selben WLAN sein wie die Box. Dann hier tippen:
+      </p>
+      <p><a id="link" class="button" href="#">Weiter zur Sanja Box</a></p>
+    </div>
+    <div id="nothing" hidden>
+      <p>
+        Diese Seite gibt die Antwort von Spotify an deine Sanja Box weiter. Öffne zum Verbinden die App der Box
+        und tippe unter „Spotify“ auf „Verbinden“.
+      </p>
+    </div>
+    <script type="module">
+      import { boxCallbackUrl } from './relay.js';
+
+      const url = boxCallbackUrl(location.search);
+      if (url) {
+        document.getElementById('link').href = url;
+        document.getElementById('forwarding').hidden = false;
+        // replace(): the Back button must not land here again with a used code.
+        location.replace(url);
+      } else {
+        document.getElementById('nothing').hidden = false;
+      }
+    </script>
+  </body>
+</html>
