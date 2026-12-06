@@ -18,6 +18,7 @@ enum class LedPattern {
     KnownCard,    // short green flash: the box knows the placed Card
     UnknownCard,  // short red flash: the box does not know the placed Card
     Progress,     // the ring filled as far as the current track has played
+    Volume,       // the volume while the encoder turns, see setVolumeLevel()
 };
 
 class LedPort {
@@ -29,6 +30,22 @@ public:
     // Progress pattern. Called only when the level changes, whichever
     // pattern is shown at the time.
     virtual void setProgress(std::uint16_t perMille) { (void)perMille; }
+    // What the Volume pattern shows: volume out of maxVolume, the active
+    // limit. Called before show(Volume) and whenever the shown volume changes.
+    virtual void setVolumeLevel(std::uint8_t volume, std::uint8_t maxVolume) {
+        (void)volume;
+        (void)maxVolume;
+    }
+};
+
+// Where the audio comes out. The volume is a level from 0 to kMaxVolume
+// (settings.hpp); the adapter maps it to a gain.
+class AudioOutput {
+public:
+    virtual ~AudioOutput() = default;
+    virtual void setVolume(std::uint8_t volume) = 0;
+    // The speaker plays unless headphones are plugged in.
+    virtual void setSpeakerOn(bool on) = 0;
 };
 
 // Monotonic milliseconds since boot.

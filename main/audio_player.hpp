@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -31,6 +32,10 @@ public:
     void resume() override;
     void stop() override;
 
+    // Volume level 0..sanja::kMaxVolume; applies from the next decoded frame.
+    // May be called from any task.
+    void setVolume(std::uint8_t volume);
+
 private:
     static constexpr std::size_t kMaxPathLength = 256;
 
@@ -57,6 +62,7 @@ private:
     QueueHandle_t commands_ = nullptr;
     i2s_chan_handle_t tx_ = nullptr;
     int sampleRate_ = 44100;
+    std::atomic<std::int32_t> gainQ15_{0};  // PCM scale factor, 32768 = 1.0
 
     // Decoder task state
     mp3dec_t* decoder_ = nullptr;

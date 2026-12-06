@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "box_core/box_core.hpp"
+#include "fake_audio_output.hpp"
 #include "fake_playback.hpp"
 
 namespace sanja {
@@ -16,6 +17,7 @@ void PrintTo(LedPattern pattern, std::ostream* os) {
         case LedPattern::KnownCard: *os << "KnownCard"; return;
         case LedPattern::UnknownCard: *os << "UnknownCard"; return;
         case LedPattern::Progress: *os << "Progress"; return;
+        case LedPattern::Volume: *os << "Volume"; return;
     }
 }
 
@@ -43,7 +45,8 @@ protected:
     FakeClock clock;
     FakeSdFiles sd;
     FakePlayer player;
-    BoxCore core{BoxCore::Ports{led, clock, sd, player},
+    FakeAudioOutput audio;
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio},
                  {Card{kKnownUid, "Bobo Siebenschläfer", SdFolder{"/bobo"}}}};
 
     void advance(std::uint32_t ms) {

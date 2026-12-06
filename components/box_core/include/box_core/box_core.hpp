@@ -6,6 +6,7 @@
 #include "box_core/card.hpp"
 #include "box_core/events.hpp"
 #include "box_core/ports.hpp"
+#include "box_core/settings.hpp"
 
 namespace sanja {
 
@@ -18,10 +19,11 @@ public:
         Clock& clock;
         SdFiles& sdFiles;
         Player& player;
+        AudioOutput& audioOutput;
     };
 
     // knownCards seeds the Card Registry.
-    BoxCore(Ports ports, std::vector<Card> knownCards);
+    BoxCore(Ports ports, std::vector<Card> knownCards, Settings settings = {});
     ~BoxCore();
     BoxCore(const BoxCore&) = delete;
     BoxCore& operator=(const BoxCore&) = delete;

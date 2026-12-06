@@ -12,12 +12,18 @@ menu "Sanja Box"
         help
             Caps the brightness of every pattern so the ring does not glare.
 
-    config SANJA_AUDIO_GAIN_PERCENT
-        int "Fixed audio gain in percent"
-        range 1 100
-        default 30
+    config SANJA_ENCODER_COUNTS_PER_DETENT
+        int "Encoder counts per detent"
+        range 1 8
+        default 4
         help
-            Scales the decoded audio until the volume can be set with the
-            encoder, so the box does not start at full volume.
+            Quadrature edges the encoder produces per click. Typical
+            encoders give 4; set 2 if one click changes the volume by two.
+
+    config SANJA_ENCODER_REVERSE
+        bool "Reverse the encoder direction"
+        default n
+        help
+            Set this if turning clockwise makes the box quieter.
 
 endmenu
