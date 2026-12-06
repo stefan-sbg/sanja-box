@@ -40,6 +40,9 @@ add_executable(box_core_tests
     volume_test.cpp
     parent_accounts_test.cpp
     wifi_setup_test.cpp
+    spotify_connection_test.cpp
+    cards_test.cpp
+    power_test.cpp
     sd_management_test.cpp
 )
 target_link_libraries(box_core_tests PRIVATE box_core GTest::gtest_main)

@@ -94,9 +94,4 @@ std::optional<std::string> SdFolders::folderPath(const std::string& folder) {
 
 SdOutcome SdFolders::remove(const std::string& path) { return sdFiles_.remove(path) ? SdOutcome::Ok : SdOutcome::Failed; }
 
-bool SdFolders::hasTracks(const std::string& folderPath) {
-    const auto entries = sdFiles_.list(folderPath);
-    return std::any_of(entries.begin(), entries.end(), isTrack);
-}
-
 }  // namespace sanja

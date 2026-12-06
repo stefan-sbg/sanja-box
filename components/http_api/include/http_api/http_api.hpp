@@ -10,7 +10,7 @@ namespace sanja {
 // A request to the HTTP API, as the web server received it.
 struct HttpRequest {
     std::string method;  // "GET", "POST", ...
-    std::string path;    // e.g. "/api/session", percent-encoded; a query string is ignored
+    std::string path;    // e.g. "/api/session", percent-encoded, with the query string if any
     std::string cookie;  // the Cookie header, empty if none
     // The body, either whole in body or, from the web server, as a stream in
     // bodySource (then body is empty). Upload routes read the stream piece
@@ -25,12 +25,13 @@ struct HttpResponse {
     int status = 500;
     std::string body;
     std::string setCookie;  // the Set-Cookie header, empty if none
+    std::string location;   // the Location header of a redirect, empty if none
 };
 
 // The HTTP API: a thin JSON adapter over the Box Core's configuration input.
 // It owns no state and no rules beyond HTTP itself: routing, JSON, the
 // session cookie and "every call except session and first-run needs a
-// login". The contract it fulfils is api/contract.json.
+// login" (the Spotify callback is authenticated by its state instead). The contract it fulfils is api/contract.json.
 //
 // Routes may have path parameters ("/api/sd/folders/{}"), which reach the
 // handler percent-decoded. A route that streams its body (an upload) gets it
@@ -39,8 +40,8 @@ struct HttpResponse {
 // Not thread-safe: the caller serialises access to the Box Core.
 class HttpApi {
 public:
-    // Largest body of a route that does not stream: JSON is small.
-    static constexpr std::size_t kMaxBodyBytes = 4096;
+    // Largest body of a route that does not stream (JSON).
+    static constexpr std::size_t kMaxBodyBytes = 16384;  // a Cards import of 100 Cards fits
 
     explicit HttpApi(BoxCore& core) : core_(core) {}
 
@@ -56,7 +57,21 @@ private:
     HttpResponse firstRun(const Call& call);
     HttpResponse getWifi(const Call& call);
     HttpResponse addNetwork(const Call& call);
+    HttpResponse getSpotify(const Call& call);
+    HttpResponse setSpotifyClientId(const Call& call);
+    HttpResponse authorizeSpotify(const Call& call);
+    HttpResponse spotifyCallback(const Call& call);
+    HttpResponse disconnectSpotify(const Call& call);
+    HttpResponse getCards(const Call& call);
+    HttpResponse putCard(const Call& call);
+    HttpResponse deleteCard(const Call& call);
+    HttpResponse getLearning(const Call& call);
+    HttpResponse startLearning(const Call& call);
+    HttpResponse stopLearning(const Call& call);
+    HttpResponse exportCards(const Call& call);
+    HttpResponse importCards(const Call& call);
     HttpResponse getSdFolders(const Call& call);
+    HttpResponse getSd(const Call& call);
     HttpResponse createSdFolder(const Call& call);
     HttpResponse getSdFolder(const Call& call);
     HttpResponse deleteSdFolder(const Call& call);

@@ -13,27 +13,36 @@ other files and hidden files are skipped. Removing the Card pauses, placing
 it again resumes, a different Card switches, and playback stops at the end of
 the folder. Each Card's Position (track and offset) is kept in NVS, so a Card
 continues where it stopped, also after a power cycle; once its Content has
-ended it starts from the beginning. Known Cards are a hard-coded seed in
-[main/seed_cards.hpp](main/seed_cards.hpp). Turning the encoder changes the
+ended it starts from the beginning. Parents learn and manage Cards in the
+Web App (see [Cards](#cards)); they are kept in NVS. Turning the encoder changes the
 volume (0..30, starting at 12) and shows it on the ring for two seconds. The
 speaker is limited to 24 and headphones to 16; plugging in headphones switches
 the speaker off and clamps the volume, unplugging switches the speaker back on.
+Holding the encoder button for two seconds powers the box off (deep sleep,
+the Position is saved first); pressing it wakes the box. After 10 minutes
+without playback the box powers off by itself. A tap on the encoder shows the
+battery level on the ring; a low battery (3.05 V, LiFePO4) blinks the ring
+orange once a minute, a critical one (2.90 V) saves the Position and powers
+off. The battery voltage correction is in menuconfig.
 These defaults live in
 [components/box_core/include/box_core/settings.hpp](components/box_core/include/box_core/settings.hpp)
 until the Web App sets them. Encoder direction and counts per detent are in
 menuconfig ("Sanja Box").
 A fresh box can be set up from a phone (see
-[First-run setup](#first-run-setup)).
+[First-run setup](#first-run-setup)). A Parent can connect the Child's Spotify Account
+in the Web App (see [Connecting Spotify](#connecting-spotify)); playing
+Spotify Contents comes later.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
 | `components/box_core/` | **Box Core**: all behaviour, no ESP-IDF dependencies. Events in (`handle(Event)`), commands out through ports (`include/box_core/ports.hpp`). |
-| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi, SD Folders). No ESP-IDF dependencies. |
+| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Wi-Fi, Cards, SD Folders). No ESP-IDF dependencies. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
 | `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto) and the task that feeds events to the core. |
 | `components/minimp3/` | [minimp3](https://github.com/lieff/minimp3) MP3 decoder (CC0), vendored unchanged. |
+| `pages/` | **Spotify relay page** (ADR 0002), published on GitHub Pages by `.github/workflows/pages.yml`; its logic is tested in `webapp/test/relay.test.js`. |
 | `webapp/` | **Web App** (Preact + Vite, German UI) with the mock box for development (`webapp/mock/`) and its contract tests (`webapp/test/`). |
 | `test/host/` | Host tests (GoogleTest): the Box Core through events and fake ports, and the HTTP API against `api/contract.json`. |
 | `partitions.csv` | 16 MB flash: NVS, two OTA slots (4 MB each), LittleFS (the Web App). |
@@ -138,7 +147,21 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `DELETE /api/session` | logs out |
 | `GET /api/wifi` | `{networks: [{ssid}], state, accessPoint}`; `state` is `not-configured`, `connecting`, `connected` or `failed` |
 | `POST /api/wifi/networks` | `{ssid, password}` saves a network (at most 3; same SSID replaces) and joins |
-| `GET /api/sd/folders` | `{folders: [{name, tracks}], freeBytes}`: the SD Folders in file-name order |
+| `GET /api/spotify` | `{clientId, connection, redirectUri}`; `connection` is `not-configured`, `not-connected` or `connected` |
+| `PUT /api/spotify/client-id` | `{clientId}` (32 hex digits) sets the Client ID of the Parent's Spotify app; another one disconnects |
+| `POST /api/spotify/authorize` | `{boxUrl?}` (e.g. `http://sanja-box.local`) returns `{url}`, the Spotify authorization page to open |
+| `GET /api/spotify/callback?code&state` | from the relay page, no login: the state authenticates it; redirects to `/?spotify=connected`, `wrong-state`, `denied` or `failed` |
+| `DELETE /api/spotify` | "Trennen": forgets the tokens, keeps the Client ID |
+| `GET /api/cards` | `{cards: [{uid, name, content, missing}]}` in the order they were added; `content` is `{type: "sd-folder", path}`; `missing`: the SD Folder is gone or has no MP3s |
+| `PUT /api/cards/{uid}` | `{name, content}` assigns, renames or reassigns a Card (201 new, 200 changed); new Content discards the Position; at most 100 Cards |
+| `DELETE /api/cards/{uid}` | forgets the Card and its Position |
+| `GET /api/cards/learning` | `{state}`: `off`, `waiting`, or `placed` with `uid` and `name` (`null` for a new Card) |
+| `POST /api/cards/learning` | "Card hinzufügen": the next placed Card is held without playing (ends when that Card is saved, on `DELETE`, or after 5 minutes) |
+| `DELETE /api/cards/learning` | stops learning |
+| `GET /api/cards/export` | `{format: "sanja-box-cards", version: 1, cards: [{uid, name, content}]}` |
+| `POST /api/cards/import` | an export; adds its Cards and replaces those with the same UID, all or nothing; `{imported}` |
+| `GET /api/sd/folders` | `{folders: [{path}]}`: the folders with MP3 files, for the Card's folder picker |
+| `GET /api/sd` | `{folders: [{name, tracks}], freeBytes}`: the SD section, all folders at the SD root in file-name order |
 | `POST /api/sd/folders` | `{name}` creates an SD Folder |
 | `GET /api/sd/folders/{folder}` | `{name, files: [{name}]}`: its visible files in file-name order |
 | `DELETE /api/sd/folders/{folder}` | deletes the folder with everything in it |
@@ -146,16 +169,20 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `DELETE /api/sd/folders/{folder}/files/{file}` | deletes a file |
 
 Errors are `{error: "<code>"}` with `invalid` (400), `wrong-credentials` and
-`unauthorized` (401), `not-found` (404), `already-set-up`, `full` and `exists`
-(409), `too-large` (413, JSON bodies over 4 KB), `sd-error` (500) and
-`no-space` (507).
+`unauthorized` (401), `not-found` (404), `already-set-up`, `full`,
+`not-configured` and `exists` (409), `too-large` (413, JSON bodies over
+16 KB), `sd-error` (500) and `no-space` (507).
+A UID is upper-case hex without separators, e.g. `04A1B2C3D4E580`.
 
 ### SD Folders
 
-SD Folders are the folders at the SD card's root; `{folder}` and `{file}` are
-percent-encoded names. Names are 1 to 64 (folders) or 120 (files) bytes of
-UTF-8, not hidden (`.name`), without `/ \ : * ? " < > |`, and do not end in a
-space or dot. Uploads take MP3s only and never replace a file, and FAT ignores
+The SD section manages the folders at the SD card's root (`GET /api/sd`);
+folders nested deeper, e.g. copied on a PC, are deleted with their root
+folder. `GET /api/sd/folders` lists the folders a Card can play, nested ones
+included, by path. `{folder}` and `{file}` are percent-encoded names.
+
+Names are 1 to 64 (folders) or 120 (files) bytes of UTF-8, not hidden
+(`.name`), without `/ \ : * ? " < > |`, and do not end in a space or dot. Uploads take MP3s only and never replace a file, and FAT ignores
 case, so `01.MP3` counts as `01.mp3`. Renaming and moving are not offered.
 
 Uploads are one request per file, without multipart. The box streams the body
@@ -164,17 +191,47 @@ so a broken upload leaves no track behind; it rejects an upload larger than
 the free space before writing. The box keeps playing during uploads.
 Deleting files or the folder of the Card that is playing stops playback
 first; the Card continues at its Position when placed again. A Card whose SD
-Folder is gone or holds no MP3 is broken (`BoxCore::isContentMissing`) and
+Folder is gone or holds no MP3 shows as `missing` in `GET /api/cards` and
 plays nothing.
 
-## Adding a known Card (for now)
+## Connecting Spotify
 
-1. Flash and open the serial monitor.
-2. Place the Card. The log shows `Card placed: 04 A1 B2 ...`.
-3. Add the UID and its SD Folder to `main/seed_cards.hpp`, rebuild and flash.
+The Child's Spotify Account is connected with Authorization Code + PKCE
+(ADR 0002). Spotify only redirects to HTTPS, so the redirect URI is a static
+relay page on GitHub Pages that forwards code and state to the box by
+navigating the browser to `http://<box>/api/spotify/callback`. The box puts
+its own address into the state (`<random>.<base64url(origin)>`); the relay
+accepts only `http://*.local` or private IPv4 addresses and otherwise uses
+`http://sanja-box.local`. The box keeps the verifier and the state (single
+use, ten minutes) in RAM and the Client ID and refresh token in NVS.
 
-The SD card must be FAT32. An SD Folder path is absolute from the SD root,
-e.g. `SdFolder{"/Bobo"}` for the folder `Bobo` on the card.
+One-time repository setting: **Settings → Pages → Build and deployment →
+Source: GitHub Actions**. The `Pages` workflow then publishes `pages/` on
+every push to `main` that changes it (or run it by hand), at
+`https://stefan-sbg.github.io/sanja-box/callback/`. A fork changes the URI in
+menuconfig ("Sanja Box" → Spotify redirect URI); the Web App shows the URI
+the box uses.
+
+In the Web App (Spotify section), the guide walks the Parent through it:
+create an app at developer.spotify.com/dashboard (Web API, redirect URI
+exactly as shown, with the trailing slash), add the Child's account under
+"User Management" (development mode, at most 5 users), enter the Client ID,
+tap "Verbinden" and log in with the Child's account. On iPhone the Spotify
+login opens in a browser window apart from the home-screen app; the result
+page there needs no login, and the app refreshes its status when it is
+back in front.
+
+## Cards
+
+In the Web App, "Card hinzufügen" makes the box wait for a Card: place the
+new Card on the box (it flashes green and does not play), then give it a name
+and pick its SD Folder. From then on it plays when placed. A Card can be
+renamed, given another folder (it then starts from the beginning) or deleted.
+"Cards exportieren" saves all Cards to a file; "Cards importieren" adds them
+back, e.g. after a reset.
+
+The SD card must be FAT32. An SD Folder is any folder with MP3 files, up to
+four levels below the root, e.g. `/Bobo` or `/Hörspiele/Sams`.
 
 ## CI
 

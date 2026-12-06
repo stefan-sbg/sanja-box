@@ -44,9 +44,6 @@ public:
     // Deletes a file, or a folder with everything in it.
     SdOutcome remove(const std::string& path);
 
-    // Whether a folder holds at least one track.
-    bool hasTracks(const std::string& folderPath);
-
 private:
     // Whether the folder holds an entry of this name in any case (FAT
     // ignores case).

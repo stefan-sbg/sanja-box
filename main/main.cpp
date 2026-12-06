@@ -15,6 +15,7 @@
 #include "board.hpp"
 #include "audio_output.hpp"
 #include "audio_player.hpp"
+#include "battery_gauge.hpp"
 #include "box_core/box_core.hpp"
 #include "buttons.hpp"
 #include "card_reader.hpp"
@@ -25,8 +26,9 @@
 #include "led_ring.hpp"
 #include "nvs_storage.hpp"
 #include "port_expander.hpp"
+#include "power_switch.hpp"
 #include "sd_card.hpp"
-#include "seed_cards.hpp"
+#include "spotify_accounts.hpp"
 #include "web_server.hpp"
 #include "wifi.hpp"
 
@@ -76,9 +78,12 @@ Encoder encoder;
 SystemClock systemClock;
 NvsStorage storage;
 EspCrypto crypto;
+EspSpotifyAccounts spotifyAccounts;
 Wifi wifi;
 WebServer webServer;
 std::mutex coreMutex;
+BatteryGauge batteryGauge;
+PowerSwitch powerSwitch{portExpander, ledRing};
 
 void postEvent(const sanja::Event& event) {
     if (xQueueSend(events, &event, 0) != pdTRUE) {
@@ -95,6 +100,9 @@ extern "C" void app_main(void) {
     // LED ring and the SD card need it. Keep the speaker amp off until the
     // Box Core switches it on.
     ESP_ERROR_CHECK(portExpander.init());
+    // Woken from deep sleep by anything but the encoder button: sleep again
+    // before powering anything.
+    PowerSwitch::sleepAgainUnlessEncoderWoke(portExpander);
     ESP_ERROR_CHECK(portExpander.setOutput(board::kChannelSpeakerAmpEnable, false));
     ESP_ERROR_CHECK(portExpander.setOutput(board::kChannelPeripheralPower, false));
     vTaskDelay(pdMS_TO_TICKS(50));  // let the peripherals settle
@@ -110,8 +118,13 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "audio player did not start");
     }
 
-    static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer, audioOut, storage, wifi, crypto},
-                               seedCards());
+    sanja::Settings settings;
+    settings.spotify.redirectUri = CONFIG_SANJA_SPOTIFY_REDIRECT_URI;
+    // Spotify token requests block the web server task for up to a few
+    // seconds while it holds coreMutex (only when connecting or refreshing).
+    static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer, audioOut, storage, wifi, crypto,
+                                &powerSwitch, &spotifyAccounts},
+                               {}, settings);
     static sanja::HttpApi api(core);
     {
         std::lock_guard<std::mutex> lock(coreMutex);
@@ -121,6 +134,14 @@ extern "C" void app_main(void) {
             ESP_LOGE(kTag, "cannot read headphone detection");
         }
         if (headphoneJack.plugged()) core.handle(sanja::HeadphonesPlugged{});
+        // A first battery measurement before Booted, so a tap on the encoder
+        // can show the level at once (and a critical cell powers off at once).
+        std::uint16_t batteryMv = 0;
+        if (batteryGauge.init() != ESP_OK) {
+            ESP_LOGE(kTag, "cannot measure the battery");
+        } else if (batteryGauge.measure(batteryMv)) {
+            core.handle(sanja::BatteryMeasured{batteryMv});
+        }
         core.handle(sanja::Booted{});
     }
 
@@ -147,6 +168,9 @@ extern "C" void app_main(void) {
     }
     if (encoder.start(postEvent) != ESP_OK) {
         ESP_LOGE(kTag, "encoder did not start");
+    }
+    if (batteryGauge.start(postEvent) != ESP_OK) {
+        ESP_LOGE(kTag, "battery measurement did not start");
     }
 
     // The image booted far enough to run the core: keep it (OTA rollback).

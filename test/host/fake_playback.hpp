@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -19,7 +20,7 @@ namespace sanja {
 // SD card contents: folder path -> entries in the order the file system
 // returns them (FAT directory order, not sorted). Folders at the root
 // ("/bobo") also show up in the listing of "/", after the entries of
-// folders["/"], if any.
+// folders["/"], if they are not listed there already.
 class FakeSdFiles : public SdFiles {
 public:
     std::vector<SdEntry> list(const std::string& folderPath) override {
@@ -27,8 +28,11 @@ public:
         std::vector<SdEntry> entries = it == folders.end() ? std::vector<SdEntry>{} : it->second;
         if (folderPath == "/") {
             for (const auto& [path, unused] : folders) {
-                if (path.size() > 1 && path.find('/', 1) == std::string::npos) {
-                    entries.push_back(SdEntry{path.substr(1), true});
+                const std::string name = path.substr(1);
+                const bool listed = std::any_of(entries.begin(), entries.end(),
+                                                [&](const SdEntry& e) { return e.name == name; });
+                if (path.size() > 1 && path.find('/', 1) == std::string::npos && !listed) {
+                    entries.push_back(SdEntry{name, true});
                 }
             }
         }
@@ -47,12 +51,19 @@ public:
         if (failWrites) return false;
         if (onRemove) onRemove(path);
         removed.push_back(path);
-        if (folders.erase(path) > 0) return true;
+        // The folder with its subfolders, or the file, and its parent's entry.
+        for (auto it = folders.begin(); it != folders.end();) {
+            const bool inside = it->first == path || it->first.rfind(path + "/", 0) == 0;
+            it = inside ? folders.erase(it) : std::next(it);
+        }
         const std::size_t slash = path.rfind('/');
-        auto& entries = folders[path.substr(0, slash)];
-        const std::string name = path.substr(slash + 1);
-        entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const SdEntry& e) { return e.name == name; }),
-                      entries.end());
+        const auto parent = folders.find(slash == 0 ? "/" : path.substr(0, slash));
+        if (parent != folders.end()) {
+            const std::string name = path.substr(slash + 1);
+            auto& entries = parent->second;
+            entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const SdEntry& e) { return e.name == name; }),
+                          entries.end());
+        }
         contents.erase(path);
         return true;
     }
@@ -137,6 +148,11 @@ public:
     std::map<std::string, Position> positions;
     int writes = 0;  // flash writes, to check that Positions are written sparingly
 
+    // Cards, kept as is.
+    std::vector<Card> loadCards() override { return cards; }
+    void saveCards(const std::vector<Card>& c) override { cards = c; }
+    std::vector<Card> cards;
+
     // Configuration (Parent Accounts, sessions, Wi-Fi networks), kept as is.
     std::vector<ParentAccount> loadParentAccounts() override { return accounts; }
     void saveParentAccounts(const std::vector<ParentAccount>& a) override { accounts = a; }
@@ -148,6 +164,11 @@ public:
     std::vector<ParentAccount> accounts;
     std::vector<Session> sessions;
     std::vector<WifiNetwork> networks;
+
+    SpotifyConnection loadSpotifyConnection() override { return spotify; }
+    void saveSpotifyConnection(const SpotifyConnection& c) override { spotify = c; }
+
+    SpotifyConnection spotify;
 };
 
 }  // namespace sanja

@@ -1,13 +1,17 @@
 {
   "about": [
     "HTTP API contract of the Sanja Box: the one definition both the box (components/http_api, checked by test/host/api_contract_test.cpp) and the mock server (webapp/mock, checked by webapp/test/contract.test.js) must satisfy.",
+    "Spotify: the box talks to a fake Spotify accounts service that accepts every authorization code except 'ungueltig', which Spotify rejects.",
     "Every scenario starts on a fresh box: no Parent Account, no Wi-Fi network, setup access point open.",
-    "A step either sends a request or delivers a boxEvent (something the hardware reports, e.g. networkConnected).",
+    "scenario.sd (optional): the SD card's folders and their files, e.g. {\"/Bobo\": [\"01.mp3\"]}; their parent folders exist too. Without it the SD card is empty.",
+    "A step either sends a request or delivers a boxEvent (something the hardware reports, e.g. networkConnected; cardPlaced carries the Card's uid).",
     "request.session: omitted = send the session cookie from the last response that set one; 'none' = send no cookie; 'invalid' = send a made-up token.",
     "request.body is sent as JSON; request.rawBody is sent as is.",
     "response.session: 'set' = Set-Cookie with a new session token valid for a year; 'cleared' = Set-Cookie that deletes the session; omitted = no Set-Cookie.",
     "response.body: omitted = no body. Objects must have exactly the listed keys. '$string', '$boolean' and '$number' match any value of that type.",
-    "boxEvent sdCardFull: the SD card has no free space left; on a fresh box it has plenty."
+    "boxEvent sdCardFull: the SD card has no free space left; on a fresh box it has plenty.",
+    "request.path: '{state}' is replaced by the state parameter of the authorization URL (body.url) in the last response that had one.",
+    "response.location: the Location header of a redirect; omitted = none."
   ],
   "scenarios": [
     {
@@ -232,7 +236,41 @@
       ]
     },
     {
-      "name": "A fresh SD card has no SD Folders",
+      "name": "Without a login, the Cards and SD resources are rejected",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/cards", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/learning", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "session": "none", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/cards/04112233445566", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/export", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/import", "session": "none", "body": { "format": "sanja-box-cards", "version": 1, "cards": [] } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "The SD Folders to pick from are the folders with MP3 files",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
       "steps": [
         {
           "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
@@ -240,6 +278,524 @@
         },
         {
           "request": { "method": "GET", "path": "/api/sd/folders" },
+          "response": { "status": 200, "body": { "folders": [{ "path": "/Bobo" }, { "path": "/Hörspiele/Sams" }] } }
+        }
+      ]
+    },
+    {
+      "name": "A Card placed while learning is assigned a name and an SD Folder",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [] } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "off" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "waiting" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "waiting" } }
+        },
+        { "boxEvent": "cardPlaced", "uid": "04112233445566" },
+        {
+          "request": { "method": "GET", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "placed", "uid": "04112233445566", "name": null } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "off" } }
+        },
+        { "boxEvent": "cardRemoved" },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [{ "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false }] } }
+        }
+      ]
+    },
+    {
+      "name": "A known Card placed while learning shows its name, and learning can be stopped",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "waiting" } }
+        },
+        { "boxEvent": "cardPlaced", "uid": "04112233445566" },
+        {
+          "request": { "method": "GET", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "placed", "uid": "04112233445566", "name": "Bobo" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/cards/learning" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "off" } }
+        }
+      ]
+    },
+    {
+      "name": "A Card is renamed, reassigned and deleted",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/deadbeef", "body": { "name": "Sams", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" } } },
+          "response": { "status": 201, "body": { "uid": "DEADBEEF", "name": "Sams", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" }, "missing": false } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo Siebenschläfer", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 200, "body": { "uid": "04112233445566", "name": "Bobo Siebenschläfer", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Sams 2", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" } } },
+          "response": { "status": 200, "body": { "uid": "04112233445566", "name": "Sams 2", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" }, "missing": false } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/cards/DEADBEEF" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [{ "uid": "04112233445566", "name": "Sams 2", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" }, "missing": false }] } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/cards/DEADBEEF" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        }
+      ]
+    },
+    {
+      "name": "A Card whose SD Folder is gone is marked missing",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Weg", "content": { "type": "sd-folder", "path": "/Gibtsnicht" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Weg", "content": { "type": "sd-folder", "path": "/Gibtsnicht" }, "missing": true } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/DEADBEEF", "body": { "name": "Leer", "content": { "type": "sd-folder", "path": "/Leer" } } },
+          "response": { "status": 201, "body": { "uid": "DEADBEEF", "name": "Leer", "content": { "type": "sd-folder", "path": "/Leer" }, "missing": true } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [{ "uid": "04112233445566", "name": "Weg", "content": { "type": "sd-folder", "path": "/Gibtsnicht" }, "missing": true }, { "uid": "DEADBEEF", "name": "Leer", "content": { "type": "sd-folder", "path": "/Leer" }, "missing": true }] } }
+        }
+      ]
+    },
+    {
+      "name": "Card input is validated",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "Bobo" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "kassette", "path": "/Bobo" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "rawBody": "{nicht json" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/cards/xyz" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [] } }
+        }
+      ]
+    },
+    {
+      "name": "All Cards are exported to a file",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/DEADBEEF", "body": { "name": "Weg", "content": { "type": "sd-folder", "path": "/Gibtsnicht" } } },
+          "response": { "status": 201, "body": { "uid": "DEADBEEF", "name": "Weg", "content": { "type": "sd-folder", "path": "/Gibtsnicht" }, "missing": true } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/export" },
+          "response": { "status": 200, "body": { "format": "sanja-box-cards", "version": 1, "cards": [{ "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } }, { "uid": "DEADBEEF", "name": "Weg", "content": { "type": "sd-folder", "path": "/Gibtsnicht" } }] } }
+        }
+      ]
+    },
+    {
+      "name": "Importing an export on a reset box restores its Cards",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/DEADBEEF", "body": { "name": "Alt", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "DEADBEEF", "name": "Alt", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/import", "body": { "format": "sanja-box-cards", "version": 1, "cards": [{ "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } }, { "uid": "DEADBEEF", "name": "Sams", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" } }] } },
+          "response": { "status": 200, "body": { "imported": 2 } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [{ "uid": "DEADBEEF", "name": "Sams", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" }, "missing": false }, { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false }] } }
+        }
+      ]
+    },
+    {
+      "name": "An import with an invalid Card changes nothing",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/import", "body": { "format": "sanja-box-cards", "version": 1, "cards": [{ "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } }, { "uid": "DEADBEEF", "name": "", "content": { "type": "sd-folder", "path": "/Bobo" } }] } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/import", "body": { "format": "sanja-box-cards", "version": 1 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/import", "rawBody": "[]" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [] } }
+        }
+      ]
+    },
+    {
+      "name": "Spotify calls need a login, except the callback from the relay page",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/spotify", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "session": "none", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "session": "none", "body": {} },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/spotify", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state=ausgedacht", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=wrong-state" }
+        }
+      ]
+    },
+    {
+      "name": "A fresh box has no Spotify Client ID and shows the redirect URI to register",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "", "connection": "not-configured", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "The Spotify Client ID is validated",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "zu-kurz" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": {} },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "Connecting needs a Client ID and a plain box URL",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 409, "body": { "error": "not-configured" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "https://boese.example/weg" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": {} },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        }
+      ]
+    },
+    {
+      "name": "The Parent connects the Child's Spotify Account through the relay page",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "A callback whose state does not match is rejected",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state=ausgedacht", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=wrong-state" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=wrong-state" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "The state of a callback can be used only once",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=def&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=wrong-state" }
+        }
+      ]
+    },
+    {
+      "name": "Cancelling at Spotify or a rejected code does not connect",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?error=access_denied&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=denied" }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=ungueltig&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=failed" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "Trennen removes the connection and keeps the Client ID",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/spotify" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "Another Client ID disconnects the Spotify Account",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "fedcba9876543210fedcba9876543210" } },
+          "response": { "status": 200, "body": { "clientId": "fedcba9876543210fedcba9876543210", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "fedcba9876543210fedcba9876543210", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "A fresh SD card has no SD Folders",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd" },
           "response": { "status": 200, "body": { "folders": [], "freeBytes": "$number" } }
         }
       ]
@@ -276,8 +832,41 @@
           "response": { "status": 201, "body": { "name": "Anna" } }
         },
         {
-          "request": { "method": "GET", "path": "/api/sd/folders" },
+          "request": { "method": "GET", "path": "/api/sd" },
           "response": { "status": 200, "body": { "folders": [{ "name": "Anna", "tracks": 0 }, { "name": "Bobo Siebenschläfer", "tracks": 3 }], "freeBytes": "$number" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders" },
+          "response": { "status": 200, "body": { "folders": [{ "path": "/Bobo Siebenschläfer" }] } }
+        }
+      ]
+    },
+    {
+      "name": "A Card whose SD Folder is deleted shows as missing its Content",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bobo" } },
+          "response": { "status": 201, "body": { "name": "Bobo" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/01.mp3", "rawBody": "ID3 eins" },
+          "response": { "status": 201, "body": { "name": "01.mp3" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [{ "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": true }] } }
         }
       ]
     },
@@ -317,7 +906,7 @@
           "response": { "status": 409, "body": { "error": "exists" } }
         },
         {
-          "request": { "method": "GET", "path": "/api/sd/folders" },
+          "request": { "method": "GET", "path": "/api/sd" },
           "response": { "status": 200, "body": { "folders": [{ "name": "Bobo", "tracks": 0 }], "freeBytes": "$number" } }
         }
       ]
@@ -376,7 +965,7 @@
           "response": { "status": 507, "body": { "error": "no-space" } }
         },
         {
-          "request": { "method": "GET", "path": "/api/sd/folders" },
+          "request": { "method": "GET", "path": "/api/sd" },
           "response": { "status": 200, "body": { "folders": [{ "name": "Bobo", "tracks": 0 }], "freeBytes": 0 } }
         }
       ]
@@ -425,7 +1014,7 @@
           "response": { "status": 404, "body": { "error": "not-found" } }
         },
         {
-          "request": { "method": "GET", "path": "/api/sd/folders" },
+          "request": { "method": "GET", "path": "/api/sd" },
           "response": { "status": 200, "body": { "folders": [], "freeBytes": "$number" } }
         }
       ]
@@ -438,7 +1027,7 @@
           "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
         },
         {
-          "request": { "method": "GET", "path": "/api/sd/folders", "session": "none" },
+          "request": { "method": "GET", "path": "/api/sd", "session": "none" },
           "response": { "status": 401, "body": { "error": "unauthorized" } }
         },
         {
@@ -464,14 +1053,14 @@
       ]
     },
     {
-      "name": "A JSON body larger than 4 KB is rejected",
+      "name": "A JSON body larger than 16 KB is rejected",
       "steps": [
         {
           "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
           "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
         },
         {
-          "request": { "method": "POST", "path": "/api/sd/folders", "rawBody": "{\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}" },
+          "request": { "method": "POST", "path": "/api/sd/folders", "rawBody": "{\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}" },
           "response": { "status": 413, "body": { "error": "too-large" } }
         }
       ]

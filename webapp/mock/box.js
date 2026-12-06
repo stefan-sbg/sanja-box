@@ -6,7 +6,14 @@
 const COOKIE_ATTRIBUTES = '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict';
 const CLEAR_COOKIE = 'session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict';
 const MAX_NETWORKS = 3;
-const MAX_BODY_BYTES = 4096; // JSON bodies; uploads stream
+export const SPOTIFY_REDIRECT_URI = 'https://stefan-sbg.github.io/sanja-box/callback/';
+const SPOTIFY_SCOPES =
+  'user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative';
+const MAX_CARDS = 100;
+const LEARNING_MS = 5 * 60 * 1000;
+const EXPORT_FORMAT = 'sanja-box-cards';
+const EXPORT_VERSION = 1;
+const MAX_BODY_BYTES = 16384; // JSON bodies; uploads stream
 const MAX_FOLDER_NAME_BYTES = 64;
 const MAX_FILE_NAME_BYTES = 120;
 const FRESH_SD_FREE_BYTES = 8 * 1024 ** 3;
@@ -36,6 +43,11 @@ const validAccount = (name, password) =>
   name.length >= 1 && name.length <= 32 && password.length >= 8 && password.length <= 64;
 const validNetwork = (ssid, password) =>
   ssid.length >= 1 && ssid.length <= 32 && (password.length === 0 || (password.length >= 8 && password.length <= 63));
+const validClientId = (clientId) => /^[0-9a-fA-F]{32}$/.test(clientId);
+// A plain http origin the relay page can return to, as the Box Core accepts it.
+const validBoxUrl = (url) => url.length <= 64 && /^http:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/.test(url);
+const base64Url = (text) => Buffer.from(text).toString('base64url');
+const redirect = (location) => ({ status: 302, location });
 
 // SD naming rules, as in the Box Core (components/box_core/src/file_names.cpp).
 const utf8Bytes = (text) => new TextEncoder().encode(text).length;
@@ -83,16 +95,79 @@ export function fileNameCompare(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-const byteLength = (body) => (body === undefined ? 0 : Buffer.byteLength(body));
+// Request body size; uploads arrive as a Buffer in the dev server.
+const bodyBytes = (body) => (body === undefined ? 0 : Buffer.byteLength(body));
 
-export function createMockBox() {
+
+function queryParam(path, name) {
+  const query = path.includes('?') ? path.slice(path.indexOf('?') + 1) : '';
+  return new URLSearchParams(query).get(name) ?? '';
+}
+
+const byteLength = (text) => new TextEncoder().encode(text).length;
+const fileNameOrder = (a, b) => a.localeCompare(b, 'de', { numeric: true, sensitivity: 'base' });
+const isTrack = (name) => !name.startsWith('.') && name.toLowerCase().endsWith('.mp3') && name.length > 4;
+
+// A UID of 4, 7 or 10 bytes in hex, as upper case; undefined otherwise.
+function normalUid(text) {
+  if (!isString(text) || !/^([0-9a-fA-F]{8}|[0-9a-fA-F]{14}|[0-9a-fA-F]{20})$/.test(text)) return undefined;
+  return text.toUpperCase();
+}
+
+// An absolute path below the SD root, without empty, "." or ".." parts.
+function validSdPath(path) {
+  if (!isString(path) || path.length < 2 || byteLength(path) > 255 || !path.startsWith('/') || path.endsWith('/')) {
+    return false;
+  }
+  return path
+    .slice(1)
+    .split('/')
+    .every((part) => part !== '' && part !== '.' && part !== '..');
+}
+
+// { name, content } from a request; undefined if malformed or invalid.
+function cardInput(input) {
+  if (!input || !isString(input.name)) return undefined;
+  const { content } = input;
+  if (content === null || typeof content !== 'object' || content.type !== 'sd-folder') return undefined;
+  if (input.name.length === 0 || byteLength(input.name) > 64 || !validSdPath(content.path)) return undefined;
+  return { name: input.name, content: { type: 'sd-folder', path: content.path } };
+}
+
+const sameContent = (a, b) => a.type === b.type && a.path === b.path && a.uri === b.uri;
+
+// options.sd: the SD card's folders and their files, { '/Bobo': ['01.mp3'] }.
+// options.now: the clock in milliseconds (for the learning timeout).
+export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
   const accounts = []; // { name, password }
   const sessions = new Map(); // token -> parent name
   const networks = []; // { ssid, password }
   let state = 'not-configured';
   let accessPoint = true;
   let nextToken = 1;
-  const sdFolders = new Map(); // folder name -> Map(file name -> size in bytes)
+  const spotify = { clientId: '', connected: false, pending: null }; // pending: { state }
+
+  const spotifyStatus = () =>
+    json(200, {
+      clientId: spotify.clientId,
+      connection: spotify.connected ? 'connected' : spotify.clientId ? 'not-connected' : 'not-configured',
+      redirectUri: SPOTIFY_REDIRECT_URI,
+    });
+  const cards = []; // { uid, name, content }, in the order they were added
+  let learning = { state: 'off' }; // and uid, name when placed; since
+  let learningSince = 0;
+
+  const tracksIn = (path) => (sd[path] ?? []).filter(isTrack);
+  const cardStatus = (card) => ({ ...card, missing: tracksIn(card.content.path).length === 0 });
+  const findCard = (uid) => cards.find((c) => c.uid === uid);
+  function learningNow() {
+    if (learning.state !== 'off' && now() - learningSince >= LEARNING_MS) learning = { state: 'off' };
+    return learning;
+  }
+  // The SD section changes the same SD card the Cards see: sd is copied, so
+  // the caller's object stays as it was.
+  sd = Object.fromEntries(Object.entries(sd).map(([path, files]) => [path, [...files]]));
+  const sdSizes = new Map(); // file path -> bytes, of uploaded files
   let sdFreeBytes = FRESH_SD_FREE_BYTES;
 
   function startSession(status, name) {
@@ -122,6 +197,17 @@ export function createMockBox() {
       accounts.push({ name: input.name, password: input.password });
       return startSession(201, input.name);
     },
+    // From the relay page, often without the session cookie: the single-use
+    // state authenticates it. Every code is accepted except "ungueltig".
+    'GET /api/spotify/callback': ({ path }) => {
+      const state = queryParam(path, 'state');
+      if (!spotify.pending || !state || state !== spotify.pending.state) return redirect('/?spotify=wrong-state');
+      spotify.pending = null;
+      if (queryParam(path, 'error') || !queryParam(path, 'code')) return redirect('/?spotify=denied');
+      if (queryParam(path, 'code') === 'ungueltig') return redirect('/?spotify=failed');
+      spotify.connected = true;
+      return redirect('/?spotify=connected');
+    },
   };
 
   // Routes that need a session.
@@ -142,6 +228,106 @@ export function createMockBox() {
       state = 'connecting';
       return json(201, { ssid: input.ssid });
     },
+    'GET /api/spotify': () => spotifyStatus(),
+    'DELETE /api/spotify': () => {
+      spotify.connected = false;
+      spotify.pending = null;
+      return { status: 204 };
+    },
+    'PUT /api/spotify/client-id': ({ body }) => {
+      const input = parseObject(body);
+      if (!input || !isString(input.clientId) || !validClientId(input.clientId)) return error(400, 'invalid');
+      if (input.clientId !== spotify.clientId) {
+        spotify.clientId = input.clientId;
+        spotify.connected = false;
+        spotify.pending = null;
+      }
+      return spotifyStatus();
+    },
+    'POST /api/spotify/authorize': ({ body }) => {
+      const input = parseObject(body);
+      if (!input || (input.boxUrl !== undefined && !isString(input.boxUrl))) return error(400, 'invalid');
+      if (!spotify.clientId) return error(409, 'not-configured');
+      const boxUrl = input.boxUrl ?? '';
+      if (boxUrl && !validBoxUrl(boxUrl)) return error(400, 'invalid');
+      const state = `mock${nextToken++}${boxUrl ? `.${base64Url(boxUrl)}` : ''}`;
+      spotify.pending = { state };
+      const query = new URLSearchParams({
+        response_type: 'code',
+        client_id: spotify.clientId,
+        redirect_uri: SPOTIFY_REDIRECT_URI,
+        code_challenge_method: 'S256',
+        code_challenge: 'mock-challenge',
+        state,
+        scope: SPOTIFY_SCOPES,
+      });
+      return json(200, { url: `https://accounts.spotify.com/authorize?${query}` });
+    },
+    'GET /api/cards': () => json(200, { cards: cards.map(cardStatus) }),
+    'GET /api/cards/learning': () => json(200, learningNow()),
+    'POST /api/cards/learning': () => {
+      learning = { state: 'waiting' };
+      learningSince = now();
+      return json(200, learning);
+    },
+    'DELETE /api/cards/learning': () => {
+      learning = { state: 'off' };
+      return { status: 204 };
+    },
+    'GET /api/cards/export': () =>
+      json(200, {
+        format: EXPORT_FORMAT,
+        version: EXPORT_VERSION,
+        cards: cards.map(({ uid, name, content }) => ({ uid, name, content })),
+      }),
+    'POST /api/cards/import': ({ body }) => {
+      const input = parseObject(body);
+      if (!input || !Array.isArray(input.cards)) return error(400, 'invalid');
+      const imported = [];
+      for (const item of input.cards) {
+        const uid = normalUid(item?.uid);
+        const card = cardInput(item);
+        if (!uid || !card) return error(400, 'invalid');
+        imported.push({ uid, ...card });
+      }
+      const newUids = new Set(imported.map((c) => c.uid).filter((uid) => !findCard(uid)));
+      if (cards.length + newUids.size > MAX_CARDS) return error(409, 'full');
+      for (const card of imported) {
+        const known = findCard(card.uid);
+        if (known) Object.assign(known, card);
+        else cards.push(card);
+      }
+      return json(200, { imported: imported.length });
+    },
+    'PUT /api/cards/*': ({ body, segment }) => {
+      const uid = normalUid(segment);
+      const card = cardInput(parseObject(body));
+      if (!uid || !card) return error(400, 'invalid');
+      const known = findCard(uid);
+      if (known) {
+        // Reassigning discards the Position on the box; the mock keeps none.
+        Object.assign(known, card);
+      } else {
+        if (cards.length >= MAX_CARDS) return error(409, 'full');
+        cards.push({ uid, ...card });
+      }
+      if (learning.state === 'placed' && learning.uid === uid) learning = { state: 'off' };
+      return json(known ? 200 : 201, cardStatus(findCard(uid)));
+    },
+    'DELETE /api/cards/*': ({ segment }) => {
+      const uid = normalUid(segment);
+      const index = cards.findIndex((c) => c.uid === uid);
+      if (!uid || index < 0) return error(404, 'not-found');
+      cards.splice(index, 1);
+      return { status: 204 };
+    },
+    'GET /api/sd/folders': () =>
+      json(200, {
+        folders: Object.keys(sd)
+          .filter((path) => !path.split('/').some((part) => part.startsWith('.')) && tracksIn(path).length > 0)
+          .sort(fileNameOrder)
+          .map((path) => ({ path })),
+      }),
   };
 
   const sdError = {
@@ -149,20 +335,27 @@ export function createMockBox() {
     notFound: () => error(404, 'not-found'),
     exists: () => error(409, 'exists'),
   };
-  const findFolder = (name) => (validName(name, MAX_FOLDER_NAME_BYTES) ? sdFolders.get(name) : undefined);
   const sortedNames = (names) => [...names].sort(fileNameCompare);
+  // SD Folders here are the folders at the SD root, by name ("Bobo" is sd['/Bobo']).
+  const insideFolder = (name) => (path) => path === `/${name}` || path.startsWith(`/${name}/`);
+  const rootFolders = () => [
+    ...new Set(
+      Object.keys(sd)
+        .map((path) => path.split('/')[1])
+        .filter((name) => name && !name.startsWith('.')),
+    ),
+  ];
+  const folderExists = (name) => validName(name, MAX_FOLDER_NAME_BYTES) && rootFolders().includes(name);
+  const visibleFiles = (name) => (sd[`/${name}`] ?? []).filter((file) => !file.startsWith('.'));
 
   // SD Folders. Routes with path parameters ({}), which arrive decoded. The
   // upload route streams on the box; here its body is a string or Buffer.
   const sdRoutes = [
     {
-      route: 'GET /api/sd/folders',
+      route: 'GET /api/sd',
       handler: () =>
         json(200, {
-          folders: sortedNames(sdFolders.keys()).map((name) => ({
-            name,
-            tracks: [...sdFolders.get(name).keys()].filter(isMp3).length,
-          })),
+          folders: sortedNames(rootFolders()).map((name) => ({ name, tracks: visibleFiles(name).filter(isMp3).length })),
           freeBytes: sdFreeBytes,
         }),
     },
@@ -172,26 +365,29 @@ export function createMockBox() {
         const input = parseObject(body);
         if (!input || !isString(input.name)) return sdError.invalid();
         if (!validName(input.name, MAX_FOLDER_NAME_BYTES)) return sdError.invalid();
-        if ([...sdFolders.keys()].some((name) => sameName(name, input.name))) return sdError.exists();
-        sdFolders.set(input.name, new Map());
+        if (rootFolders().some((name) => sameName(name, input.name))) return sdError.exists();
+        sd[`/${input.name}`] = [];
         return json(201, { name: input.name });
       },
     },
     {
       route: 'GET /api/sd/folders/{}',
       handler: ({ params: [folder] }) => {
-        const files = findFolder(folder);
-        if (!files) return sdError.notFound();
-        return json(200, { name: folder, files: sortedNames(files.keys()).map((name) => ({ name })) });
+        if (!folderExists(folder)) return sdError.notFound();
+        return json(200, { name: folder, files: sortedNames(visibleFiles(folder)).map((name) => ({ name })) });
       },
     },
     {
       route: 'DELETE /api/sd/folders/{}',
       handler: ({ params: [folder] }) => {
-        const files = findFolder(folder);
-        if (!files) return sdError.notFound();
-        for (const size of files.values()) sdFreeBytes += size;
-        sdFolders.delete(folder);
+        if (!folderExists(folder)) return sdError.notFound();
+        for (const path of Object.keys(sd).filter(insideFolder(folder))) delete sd[path];
+        for (const [path, size] of sdSizes) {
+          if (insideFolder(folder)(path)) {
+            sdFreeBytes += size;
+            sdSizes.delete(path);
+          }
+        }
         return { status: 204 };
       },
     },
@@ -200,12 +396,13 @@ export function createMockBox() {
       streamed: true,
       handler: ({ params: [folder, file], body }) => {
         if (!validName(file, MAX_FILE_NAME_BYTES) || !isMp3(file)) return sdError.invalid();
-        const files = findFolder(folder);
-        if (!files) return sdError.notFound();
-        if ([...files.keys()].some((name) => sameName(name, file))) return sdError.exists();
-        const size = byteLength(body);
+        if (!folderExists(folder)) return sdError.notFound();
+        const files = (sd[`/${folder}`] ??= []);
+        if (files.some((name) => sameName(name, file))) return sdError.exists();
+        const size = bodyBytes(body);
         if (size > sdFreeBytes) return error(507, 'no-space');
-        files.set(file, size);
+        files.push(file);
+        sdSizes.set(`/${folder}/${file}`, size);
         sdFreeBytes -= size;
         return json(201, { name: file });
       },
@@ -213,10 +410,11 @@ export function createMockBox() {
     {
       route: 'DELETE /api/sd/folders/{}/files/{}',
       handler: ({ params: [folder, file] }) => {
-        const files = findFolder(folder);
-        if (!files || !files.has(file)) return sdError.notFound();
-        sdFreeBytes += files.get(file);
-        files.delete(file);
+        if (!folderExists(folder) || !visibleFiles(folder).includes(file)) return sdError.notFound();
+        sd[`/${folder}`] = sd[`/${folder}`].filter((name) => name !== file);
+        const path = `/${folder}/${file}`;
+        sdFreeBytes += sdSizes.get(path) ?? 0;
+        sdSizes.delete(path);
         return { status: 204 };
       },
     },
@@ -249,30 +447,46 @@ export function createMockBox() {
   }
 
   return {
-    // request: { method, path, cookie, body } -> { status, body?, setCookie? }
+    // request: { method, path, cookie, body } -> { status, body?, setCookie?, location? }
     handle({ method, path, cookie, body }) {
       const bare = path.split('?')[0];
-      const key = `${method} ${bare}`;
+      let key = `${method} ${bare}`;
+      let segment;
+      // A route ending in "/*" matches one more path segment.
+      if (!publicRoutes[key] && !loginRoutes[key]) {
+        const cut = bare.lastIndexOf('/');
+        const wildcard = `${method} ${bare.slice(0, cut)}/*`;
+        segment = bare.slice(cut + 1);
+        if (segment && loginRoutes[wildcard]) key = wildcard;
+      }
       const token = sessionToken(cookie);
       const parent = sessions.get(token);
-      if (publicRoutes[key]) return publicRoutes[key]({ token, parent, body });
+      if (publicRoutes[key]) return publicRoutes[key]({ token, parent, body, path });
       if (loginRoutes[key]) {
         if (parent === undefined) return error(401, 'unauthorized');
-        return loginRoutes[key]({ token, parent, body });
+        return loginRoutes[key]({ token, parent, body, path, segment });
       }
       for (const { route, handler, streamed } of sdRoutes) {
         const params = match(route, method, bare);
         if (!params) continue;
         if (parent === undefined) return error(401, 'unauthorized');
-        if (!streamed && byteLength(body) > MAX_BODY_BYTES) return error(413, 'too-large');
+        if (!streamed && bodyBytes(body) > MAX_BODY_BYTES) return error(413, 'too-large');
         return handler({ params, body });
       }
       return error(404, 'not-found');
     },
 
     // Something the hardware reports, as named in the contract's boxEvent.
-    simulate(event) {
+    // details: what the event carries, e.g. { uid } for cardPlaced.
+    simulate(event, details = {}) {
       switch (event) {
+        case 'cardPlaced':
+          if (learningNow().state !== 'off') {
+            learning = { state: 'placed', uid: details.uid, name: findCard(details.uid)?.name ?? null };
+          }
+          break;
+        case 'cardRemoved':
+          break;
         case 'networkConnected':
           state = 'connected';
           break;

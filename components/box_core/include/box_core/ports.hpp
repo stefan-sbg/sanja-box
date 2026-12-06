@@ -25,6 +25,8 @@ enum class LedPattern {
     UnknownCard,  // short red flash: the box does not know the placed Card
     Progress,     // the ring filled as far as the current track has played
     Volume,       // the volume while the encoder turns, see setVolumeLevel()
+    Battery,      // the battery level after a tap on the encoder, see setBatteryLevel()
+    BatteryLow,   // the ring blinks orange: the battery is low
 };
 
 class LedPort {
@@ -42,6 +44,9 @@ public:
         (void)volume;
         (void)maxVolume;
     }
+    // What the Battery pattern shows: the charge left, 0..100 per cent.
+    // Called before show(Battery).
+    virtual void setBatteryLevel(std::uint8_t percent) { (void)percent; }
 };
 
 // Where the audio comes out. The volume is a level from 0 to kMaxVolume
@@ -52,6 +57,15 @@ public:
     virtual void setVolume(std::uint8_t volume) = 0;
     // The speaker plays unless headphones are plugged in.
     virtual void setSpeakerOn(bool on) = 0;
+};
+
+// Switches the box off. The adapter powers the peripherals down and sleeps
+// until the encoder is pressed; waking boots the box afresh. The core has
+// saved the Position and stopped the Player before it calls powerOff().
+class Power {
+public:
+    virtual ~Power() = default;
+    virtual void powerOff() = 0;
 };
 
 // Monotonic milliseconds since boot.
@@ -148,6 +162,11 @@ public:
     // Forgets the Card's Position, so its Content starts from the beginning.
     virtual void erasePosition(const CardUid& card) = 0;
 
+    // Cards: every known Card with its name and Content, in the order the
+    // Parents added them. Saved as a whole whenever a Parent changes one.
+    virtual std::vector<Card> loadCards() = 0;
+    virtual void saveCards(const std::vector<Card>& cards) = 0;
+
     // Configuration: Parent Accounts, their sessions, saved Wi-Fi networks.
     virtual std::vector<ParentAccount> loadParentAccounts() = 0;
     virtual void saveParentAccounts(const std::vector<ParentAccount>& accounts) = 0;
@@ -155,6 +174,11 @@ public:
     virtual void saveSessions(const std::vector<Session>& sessions) = 0;
     virtual std::vector<WifiNetwork> loadWifiNetworks() = 0;
     virtual void saveWifiNetworks(const std::vector<WifiNetwork>& networks) = 0;
+
+    // The connection to the Child's Spotify Account: the Parent's Client ID
+    // and the refresh token (empty while not connected).
+    virtual SpotifyConnection loadSpotifyConnection() = 0;
+    virtual void saveSpotifyConnection(const SpotifyConnection& connection) = 0;
 };
 
 // Wi-Fi: the setup access point and joining saved networks. The adapter
@@ -178,6 +202,31 @@ public:
     virtual std::string randomToken() = 0;
     // A slow, salted hash of the password.
     virtual std::string hashPassword(const std::string& password, const std::string& salt) = 0;
+    // The SHA-256 digest of data: 32 raw bytes.
+    virtual std::string sha256(const std::string& data) = 0;
+};
+
+// What Spotify's accounts service answered to a token request.
+struct SpotifyTokenGrant {
+    enum class Outcome {
+        Ok,
+        Rejected,     // Spotify refused: code or refresh token invalid, revoked or expired
+        Unreachable,  // no answer (no internet, timeout, server error); try again later
+    };
+    Outcome outcome = Outcome::Unreachable;
+    std::string accessToken;
+    std::string refreshToken;  // may be empty on refresh: keep the old one
+    std::uint32_t expiresInS = 0;
+};
+
+// Spotify's accounts service (accounts.spotify.com/api/token), Authorization
+// Code with PKCE: no client secret. Calls block until Spotify answers.
+class SpotifyAccounts {
+public:
+    virtual ~SpotifyAccounts() = default;
+    virtual SpotifyTokenGrant exchangeCode(const std::string& clientId, const std::string& code,
+                                           const std::string& codeVerifier, const std::string& redirectUri) = 0;
+    virtual SpotifyTokenGrant refresh(const std::string& clientId, const std::string& refreshToken) = 0;
 };
 
 }  // namespace sanja

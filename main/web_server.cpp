@@ -134,7 +134,9 @@ esp_err_t WebServer::start(ApiHandler apiHandler) {
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.uri_match_fn = httpd_uri_match_wildcard;
-    config.stack_size = 8192;  // password hashing and JSON run in this task
+    // Password hashing, JSON and the TLS request to Spotify's accounts
+    // service (connecting Spotify) run in this task.
+    config.stack_size = 12288;
     config.max_open_sockets = 7;
     config.lru_purge_enable = true;  // phones keep idle connections open
     err = httpd_start(&server_, &config);
@@ -165,6 +167,7 @@ esp_err_t WebServer::onApi(httpd_req_t* req) {
     httpd_resp_set_status(req, statusLine(response.status));
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     if (!response.setCookie.empty()) httpd_resp_set_hdr(req, "Set-Cookie", response.setCookie.c_str());
+    if (!response.location.empty()) httpd_resp_set_hdr(req, "Location", response.location.c_str());
     if (response.body.empty()) return httpd_resp_send(req, nullptr, 0);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, response.body.data(), response.body.size());

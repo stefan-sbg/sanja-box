@@ -41,7 +41,34 @@ public:
     std::string hashPassword(const std::string& password, const std::string& salt) override {
         return "hash(" + salt + ":" + password + ")";
     }
+    std::string sha256(const std::string& data) override { return "sha256(" + data + ")"; }
     int counter = 0;
+};
+
+// Spotify's accounts service. Every code is accepted, except "ungueltig",
+// which Spotify rejects; tokens are named after the code. Records each call.
+class FakeSpotifyAccounts : public SpotifyAccounts {
+public:
+    SpotifyTokenGrant exchangeCode(const std::string& clientId, const std::string& code,
+                                   const std::string& codeVerifier, const std::string& redirectUri) override {
+        calls.push_back("exchange " + clientId + " " + code + " " + codeVerifier + " " + redirectUri);
+        if (unreachable) return {SpotifyTokenGrant::Outcome::Unreachable, {}, {}, 0};
+        if (code == "ungueltig") return {SpotifyTokenGrant::Outcome::Rejected, {}, {}, 0};
+        return {SpotifyTokenGrant::Outcome::Ok, "access-" + code, "refresh-" + code, 3600};
+    }
+    SpotifyTokenGrant refresh(const std::string& clientId, const std::string& refreshToken) override {
+        calls.push_back("refresh " + clientId + " " + refreshToken);
+        if (unreachable) return {SpotifyTokenGrant::Outcome::Unreachable, {}, {}, 0};
+        if (revoked) return {SpotifyTokenGrant::Outcome::Rejected, {}, {}, 0};
+        ++refreshes;
+        return {SpotifyTokenGrant::Outcome::Ok, "access-refreshed" + std::to_string(refreshes), rotateTo, 3600};
+    }
+
+    bool unreachable = false;
+    bool revoked = false;       // refresh tokens are rejected (access revoked by the Child's account)
+    std::string rotateTo;       // the new refresh token a refresh returns; empty: none
+    int refreshes = 0;
+    std::vector<std::string> calls;
 };
 
 }  // namespace sanja::fakes

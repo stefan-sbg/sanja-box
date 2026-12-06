@@ -12,6 +12,7 @@ constexpr std::uint32_t kLedCount = CONFIG_SANJA_LED_COUNT;
 constexpr std::uint32_t kMaxBrightness = CONFIG_SANJA_LED_MAX_BRIGHTNESS;
 constexpr std::uint32_t kBootRevolutionMs = 750;
 constexpr std::uint32_t kBootTailLength = 6;
+constexpr std::uint32_t kLowBatteryBlinkMs = 250;  // on, then off as long
 
 std::uint8_t scale(std::uint32_t value) { return static_cast<std::uint8_t>(value * kMaxBrightness / 255); }
 }  // namespace
@@ -48,6 +49,11 @@ void LedRing::setVolumeLevel(std::uint8_t volume, std::uint8_t maxVolume) {
     if (pattern_ == LedPattern::Volume) dirty_ = true;
 }
 
+void LedRing::setBatteryLevel(std::uint8_t percent) {
+    batteryPercent_ = percent;
+    if (pattern_ == LedPattern::Battery) dirty_ = true;
+}
+
 void LedRing::render(std::uint32_t nowMs) {
     if (strip_ == nullptr) return;
     if (!patternStarted_) {
@@ -60,6 +66,13 @@ void LedRing::render(std::uint32_t nowMs) {
             drawBootFrame(nowMs - patternStartMs_);
             led_strip_refresh(strip_);
             return;
+        case LedPattern::BatteryLow:
+            drawLowBatteryFrame(nowMs - patternStartMs_);
+            led_strip_refresh(strip_);
+            return;
+        case LedPattern::Battery:
+            if (dirty_) drawBattery();
+            break;
         case LedPattern::KnownCard:
             if (dirty_) fill(0, 255, 0);
             break;
@@ -121,4 +134,32 @@ void LedRing::drawVolume() {
             led_strip_set_pixel(strip_, i, 0, 0, 0);
         }
     }
+}
+
+// A bar around the ring as long as the charge left: green when well
+// charged, yellow below half, red below a fifth. Any charge lights one LED.
+void LedRing::drawBattery() {
+    std::uint32_t lit = (std::uint32_t{batteryPercent_} * kLedCount + 99) / 100;
+    if (lit > kLedCount) lit = kLedCount;
+    std::uint8_t r = 0, g = 255;
+    if (batteryPercent_ < 20) {
+        r = 255;
+        g = 0;
+    } else if (batteryPercent_ < 50) {
+        r = 255;
+        g = 180;
+    }
+    for (std::uint32_t i = 0; i < kLedCount; ++i) {
+        if (i < lit) {
+            led_strip_set_pixel(strip_, i, scale(r), scale(g), 0);
+        } else {
+            led_strip_set_pixel(strip_, i, 0, 0, 0);
+        }
+    }
+}
+
+// The whole ring blinks orange.
+void LedRing::drawLowBatteryFrame(std::uint32_t elapsedMs) {
+    const bool on = (elapsedMs / kLowBatteryBlinkMs) % 2 == 0;
+    fill(on ? 255 : 0, on ? 100 : 0, 0);
 }

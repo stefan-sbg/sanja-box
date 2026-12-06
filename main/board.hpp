@@ -37,10 +37,15 @@ constexpr gpio_num_t kI2sLrc = GPIO_NUM_26;
 constexpr gpio_num_t kEncoderClk = GPIO_NUM_34;
 constexpr gpio_num_t kEncoderDt = GPIO_NUM_39;
 
+// Battery voltage through a 300k/100k divider (V_adc = V_bat / 4)
+constexpr gpio_num_t kBatteryVoltage = GPIO_NUM_35;  // ADC1 channel 7
+constexpr int kBatteryDividerRatio = 4;
+
 // Expander channels
 constexpr int kChannelPrevButton = 100;       // low = pressed
 constexpr int kChannelPlayPauseButton = 101;  // low = pressed
 constexpr int kChannelNextButton = 102;       // low = pressed
+constexpr int kChannelEncoderButton = 105;    // low = pressed; wakes the box
 constexpr int kChannelHeadphoneDetect = 108;   // low = headphones plugged in
 constexpr int kChannelSpeakerAmpEnable = 113;  // high = speaker amp on
 constexpr int kChannelPeripheralPower = 114;   // low = peripherals (RC522, LEDs, SD, ...) on

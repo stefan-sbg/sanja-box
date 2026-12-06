@@ -55,9 +55,24 @@ export const api = {
   logout: () => call('DELETE', '/api/session'),
   wifi: () => call('GET', '/api/wifi'),
   addNetwork: (ssid, password) => call('POST', '/api/wifi/networks', { ssid, password }),
-  // SD Folders: { folders: [{ name, tracks }], freeBytes }. Also the list a
-  // Card's SD Folder is picked from.
+  spotify: () => call('GET', '/api/spotify'),
+  setSpotifyClientId: (clientId) => call('PUT', '/api/spotify/client-id', { clientId }),
+  // The Spotify authorization page; boxUrl is where the relay page returns to.
+  authorizeSpotify: (boxUrl) => call('POST', '/api/spotify/authorize', { boxUrl }),
+  disconnectSpotify: () => call('DELETE', '/api/spotify'),
+  cards: () => call('GET', '/api/cards'),
+  // content: { type: 'sd-folder', path }
+  saveCard: (uid, name, content) => call('PUT', `/api/cards/${encodeURIComponent(uid)}`, { name, content }),
+  deleteCard: (uid) => call('DELETE', `/api/cards/${encodeURIComponent(uid)}`),
+  learning: () => call('GET', '/api/cards/learning'),
+  startLearning: () => call('POST', '/api/cards/learning'),
+  stopLearning: () => call('DELETE', '/api/cards/learning'),
+  exportCards: () => call('GET', '/api/cards/export'),
+  importCards: (data) => call('POST', '/api/cards/import', data),
   sdFolders: () => call('GET', '/api/sd/folders'),
+  // The SD section: { folders: [{ name, tracks }], freeBytes }, the folders
+  // at the SD root by name.
+  sd: () => call('GET', '/api/sd'),
   createSdFolder: (name) => call('POST', '/api/sd/folders', { name }),
   sdFolder: (folder) => call('GET', sdFolderPath(folder)), // { name, files: [{ name }] }
   deleteSdFolder: (folder) => call('DELETE', sdFolderPath(folder)),

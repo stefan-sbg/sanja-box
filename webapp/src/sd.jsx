@@ -29,7 +29,7 @@ export function SdFolders({ onUnauthorized }) {
   };
   const reload = () =>
     api
-      .sdFolders()
+      .sd()
       .then((s) => {
         setSd(s);
         setFailed(false);

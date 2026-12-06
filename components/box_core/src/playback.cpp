@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "file_names.hpp"
+#include "sd_folder.hpp"
 
 namespace sanja {
 
@@ -10,18 +11,6 @@ namespace {
 
 // Prev restarts the current track once more than this has played.
 constexpr std::uint32_t kPrevRestartsAfterMs = 3000;
-
-// The tracks of an SD Folder as full paths, in file-name order.
-std::vector<std::string> tracksOf(const SdFolder& folder, const std::vector<SdEntry>& entries) {
-    std::vector<std::string> names;
-    for (const auto& entry : entries) {
-        if (isTrack(entry)) names.push_back(entry.name);
-    }
-    std::sort(names.begin(), names.end(), fileNameLess);
-    std::vector<std::string> tracks;
-    for (const auto& name : names) tracks.push_back(folder.path + "/" + name);
-    return tracks;
-}
 
 }  // namespace
 
@@ -45,6 +34,16 @@ void Playback::cardPlaced(const Card& card) {
     } else {
         playTrack(0);  // files were removed from the folder since
     }
+}
+
+void Playback::cardForgotten(const CardUid& uid) {
+    if (state_ == State::Stopped || uid != cardUid_) return;
+    player_.stop();
+    state_ = State::Stopped;
+    tracks_.clear();
+    trackFinished_ = false;
+    elapsedMs_ = 0;
+    durationMs_ = 0;
 }
 
 void Playback::cardRemoved() {
@@ -104,6 +103,12 @@ void Playback::releaseSdFolder(const std::string& folderPath) {
     tracks_.clear();
     state_ = State::Stopped;
     player_.stop();
+}
+
+void Playback::powerOff() {
+    if (state_ == State::Playing) positionKeeper_.keep(position());
+    if (state_ != State::Stopped) player_.stop();
+    state_ = State::Stopped;
 }
 
 std::uint16_t Playback::progressPerMille() const {

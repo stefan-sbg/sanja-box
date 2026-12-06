@@ -31,7 +31,15 @@ public:
     // playing or paused is that folder, playback stops and keeps its
     // Position, so the Player has closed the file before it goes.
     void releaseSdFolder(const std::string& folderPath);
+    // The Card's Content or the Card itself is gone (reassigned or deleted):
+    // if it is playing or paused, stop without keeping its Position.
+    void cardForgotten(const CardUid& uid);
 
+    // The box powers off: keeps the Position and stops the Player.
+    void powerOff();
+
+    // Whether a track is playing (not paused).
+    bool isPlaying() const { return state_ == State::Playing; }
     // Whether a track is playing or paused.
     bool hasTrack() const { return state_ != State::Stopped; }
     // How far the current track has played, 0..1000; 0 without a track.

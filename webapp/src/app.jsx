@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
+import { Spotify, SpotifyReturn, spotifyReturn } from './spotify.jsx';
+import { Cards } from './cards.jsx';
 import { SdFolders } from './sd.jsx';
 
 const POLL_MS = 2000;
@@ -23,6 +25,9 @@ export function App() {
     reload();
   }, []);
 
+  // Back from connecting Spotify (the relay page sent the browser here),
+  // possibly in a browser that is not logged in.
+  if (spotifyReturn()) return <SpotifyReturn />;
   if (failed) {
     return (
       <Page title="Sanja Box">
@@ -37,7 +42,7 @@ export function App() {
   return <Home parent={session.parent} onLoggedOut={reload} />;
 }
 
-function Page({ title, children }) {
+export function Page({ title, children }) {
   return (
     <main>
       <h1>{title}</h1>
@@ -168,8 +173,10 @@ function Home({ parent, onLoggedOut }) {
           Abmelden
         </button>
       </p>
-      <Wifi onUnauthorized={onLoggedOut} />
+      <Cards onUnauthorized={onLoggedOut} />
       <SdFolders onUnauthorized={onLoggedOut} />
+      <Wifi onUnauthorized={onLoggedOut} />
+      <Spotify onUnauthorized={onLoggedOut} />
     </Page>
   );
 }

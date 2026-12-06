@@ -75,7 +75,7 @@ protected:
 
     Strings folderNames() {
         Strings names;
-        for (const auto& folder : core.sdFolders()) names.push_back(folder.name);
+        for (const auto& folder : core.sdFolderSummaries()) names.push_back(folder.name);
         return names;
     }
 };
@@ -86,7 +86,7 @@ TEST_F(SdManagement, ListsTheFoldersAtTheRootInFileNameOrderWithTheirTrackCount)
     sd.folders["/2 Hörspiele"] = {};
     sd.folders["/10 Lieder"] = {};
 
-    const auto folders = core.sdFolders();
+    const auto folders = core.sdFolderSummaries();
 
     ASSERT_EQ(folderNames(), (Strings{"2 Hörspiele", "10 Lieder", "Bobo", "Pippi"}));
     EXPECT_EQ(folders[2].tracks, 2u);
@@ -338,8 +338,7 @@ TEST_F(SdManagement, AfterDeletingAFileTheCardContinuesAtItsPosition) {
 
 TEST_F(SdManagement, ACardWhoseFolderWasDeletedIsMissingItsContentAndPlaysNothing) {
     sd.folders["/Bobo"] = {file("01 a.mp3")};
-    const Content bobo = SdFolder{"/Bobo"};
-    EXPECT_FALSE(core.isContentMissing(bobo));
+    ASSERT_FALSE(core.cards().at(0).contentMissing);
     core.handle(CardPlaced{kBoboUid});
 
     ASSERT_EQ(core.deleteSdFolder("Bobo"), SdOutcome::Ok);
@@ -347,15 +346,8 @@ TEST_F(SdManagement, ACardWhoseFolderWasDeletedIsMissingItsContentAndPlaysNothin
     core.handle(CardPlaced{kBoboUid});
     core.handle(TrackEnded{player.lastPlayId});
 
-    EXPECT_TRUE(core.isContentMissing(bobo));
+    EXPECT_TRUE(core.cards().at(0).contentMissing);
     EXPECT_EQ(player.commands, (Strings{"play /Bobo/01 a.mp3", "stop"}));
-}
-
-TEST_F(SdManagement, AFolderWithoutTracksCountsAsMissingContentButSpotifyDoesNot) {
-    sd.folders["/Bobo"] = {file("cover.jpg")};
-
-    EXPECT_TRUE(core.isContentMissing(SdFolder{"/Bobo"}));
-    EXPECT_FALSE(core.isContentMissing(SpotifyContext{"spotify:album:4aawyAB9vmqN3uQ7FjRGTy"}));
 }
 
 }  // namespace

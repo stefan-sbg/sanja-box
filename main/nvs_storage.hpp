@@ -13,7 +13,11 @@
 // - Each Card's Position is one blob in the "positions" namespace, keyed by
 //   the Card's UID.
 // - The configuration (Parent Accounts, sessions, Wi-Fi networks) is one JSON
+//   string per list in the "sanja" namespace; the Spotify connection (Client
+//   ID, refresh token) is a one-element list there too.
 //   string per list in the "sanja" namespace.
+// - The Cards are one JSON blob ("cards" in the "sanja" namespace); a blob,
+//   because a string holds at most 4000 bytes and 100 Cards need more.
 class NvsStorage : public sanja::Storage {
 public:
     // Initialises NVS (erasing it if its format is unusable) and opens the
@@ -24,12 +28,17 @@ public:
     void savePosition(const sanja::CardUid& card, const sanja::Position& position) override;
     void erasePosition(const sanja::CardUid& card) override;
 
+    std::vector<sanja::Card> loadCards() override;
+    void saveCards(const std::vector<sanja::Card>& cards) override;
+
     std::vector<sanja::ParentAccount> loadParentAccounts() override;
     void saveParentAccounts(const std::vector<sanja::ParentAccount>& accounts) override;
     std::vector<sanja::Session> loadSessions() override;
     void saveSessions(const std::vector<sanja::Session>& sessions) override;
     std::vector<sanja::WifiNetwork> loadWifiNetworks() override;
     void saveWifiNetworks(const std::vector<sanja::WifiNetwork>& networks) override;
+    sanja::SpotifyConnection loadSpotifyConnection() override;
+    void saveSpotifyConnection(const sanja::SpotifyConnection& connection) override;
 
 private:
     std::string loadConfig(const char* key);

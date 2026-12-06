@@ -27,10 +27,16 @@ public:
         Storage& storage;
         NetworkPort& network;
         Crypto& crypto;
+        // Optional: without a Power port the box never switches itself off.
+        Power* power = nullptr;
+        // Spotify's accounts service; without it, connecting always fails.
+        SpotifyAccounts* spotifyAccounts = nullptr;
     };
 
-    // knownCards seeds the Card Registry. The configuration (Parent
-    // Accounts, sessions, Wi-Fi networks) is loaded from Storage.
+    // The Cards and the configuration (Parent Accounts, sessions, Wi-Fi
+    // networks) are loaded from Storage. knownCards are added to the stored
+    // Cards as if they were stored (tests set up Cards this way; the firmware
+    // passes none).
     BoxCore(Ports ports, std::vector<Card> knownCards, Settings settings = {});
     ~BoxCore();
     BoxCore(const BoxCore&) = delete;
@@ -56,9 +62,53 @@ public:
     std::vector<std::string> savedNetworks() const;
     NetworkStatus networkStatus() const;
 
-    // SD Folders: the folders at the SD card's root.
-    // All SD Folders in file-name order.
-    std::vector<SdFolderSummary> sdFolders();
+    // The Child's Spotify Account (ADR 0002).
+    // Sets the Client ID of the Parent's Spotify developer app (32 hex
+    // digits); false if malformed. Another Client ID disconnects.
+    bool setSpotifyClientId(const std::string& clientId);
+    SpotifyStatus spotifyStatus() const;
+    // The redirect URI to register in the Spotify developer app.
+    std::string spotifyRedirectUri() const;
+    // Starts connecting: the Spotify authorization page to open. boxUrl is
+    // the origin the Web App runs at ("http://sanja-box.local"), so the relay
+    // page can return there; empty for the default.
+    SpotifyAuthorization startSpotifyAuthorization(const std::string& boxUrl);
+    // Spotify's answer from the relay page. Authenticated by the single-use
+    // state alone, not by a session: an empty code means the Parent
+    // cancelled or Spotify reported an error.
+    SpotifyCallbackOutcome finishSpotifyAuthorization(const std::string& state, const std::string& code);
+    // Forgets the tokens; the Client ID stays.
+    void disconnectSpotify();
+    // A valid access token for the Spotify Web API, refreshed when it has
+    // expired; nothing if not connected or Spotify cannot be reached. May
+    // block for a token request.
+    std::optional<std::string> spotifyAccessToken();
+    // Cards.
+    // Every known Card, in the order they were added, and whether its
+    // Content is missing. Reads the SD card.
+    std::vector<CardStatus> cards();
+    // "Card hinzufügen": the next Card placed is held for assigning and does
+    // not play. Learning ends when that Card is saved, when it is stopped,
+    // or after 5 minutes.
+    void startLearning();
+    void stopLearning();
+    LearningStatus learning() const;
+    // Assigns, renames or reassigns a Card. A Card that gets different
+    // Content starts it from the beginning (its Position is discarded).
+    CardChange saveCard(const Card& card);
+    // Forgets the Card and its Position; false if the box did not know it.
+    bool deleteCard(const CardUid& uid);
+    // Saves these Cards (e.g. from an export) next to the known ones, as
+    // saveCard does; all or nothing.
+    CardChange importCards(const std::vector<Card>& cards);
+    // The SD Folders a Card can play: folders on the SD card that hold MP3
+    // files, as absolute paths in file-name order.
+    std::vector<std::string> sdFolders();
+
+    // The SD section: the folders at the SD card's root, as Parents manage
+    // them, named without the leading "/" ("Bobo" for "/Bobo").
+    // All of them in file-name order, also empty ones.
+    std::vector<SdFolderSummary> sdFolderSummaries();
     // The visible files of an SD Folder, by name, in file-name order;
     // nothing if there is no such folder.
     std::optional<std::vector<std::string>> sdFolderFiles(const std::string& folder);
@@ -74,12 +124,10 @@ public:
     std::uint64_t sdFreeBytes();
     // Delete a visible file of an SD Folder, or an SD Folder with everything
     // in it. If the Content playing or paused is that folder, playback stops
-    // first; the Card continues at its Position when placed again.
+    // first; the Card continues at its Position when placed again. A Card
+    // whose folder is gone shows as missing its Content in cards().
     SdOutcome deleteSdFile(const std::string& folder, const std::string& file);
     SdOutcome deleteSdFolder(const std::string& folder);
-    // Whether a Card with this Content would play nothing: an SD Folder that
-    // does not exist (any more) or holds no tracks. Such a Card is broken.
-    bool isContentMissing(const Content& content);
 
 private:
     struct Impl;

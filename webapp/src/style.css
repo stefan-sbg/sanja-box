@@ -96,15 +96,100 @@ button.link {
   padding: 0.25rem 1rem;
 }
 
-.networks {
-  padding-left: 1.2rem;
-}
-
-/* SD section */
 section + section {
   margin-top: 1rem;
 }
 
+select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.6rem;
+  font: inherit;
+  font-weight: normal;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+}
+
+button.secondary {
+  background: none;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+button.danger {
+  background: var(--error);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.cards {
+  list-style: none;
+  padding: 0;
+}
+
+.cards li {
+  border-top: 1px solid var(--border);
+  padding: 0.6rem 0;
+}
+
+.cards li .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.cards .missing {
+  color: var(--error);
+  font-weight: 600;
+}
+
+.hidden {
+  display: none;
+}
+
+.networks {
+  padding-left: 1.2rem;
+}
+
+button.secondary {
+  background: white;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+details {
+  margin: 1rem 0;
+}
+
+summary {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.guide li {
+  margin-bottom: 0.6rem;
+}
+
+code.copy {
+  display: block;
+  margin: 0.3rem 0;
+  padding: 0.4rem;
+  background: #eef2f0;
+  border-radius: 6px;
+  word-break: break-all;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+/* SD section */
 .folders,
 .files {
   list-style: none;
@@ -131,10 +216,6 @@ label.button {
   background: var(--accent);
   color: white;
   font-weight: normal;
-}
-
-button.danger {
-  background: var(--error);
 }
 
 button.link.danger {
