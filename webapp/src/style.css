@@ -196,6 +196,12 @@ small.inline {
   display: inline;
 }
 
+progress {
+  display: block;
+  width: 100%;
+  margin: 0.5rem 0 1rem;
+}
+
 input[type='range'] {
   padding: 0.6rem 0;
   border: none;

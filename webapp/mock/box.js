@@ -7,6 +7,21 @@ const COOKIE_ATTRIBUTES = '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict
 const CLEAR_COOKIE = 'session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict';
 const MAX_NETWORKS = 3;
 const MAX_PARENTS = 2;
+const OTA_SLOT_BYTES = 0x400000; // partitions.csv
+const MOCK_FIRMWARE_VERSION = '0.0.0-mock';
+
+// The checks the box makes before it writes an upload to its OTA slot
+// (components/box_core/src/firmware_update.cpp): image magic, application
+// description magic and project name. Returns the image's version, or null.
+function firmwareVersion(bytes) {
+  if (bytes.length < 112 || bytes[0] !== 0xe9 || bytes.readUInt32LE(32) !== 0xabcd5432) return null;
+  const text = (offset) => {
+    const field = bytes.subarray(offset, offset + 32);
+    const end = field.indexOf(0);
+    return field.subarray(0, end === -1 ? 32 : end).toString('latin1');
+  };
+  return text(32 + 48) === 'sanja-box' ? text(32 + 16) : null;
+}
 const MAX_VOLUME = 30; // the volume scale, as in box_core/settings.hpp
 const MAX_AUTO_OFF_MINUTES = 240;
 const DEFAULT_SETTINGS = { startVolume: 12, speakerMaxVolume: 24, headphoneMaxVolume: 16, ledBrightness: 100, autoOffMinutes: 10 };
@@ -104,6 +119,8 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
   let state = 'not-configured';
   let accessPoint = true;
   let nextToken = 1;
+  let version = MOCK_FIRMWARE_VERSION;
+  let installed = null; // version of an uploaded image waiting for the restart
   let settings = { ...DEFAULT_SETTINGS };
   let batteryPercent = null; // until the box has measured the battery
   const settingsBody = () => ({ ...settings, maxVolume: MAX_VOLUME, batteryPercent });
@@ -216,6 +233,17 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       return json(201, { name: input.name });
     },
     'GET /api/status': () => json(200, status()),
+    'GET /api/firmware': () => json(200, { version }),
+    // The body is the raw image (a Buffer; strings are taken as UTF-8).
+    'POST /api/firmware': ({ body }) => {
+      if (installed !== null) return error(409, 'restarting');
+      const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body ?? '');
+      if (bytes.length > OTA_SLOT_BYTES) return error(413, 'too-large');
+      const uploaded = firmwareVersion(bytes);
+      if (uploaded === null) return error(400, 'not-firmware');
+      installed = uploaded;
+      return json(202, { version: uploaded });
+    },
     'GET /api/settings': () => json(200, settingsBody()),
     'PUT /api/settings': ({ body }) => {
       const input = parseObject(body);
@@ -380,6 +408,11 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
           break;
         case 'accessPointClosed':
           accessPoint = false;
+          break;
+        case 'restarted':
+          // After a firmware upload: the box runs the new image.
+          if (installed !== null) version = installed;
+          installed = null;
           break;
         default:
           throw new Error(`unknown box event ${event}`);
