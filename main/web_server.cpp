@@ -14,7 +14,7 @@ constexpr const char* kWebRoot = "/www";
 constexpr const char* kPartition = "littlefs";
 constexpr const char* kHostname = "sanja-box.local";
 constexpr const char* kAccessPointUrl = "http://192.168.4.1/";
-constexpr std::size_t kMaxApiBody = 4096;
+constexpr std::size_t kMaxApiBody = 16384;  // a Cards import of 100 Cards fits
 constexpr std::size_t kChunk = 2048;
 
 std::string header(httpd_req_t* req, const char* name) {

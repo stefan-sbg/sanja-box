@@ -26,7 +26,6 @@
 #include "nvs_storage.hpp"
 #include "port_expander.hpp"
 #include "sd_card.hpp"
-#include "seed_cards.hpp"
 #include "web_server.hpp"
 #include "wifi.hpp"
 
@@ -91,7 +90,7 @@ extern "C" void app_main(void) {
     }
 
     static sanja::BoxCore core({ledRing, systemClock, sdCard, audioPlayer, audioOut, storage, wifi, crypto},
-                               seedCards());
+                               {});
     static sanja::HttpApi api(core);
     {
         std::lock_guard<std::mutex> lock(coreMutex);
