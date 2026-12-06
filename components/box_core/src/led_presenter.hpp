@@ -1,0 +1,35 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+
+#include "box_core/ports.hpp"
+
+namespace sanja {
+
+// LED Presenter: turns the box state into the pattern on the ring. A base
+// pattern reflects the steady state; a transient overlay (boot animation,
+// Card flash) is shown on top of it until it expires.
+class LedPresenter {
+public:
+    explicit LedPresenter(LedPort& led) : led_(led) {}
+
+    void setBase(LedPattern pattern);
+    void overlay(LedPattern pattern, std::uint32_t nowMs, std::uint32_t durationMs);
+    void tick(std::uint32_t nowMs);
+
+private:
+    struct Overlay {
+        LedPattern pattern;
+        std::uint32_t endsAtMs;
+    };
+
+    void present();
+
+    LedPort& led_;
+    LedPattern base_ = LedPattern::Off;
+    std::optional<Overlay> overlay_;
+    std::optional<LedPattern> shown_;
+};
+
+}  // namespace sanja
