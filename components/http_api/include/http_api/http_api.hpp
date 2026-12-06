@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 
 #include "box_core/box_core.hpp"
@@ -9,9 +10,14 @@ namespace sanja {
 // A request to the HTTP API, as the web server received it.
 struct HttpRequest {
     std::string method;  // "GET", "POST", ...
-    std::string path;    // e.g. "/api/session"; a query string is ignored
+    std::string path;    // e.g. "/api/session", percent-encoded; a query string is ignored
     std::string cookie;  // the Cookie header, empty if none
+    // The body, either whole in body or, from the web server, as a stream in
+    // bodySource (then body is empty). Upload routes read the stream piece
+    // by piece; for every other route the HTTP API reads it into memory, up
+    // to kMaxBodyBytes.
     std::string body;
+    ByteSource* bodySource = nullptr;
 };
 
 // The answer to send back. body is JSON, or empty for no body.
@@ -26,9 +32,16 @@ struct HttpResponse {
 // session cookie and "every call except session and first-run needs a
 // login". The contract it fulfils is api/contract.json.
 //
+// Routes may have path parameters ("/api/sd/folders/{}"), which reach the
+// handler percent-decoded. A route that streams its body (an upload) gets it
+// as a ByteSource and never holds it whole.
+//
 // Not thread-safe: the caller serialises access to the Box Core.
 class HttpApi {
 public:
+    // Largest body of a route that does not stream: JSON is small.
+    static constexpr std::size_t kMaxBodyBytes = 4096;
+
     explicit HttpApi(BoxCore& core) : core_(core) {}
 
     HttpResponse handle(const HttpRequest& request);
@@ -43,6 +56,12 @@ private:
     HttpResponse firstRun(const Call& call);
     HttpResponse getWifi(const Call& call);
     HttpResponse addNetwork(const Call& call);
+    HttpResponse getSdFolders(const Call& call);
+    HttpResponse createSdFolder(const Call& call);
+    HttpResponse getSdFolder(const Call& call);
+    HttpResponse deleteSdFolder(const Call& call);
+    HttpResponse uploadSdFile(const Call& call);
+    HttpResponse deleteSdFile(const Call& call);
 
     BoxCore& core_;
 };

@@ -11,12 +11,15 @@ import { createMockBox } from './box.js';
 const JOIN_DELAY_MS = 2000;
 const ACCESS_POINT_GRACE_MS = 60_000;
 
+// The raw body: uploads are MP3 bytes, everything else UTF-8 JSON.
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let body = '';
-    req.setEncoding('utf8');
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', () => resolve(body));
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      const bytes = Buffer.concat(chunks);
+      resolve(req.method === 'PUT' ? bytes : bytes.toString('utf8'));
+    });
     req.on('error', reject);
   });
 }

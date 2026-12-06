@@ -6,7 +6,8 @@
     "request.session: omitted = send the session cookie from the last response that set one; 'none' = send no cookie; 'invalid' = send a made-up token.",
     "request.body is sent as JSON; request.rawBody is sent as is.",
     "response.session: 'set' = Set-Cookie with a new session token valid for a year; 'cleared' = Set-Cookie that deletes the session; omitted = no Set-Cookie.",
-    "response.body: omitted = no body. Objects must have exactly the listed keys. '$string', '$boolean' and '$number' match any value of that type."
+    "response.body: omitted = no body. Objects must have exactly the listed keys. '$string', '$boolean' and '$number' match any value of that type.",
+    "boxEvent sdCardFull: the SD card has no free space left; on a fresh box it has plenty."
   ],
   "scenarios": [
     {
@@ -227,6 +228,251 @@
         {
           "request": { "method": "GET", "path": "/api/wifi" },
           "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }, { "ssid": "Oma" }, { "ssid": "Ferienhaus" }], "state": "connecting", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "A fresh SD card has no SD Folders",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders" },
+          "response": { "status": 200, "body": { "folders": [], "freeBytes": "$number" } }
+        }
+      ]
+    },
+    {
+      "name": "A Parent creates an SD Folder and uploads an album, one request per file",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bobo Siebenschläfer" } },
+          "response": { "status": 201, "body": { "name": "Bobo Siebenschläfer" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo%20Siebenschl%C3%A4fer/files/10%20Zehn.mp3", "rawBody": "ID3 zehn" },
+          "response": { "status": 201, "body": { "name": "10 Zehn.mp3" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo%20Siebenschl%C3%A4fer/files/2%20Zwei.mp3", "rawBody": "ID3 zwei" },
+          "response": { "status": 201, "body": { "name": "2 Zwei.mp3" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo%20Siebenschl%C3%A4fer/files/1%20Eins.mp3", "rawBody": "ID3 eins" },
+          "response": { "status": 201, "body": { "name": "1 Eins.mp3" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders/Bobo%20Siebenschl%C3%A4fer" },
+          "response": { "status": 200, "body": { "name": "Bobo Siebenschläfer", "files": [{ "name": "1 Eins.mp3" }, { "name": "2 Zwei.mp3" }, { "name": "10 Zehn.mp3" }] } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Anna" } },
+          "response": { "status": 201, "body": { "name": "Anna" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders" },
+          "response": { "status": 200, "body": { "folders": [{ "name": "Anna", "tracks": 0 }, { "name": "Bobo Siebenschläfer", "tracks": 3 }], "freeBytes": "$number" } }
+        }
+      ]
+    },
+    {
+      "name": "SD Folder names are validated and unique",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "../Bobo" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": ".versteckt" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bo:bo" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "ordner": "Bobo" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bobo" } },
+          "response": { "status": 201, "body": { "name": "Bobo" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "BOBO" } },
+          "response": { "status": 409, "body": { "error": "exists" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders" },
+          "response": { "status": 200, "body": { "folders": [{ "name": "Bobo", "tracks": 0 }], "freeBytes": "$number" } }
+        }
+      ]
+    },
+    {
+      "name": "Only new MP3 files can be uploaded, into existing SD Folders",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bobo" } },
+          "response": { "status": 201, "body": { "name": "Bobo" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/cover.jpg", "rawBody": "JPEG" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/..%2F01.mp3", "rawBody": "ID3" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Pippi/files/01.mp3", "rawBody": "ID3" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/01.mp3", "rawBody": "ID3" },
+          "response": { "status": 201, "body": { "name": "01.mp3" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/01.MP3", "rawBody": "ID3 nochmal" },
+          "response": { "status": 409, "body": { "error": "exists" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders/Bobo" },
+          "response": { "status": 200, "body": { "name": "Bobo", "files": [{ "name": "01.mp3" }] } }
+        }
+      ]
+    },
+    {
+      "name": "An upload larger than the free space is rejected",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bobo" } },
+          "response": { "status": 201, "body": { "name": "Bobo" } }
+        },
+        { "boxEvent": "sdCardFull" },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/01.mp3", "rawBody": "ID3" },
+          "response": { "status": 507, "body": { "error": "no-space" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders" },
+          "response": { "status": 200, "body": { "folders": [{ "name": "Bobo", "tracks": 0 }], "freeBytes": 0 } }
+        }
+      ]
+    },
+    {
+      "name": "A Parent deletes a file and an SD Folder",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bobo" } },
+          "response": { "status": 201, "body": { "name": "Bobo" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/01.mp3", "rawBody": "ID3 eins" },
+          "response": { "status": 201, "body": { "name": "01.mp3" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/02.mp3", "rawBody": "ID3 zwei" },
+          "response": { "status": 201, "body": { "name": "02.mp3" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo/files/01.mp3" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo/files/01.mp3" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders/Bobo" },
+          "response": { "status": 200, "body": { "name": "Bobo", "files": [{ "name": "02.mp3" }] } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders/Bobo" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders" },
+          "response": { "status": 200, "body": { "folders": [], "freeBytes": "$number" } }
+        }
+      ]
+    },
+    {
+      "name": "SD Folders need a login",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "session": "none", "body": { "name": "Bobo" } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders/Bobo", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/01.mp3", "session": "none", "rawBody": "ID3" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo/files/01.mp3", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "A JSON body larger than 4 KB is rejected",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "rawBody": "{\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}" },
+          "response": { "status": 413, "body": { "error": "too-large" } }
         }
       ]
     },
