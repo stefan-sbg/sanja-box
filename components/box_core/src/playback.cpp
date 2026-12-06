@@ -129,6 +129,13 @@ void Playback::trackProgress(std::uint32_t playId, std::uint32_t elapsedMs, std:
     durationMs_ = durationMs;
 }
 
+std::uint16_t Playback::progressPerMille() const {
+    if (state_ == State::Stopped || durationMs_ == 0) return 0;
+    // 64 bits: audiobook tracks can be longer than 4.3 million ms / 1000.
+    const std::uint64_t perMille = std::uint64_t{elapsedMs_} * 1000 / durationMs_;
+    return static_cast<std::uint16_t>(std::min<std::uint64_t>(perMille, 1000));
+}
+
 void Playback::resume() {
     if (trackFinished_) {
         playNextTrack();

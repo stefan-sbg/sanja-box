@@ -26,6 +26,11 @@ public:
     void previous();
     void trackProgress(std::uint32_t playId, std::uint32_t elapsedMs, std::uint32_t durationMs);
 
+    // Whether a track is playing or paused.
+    bool hasTrack() const { return state_ != State::Stopped; }
+    // How far the current track has played, 0..1000; 0 without a track.
+    std::uint16_t progressPerMille() const;
+
 private:
     enum class State { Stopped, Playing, Paused };
 

@@ -7,6 +7,13 @@ void LedPresenter::setBase(LedPattern pattern) {
     present();
 }
 
+void LedPresenter::setProgress(std::uint16_t perMille) {
+    if (progress_ != perMille) {
+        progress_ = perMille;
+        led_.setProgress(perMille);
+    }
+}
+
 void LedPresenter::overlay(LedPattern pattern, std::uint32_t nowMs, std::uint32_t durationMs) {
     overlay_ = Overlay{pattern, nowMs + durationMs};
     present();

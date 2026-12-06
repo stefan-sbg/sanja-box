@@ -17,6 +17,7 @@ enum class LedPattern {
     Idle,         // nothing to report
     KnownCard,    // short green flash: the box knows the placed Card
     UnknownCard,  // short red flash: the box does not know the placed Card
+    Progress,     // the ring filled as far as the current track has played
 };
 
 class LedPort {
@@ -24,6 +25,10 @@ public:
     virtual ~LedPort() = default;
     // Called only when the pattern changes.
     virtual void show(LedPattern pattern) = 0;
+    // How far the current track has played, 0..1000 per mille, for the
+    // Progress pattern. Called only when the level changes, whichever
+    // pattern is shown at the time.
+    virtual void setProgress(std::uint16_t perMille) { (void)perMille; }
 };
 
 // Monotonic milliseconds since boot.
