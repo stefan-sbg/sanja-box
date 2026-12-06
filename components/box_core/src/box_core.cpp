@@ -10,6 +10,7 @@ namespace sanja {
 namespace {
 constexpr std::uint32_t kBootAnimationMs = 1500;
 constexpr std::uint32_t kCardFlashMs = 600;
+constexpr std::uint32_t kVolumeShownMs = 2000;  // after the last encoder turn
 }  // namespace
 
 struct BoxCore::Impl {
@@ -41,7 +42,10 @@ struct BoxCore::Impl {
     void on(const CardRemoved&) { playback.cardRemoved(); }
     void on(const TimeTick&) { ledPresenter.tick(now()); }
     void on(const TrackEnded& e) { playback.trackEnded(e.playId); }
-    void on(const EncoderTurned& e) { volumePolicy.turn(e.detents); }
+    void on(const EncoderTurned& e) {
+        volumePolicy.turn(e.detents);
+        ledPresenter.overlayVolume(volumePolicy.volume(), volumePolicy.limit(), now(), kVolumeShownMs);
+    }
     void on(const HeadphonesPlugged&) { volumePolicy.setHeadphones(true); }
     void on(const HeadphonesUnplugged&) { volumePolicy.setHeadphones(false); }
 };

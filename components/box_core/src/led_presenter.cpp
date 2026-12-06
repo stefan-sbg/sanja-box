@@ -12,6 +12,12 @@ void LedPresenter::overlay(LedPattern pattern, std::uint32_t nowMs, std::uint32_
     present();
 }
 
+void LedPresenter::overlayVolume(std::uint8_t volume, std::uint8_t maxVolume, std::uint32_t nowMs,
+                                 std::uint32_t durationMs) {
+    led_.setVolumeLevel(volume, maxVolume);
+    overlay(LedPattern::Volume, nowMs, durationMs);
+}
+
 void LedPresenter::tick(std::uint32_t nowMs) {
     // Signed difference keeps working when the millisecond counter wraps.
     if (overlay_ && static_cast<std::int32_t>(nowMs - overlay_->endsAtMs) >= 0) {

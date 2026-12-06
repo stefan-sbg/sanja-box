@@ -131,6 +131,51 @@ TEST_F(Volume, TheVolumeStopsAtSilence) {
     EXPECT_EQ(audio.volume, 1);
 }
 
+TEST_F(Volume, TurningShowsTheVolumeOutOfTheActiveLimitOnTheRing) {
+    boot();
+
+    turn(2);
+
+    EXPECT_EQ(led.current, LedPattern::Volume);
+    EXPECT_EQ(led.shownVolume, 12);
+    EXPECT_EQ(led.shownMaxVolume, 20);
+}
+
+TEST_F(Volume, TheRingGoesBackTwoSecondsAfterTheLastTurn) {
+    boot();
+    turn(1);
+    advance(1500);
+    turn(1);
+
+    advance(1999);
+    EXPECT_EQ(led.current, LedPattern::Volume);
+    EXPECT_EQ(led.shownVolume, 12);
+
+    advance(1);
+    EXPECT_EQ(led.current, LedPattern::Idle);
+}
+
+TEST_F(Volume, TurningAtTheLimitStillShowsTheVolume) {
+    boot();
+    turn(10);
+    advance(2000);
+
+    turn(1);
+
+    EXPECT_EQ(led.current, LedPattern::Volume);
+    EXPECT_EQ(led.shownVolume, 20);
+}
+
+TEST_F(Volume, WithHeadphonesTheRingShowsTheVolumeOutOfTheHeadphoneLimit) {
+    boot();
+    core->handle(HeadphonesPlugged{});
+
+    turn(-1);
+
+    EXPECT_EQ(led.shownVolume, 9);
+    EXPECT_EQ(led.shownMaxVolume, 12);
+}
+
 TEST_F(Volume, PluggingInHeadphonesSwitchesTheSpeakerOffAndClampsToTheHeadphoneLimit) {
     boot();
     turn(8);  // 18

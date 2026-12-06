@@ -21,9 +21,11 @@ public:
     // Headphones plugged in (speaker off, headphone limit) or pulled out.
     void setHeadphones(bool plugged);
 
-private:
+    std::uint8_t volume() const { return volume_; }
+    // The active limit: the speaker's or the headphones' maximum volume.
     std::uint8_t limit() const;
 
+private:
     AudioOutput& audio_;
     VolumeSettings settings_;
     std::uint8_t volume_;
