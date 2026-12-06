@@ -34,6 +34,15 @@ menu "Sanja Box"
             update the box rolls back to the previous image. Only for
             testing the rollback; never ship such an image.
 
+    config SANJA_SPOTIFY_REDIRECT_URI
+        string "Spotify redirect URI (the relay page on GitHub Pages)"
+        default "https://stefan-sbg.github.io/sanja-box/callback/"
+        help
+            Where Spotify sends the Parent after login: the relay page in
+            pages/callback/, published with GitHub Pages. Register exactly
+            this URI in the Spotify developer app. Change it only for a fork
+            that publishes its own relay page.
+
     config SANJA_BATTERY_OFFSET_MV
         int "Battery voltage correction (mV)"
         range -500 500

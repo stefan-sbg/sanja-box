@@ -29,7 +29,9 @@ These defaults live in
 until the Web App sets them. Encoder direction and counts per detent are in
 menuconfig ("Sanja Box").
 A fresh box can be set up from a phone (see
-[First-run setup](#first-run-setup)).
+[First-run setup](#first-run-setup)). A Parent can connect the Child's Spotify Account
+in the Web App (see [Connecting Spotify](#connecting-spotify)); playing
+Spotify Contents comes later.
 
 ## Layout
 
@@ -42,6 +44,7 @@ A fresh box can be set up from a phone (see
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
 | `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto, OTA) and the task that feeds events to the core. |
 | `components/minimp3/` | [minimp3](https://github.com/lieff/minimp3) MP3 decoder (CC0), vendored unchanged. |
+| `pages/` | **Spotify relay page** (ADR 0002), published on GitHub Pages by `.github/workflows/pages.yml`; its logic is tested in `webapp/test/relay.test.js`. |
 | `webapp/` | **Web App** (Preact + Vite, German UI) with the mock box for development (`webapp/mock/`) and its contract tests (`webapp/test/`). |
 | `test/host/` | Host tests (GoogleTest): the Box Core through events and fake ports, and the HTTP API against `api/contract.json`. |
 | `partitions.csv` | 16 MB flash: NVS, two OTA slots (4 MB each), a spare LittleFS partition (unused). |
@@ -195,6 +198,11 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `DELETE /api/session` | logs out |
 | `GET /api/wifi` | `{networks: [{ssid}], state, accessPoint}`; `state` is `not-configured`, `connecting`, `connected` or `failed` |
 | `POST /api/wifi/networks` | `{ssid, password}` saves a network (at most 3; same SSID replaces) and joins |
+| `GET /api/spotify` | `{clientId, connection, redirectUri}`; `connection` is `not-configured`, `not-connected` or `connected` |
+| `PUT /api/spotify/client-id` | `{clientId}` (32 hex digits) sets the Client ID of the Parent's Spotify app; another one disconnects |
+| `POST /api/spotify/authorize` | `{boxUrl?}` (e.g. `http://sanja-box.local`) returns `{url}`, the Spotify authorization page to open |
+| `GET /api/spotify/callback?code&state` | from the relay page, no login: the state authenticates it; redirects to `/?spotify=connected`, `wrong-state`, `denied` or `failed` |
+| `DELETE /api/spotify` | "Trennen": forgets the tokens, keeps the Client ID |
 | `GET /api/cards` | `{cards: [{uid, name, content, missing}]}` in the order they were added; `content` is `{type: "sd-folder", path}`; `missing`: the SD Folder is gone or has no MP3s |
 | `PUT /api/cards/{uid}` | `{name, content}` assigns, renames or reassigns a Card (201 new, 200 changed); new Content discards the Position; at most 100 Cards |
 | `DELETE /api/cards/{uid}` | forgets the Card and its Position |
@@ -209,9 +217,36 @@ The authoritative definition is [api/contract.json](api/contract.json).
 
 Errors are `{error: "<code>"}` with `invalid`, `not-firmware` and `incomplete`
 (400), `wrong-credentials` and `unauthorized` (401), `not-found` (404),
-`already-set-up`, `full` and `restarting` (409), `too-large` (413), `broken`
-(422) and `failed` (500).
+`already-set-up`, `full`, `not-configured` and `restarting` (409),
+`too-large` (413), `broken` (422) and `failed` (500).
 A UID is upper-case hex without separators, e.g. `04A1B2C3D4E580`.
+
+## Connecting Spotify
+
+The Child's Spotify Account is connected with Authorization Code + PKCE
+(ADR 0002). Spotify only redirects to HTTPS, so the redirect URI is a static
+relay page on GitHub Pages that forwards code and state to the box by
+navigating the browser to `http://<box>/api/spotify/callback`. The box puts
+its own address into the state (`<random>.<base64url(origin)>`); the relay
+accepts only `http://*.local` or private IPv4 addresses and otherwise uses
+`http://sanja-box.local`. The box keeps the verifier and the state (single
+use, ten minutes) in RAM and the Client ID and refresh token in NVS.
+
+One-time repository setting: **Settings → Pages → Build and deployment →
+Source: GitHub Actions**. The `Pages` workflow then publishes `pages/` on
+every push to `main` that changes it (or run it by hand), at
+`https://stefan-sbg.github.io/sanja-box/callback/`. A fork changes the URI in
+menuconfig ("Sanja Box" → Spotify redirect URI); the Web App shows the URI
+the box uses.
+
+In the Web App (Spotify section), the guide walks the Parent through it:
+create an app at developer.spotify.com/dashboard (Web API, redirect URI
+exactly as shown, with the trailing slash), add the Child's account under
+"User Management" (development mode, at most 5 users), enter the Client ID,
+tap "Verbinden" and log in with the Child's account. On iPhone the Spotify
+login opens in a browser window apart from the home-screen app; the result
+page there needs no login, and the app refreshes its status when it is
+back in front.
 
 ## Cards
 

@@ -168,3 +168,33 @@ progress {
 section + section {
   margin-top: 1rem;
 }
+
+button.secondary {
+  background: white;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+details {
+  margin: 1rem 0;
+}
+
+summary {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.guide li {
+  margin-bottom: 0.6rem;
+}
+
+code.copy {
+  display: block;
+  margin: 0.3rem 0;
+  padding: 0.4rem;
+  background: #eef2f0;
+  border-radius: 6px;
+  word-break: break-all;
+  user-select: all;
+  -webkit-user-select: all;
+}

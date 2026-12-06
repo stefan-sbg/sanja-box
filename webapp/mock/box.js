@@ -21,6 +21,9 @@ function firmwareVersion(bytes) {
   };
   return text(32 + 48) === 'sanja-box' ? text(32 + 16) : null;
 }
+export const SPOTIFY_REDIRECT_URI = 'https://stefan-sbg.github.io/sanja-box/callback/';
+const SPOTIFY_SCOPES =
+  'user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative';
 const MAX_CARDS = 100;
 const LEARNING_MS = 5 * 60 * 1000;
 const EXPORT_FORMAT = 'sanja-box-cards';
@@ -51,6 +54,16 @@ const validAccount = (name, password) =>
   name.length >= 1 && name.length <= 32 && password.length >= 8 && password.length <= 64;
 const validNetwork = (ssid, password) =>
   ssid.length >= 1 && ssid.length <= 32 && (password.length === 0 || (password.length >= 8 && password.length <= 63));
+const validClientId = (clientId) => /^[0-9a-fA-F]{32}$/.test(clientId);
+// A plain http origin the relay page can return to, as the Box Core accepts it.
+const validBoxUrl = (url) => url.length <= 64 && /^http:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/.test(url);
+const base64Url = (text) => Buffer.from(text).toString('base64url');
+const redirect = (location) => ({ status: 302, location });
+
+function queryParam(path, name) {
+  const query = path.includes('?') ? path.slice(path.indexOf('?') + 1) : '';
+  return new URLSearchParams(query).get(name) ?? '';
+}
 
 const byteLength = (text) => new TextEncoder().encode(text).length;
 const fileNameOrder = (a, b) => a.localeCompare(b, 'de', { numeric: true, sensitivity: 'base' });
@@ -95,6 +108,14 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
   let nextToken = 1;
   let version = MOCK_FIRMWARE_VERSION;
   let installed = null; // version of an uploaded image waiting for the restart
+  const spotify = { clientId: '', connected: false, pending: null }; // pending: { state }
+
+  const spotifyStatus = () =>
+    json(200, {
+      clientId: spotify.clientId,
+      connection: spotify.connected ? 'connected' : spotify.clientId ? 'not-connected' : 'not-configured',
+      redirectUri: SPOTIFY_REDIRECT_URI,
+    });
   const cards = []; // { uid, name, content }, in the order they were added
   let learning = { state: 'off' }; // and uid, name when placed; since
   let learningSince = 0;
@@ -134,6 +155,17 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       accounts.push({ name: input.name, password: input.password });
       return startSession(201, input.name);
     },
+    // From the relay page, often without the session cookie: the single-use
+    // state authenticates it. Every code is accepted except "ungueltig".
+    'GET /api/spotify/callback': ({ path }) => {
+      const state = queryParam(path, 'state');
+      if (!spotify.pending || !state || state !== spotify.pending.state) return redirect('/?spotify=wrong-state');
+      spotify.pending = null;
+      if (queryParam(path, 'error') || !queryParam(path, 'code')) return redirect('/?spotify=denied');
+      if (queryParam(path, 'code') === 'ungueltig') return redirect('/?spotify=failed');
+      spotify.connected = true;
+      return redirect('/?spotify=connected');
+    },
   };
 
   // Routes that need a session.
@@ -164,6 +196,41 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       if (uploaded === null) return error(400, 'not-firmware');
       installed = uploaded;
       return json(202, { version: uploaded });
+    },
+    'GET /api/spotify': () => spotifyStatus(),
+    'DELETE /api/spotify': () => {
+      spotify.connected = false;
+      spotify.pending = null;
+      return { status: 204 };
+    },
+    'PUT /api/spotify/client-id': ({ body }) => {
+      const input = parseObject(body);
+      if (!input || !isString(input.clientId) || !validClientId(input.clientId)) return error(400, 'invalid');
+      if (input.clientId !== spotify.clientId) {
+        spotify.clientId = input.clientId;
+        spotify.connected = false;
+        spotify.pending = null;
+      }
+      return spotifyStatus();
+    },
+    'POST /api/spotify/authorize': ({ body }) => {
+      const input = parseObject(body);
+      if (!input || (input.boxUrl !== undefined && !isString(input.boxUrl))) return error(400, 'invalid');
+      if (!spotify.clientId) return error(409, 'not-configured');
+      const boxUrl = input.boxUrl ?? '';
+      if (boxUrl && !validBoxUrl(boxUrl)) return error(400, 'invalid');
+      const state = `mock${nextToken++}${boxUrl ? `.${base64Url(boxUrl)}` : ''}`;
+      spotify.pending = { state };
+      const query = new URLSearchParams({
+        response_type: 'code',
+        client_id: spotify.clientId,
+        redirect_uri: SPOTIFY_REDIRECT_URI,
+        code_challenge_method: 'S256',
+        code_challenge: 'mock-challenge',
+        state,
+        scope: SPOTIFY_SCOPES,
+      });
+      return json(200, { url: `https://accounts.spotify.com/authorize?${query}` });
     },
     'GET /api/cards': () => json(200, { cards: cards.map(cardStatus) }),
     'GET /api/cards/learning': () => json(200, learningNow()),
@@ -233,7 +300,7 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
   };
 
   return {
-    // request: { method, path, cookie, body } -> { status, body?, setCookie? }
+    // request: { method, path, cookie, body } -> { status, body?, setCookie?, location? }
     handle({ method, path, cookie, body }) {
       const bare = path.split('?')[0];
       let key = `${method} ${bare}`;
@@ -247,10 +314,10 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
       }
       const token = sessionToken(cookie);
       const parent = sessions.get(token);
-      if (publicRoutes[key]) return publicRoutes[key]({ token, parent, body });
+      if (publicRoutes[key]) return publicRoutes[key]({ token, parent, body, path });
       if (!loginRoutes[key]) return error(404, 'not-found');
       if (parent === undefined) return error(401, 'unauthorized');
-      return loginRoutes[key]({ token, parent, body, segment });
+      return loginRoutes[key]({ token, parent, body, path, segment });
     },
 
     // Something the hardware reports, as named in the contract's boxEvent.

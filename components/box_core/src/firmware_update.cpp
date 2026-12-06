@@ -1,8 +1,8 @@
 #include "box_core/firmware_update.hpp"
 
 #include <algorithm>
-#include <array>
 #include <iterator>
+#include <vector>
 
 namespace sanja {
 
@@ -45,7 +45,8 @@ InstallResult FirmwareUpdate::install(std::size_t imageSize, ByteSource& source)
     if (imageSize > slot_.capacity()) return {InstallOutcome::TooLarge, ""};
 
     // Read the header first: a file that is not our firmware never touches the slot.
-    std::array<std::uint8_t, kChunk> buffer{};
+    // On the heap: the web server task's stack is tight.
+    std::vector<std::uint8_t> buffer(kChunk);
     std::size_t filled = 0;
     while (imageSize >= kHeaderSize && filled < kHeaderSize) {
         const int n = source.read(buffer.data() + filled, kHeaderSize - filled);

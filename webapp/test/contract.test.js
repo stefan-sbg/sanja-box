@@ -58,6 +58,7 @@ for (const scenario of contract.scenarios) {
   test(scenario.name, () => {
     const box = createMockBox({ sd: scenario.sd });
     let sessionToken = '';
+    let authorizationState = ''; // of the last authorization URL, for '{state}'
 
     scenario.steps.forEach((step, index) => {
       if (step.boxEvent) {
@@ -74,15 +75,21 @@ for (const scenario of contract.scenarios) {
       if ('body' in request) body = JSON.stringify(request.body);
       if ('firmwareImage' in request) body = firmwareImage(request.firmwareImage);
 
-      const actual = box.handle({ method: request.method, path: request.path, cookie, body });
+      const path = request.path.replace('{state}', authorizationState);
+      const actual = box.handle({ method: request.method, path, cookie, body });
 
       assert.equal(actual.status, expected.status, `${label}: status`);
       if ('body' in expected) {
         const why = mismatch(expected.body, actual.body, 'body');
         assert.equal(why, null, `${label}: ${why}`);
+        if (typeof actual.body?.url === 'string') {
+          authorizationState = /[?&]state=([^&]*)/.exec(actual.body.url)?.[1] ?? '';
+        }
       } else {
         assert.equal(actual.body, undefined, `${label}: expected no body`);
       }
+
+      assert.equal(actual.location, expected.location, `${label}: Location`);
 
       if (expected.session === 'set') {
         const token = sessionCookieValue(actual.setCookie);
