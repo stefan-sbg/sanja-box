@@ -1,0 +1,1659 @@
+{
+  "about": [
+    "HTTP API contract of the Sanja Box: the one definition both the box (components/http_api, checked by test/host/api_contract_test.cpp) and the mock server (webapp/mock, checked by webapp/test/contract.test.js) must satisfy.",
+    "Spotify: the box talks to a fake Spotify accounts service that accepts every authorization code except 'ungueltig', which Spotify rejects.",
+    "Every scenario starts on a fresh box: no Parent Account, no Wi-Fi network, setup access point open.",
+    "scenario.sd (optional): the SD card's folders and their files, e.g. {\"/Bobo\": [\"01.mp3\"]}; their parent folders exist too. Without it the SD card is empty.",
+    "A step either sends a request or delivers a boxEvent (something the hardware reports, e.g. networkConnected; cardPlaced carries the Card's uid; batteryMeasured carries the cell voltage in millivolts).",
+    "request.session: omitted = send the session cookie from the last response that set one; 'none' = send no cookie; 'invalid' = send a made-up token.",
+    "request.body is sent as JSON; request.rawBody is sent as is; request.firmwareImage {project, version, size} sends size bytes that look like an ESP-IDF app image of that project and version (see test/host/firmware_image.hpp and webapp/test/firmware-image.js). The box's OTA slots hold 4194304 bytes (0x400000, partitions.csv).",
+    "response.session: 'set' = Set-Cookie with a new session token valid for a year; 'cleared' = Set-Cookie that deletes the session; omitted = no Set-Cookie.",
+    "response.body: omitted = no body. Objects must have exactly the listed keys. '$string', '$boolean' and '$number' match any value of that type.",
+    "boxEvent sdCardFull: the SD card has no free space left; on a fresh box it has plenty.",
+    "request.path: '{state}' is replaced by the state parameter of the authorization URL (body.url) in the last response that had one.",
+    "response.location: the Location header of a redirect; omitted = none.",
+    "response.authorizationUrl {base, query}: body.url split at '?': the part before it equals base, and its query parameters, percent-decoded ('+' = space), match query like a body.",
+    "status.battery is null until the box has measured its battery, then {percent}. boxEvent batteryMeasured carries the cell's millivolts."
+  ],
+  "scenarios": [
+    {
+      "name": "A fresh box is in first run",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/session" },
+          "response": { "status": 200, "body": { "firstRun": true, "loggedIn": false } }
+        }
+      ]
+    },
+    {
+      "name": "First run creates the first Parent Account and logs it in",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/session" },
+          "response": { "status": 200, "body": { "firstRun": false, "loggedIn": true, "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/session", "session": "none" },
+          "response": { "status": 200, "body": { "firstRun": false, "loggedIn": false } }
+        }
+      ]
+    },
+    {
+      "name": "First run can only happen once",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "session": "none", "body": { "name": "Fremder", "password": "uebernahme1" } },
+          "response": { "status": 409, "body": { "error": "already-set-up" } }
+        }
+      ]
+    },
+    {
+      "name": "First run rejects a short password or malformed input",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "kurz" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "rawBody": "{nicht json" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/session" },
+          "response": { "status": 200, "body": { "firstRun": true, "loggedIn": false } }
+        }
+      ]
+    },
+    {
+      "name": "A Parent logs in and out",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session", "session": "none", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 200, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/session" },
+          "response": { "status": 204, "session": "cleared" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/session" },
+          "response": { "status": 200, "body": { "firstRun": false, "loggedIn": false } }
+        }
+      ]
+    },
+    {
+      "name": "Login with a wrong password is rejected",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session", "session": "none", "body": { "name": "Mama", "password": "falsch123" } },
+          "response": { "status": 401, "body": { "error": "wrong-credentials" } }
+        }
+      ]
+    },
+    {
+      "name": "Without a login, API calls are rejected, also during first run",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/wifi", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "session": "none", "body": { "ssid": "Zuhause", "password": "wlanpass1" } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/session", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi", "session": "invalid" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "A fresh box shows its setup access point and no networks",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [], "state": "not-configured", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "The Parent enters the home Wi-Fi and the box joins it",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "wlanpass1" } },
+          "response": { "status": 201, "body": { "ssid": "Zuhause" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }], "state": "connecting", "accessPoint": true } }
+        },
+        { "boxEvent": "networkConnected" },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }], "state": "connected", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "A wrong Wi-Fi password shows as failed and can be corrected",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "vertippt1" } },
+          "response": { "status": 201, "body": { "ssid": "Zuhause" } }
+        },
+        { "boxEvent": "networkConnectFailed" },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }], "state": "failed", "accessPoint": true } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "richtig12" } },
+          "response": { "status": 201, "body": { "ssid": "Zuhause" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }], "state": "connecting", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "Wi-Fi input is validated and at most three networks are saved",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "", "password": "wlanpass1" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "kurz" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "wlanpass1" } },
+          "response": { "status": 201, "body": { "ssid": "Zuhause" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Oma", "password": "" } },
+          "response": { "status": 201, "body": { "ssid": "Oma" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Ferienhaus", "password": "wlanpass3" } },
+          "response": { "status": 201, "body": { "ssid": "Ferienhaus" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Nachbar", "password": "wlanpass4" } },
+          "response": { "status": 409, "body": { "error": "full" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }, { "ssid": "Oma" }, { "ssid": "Ferienhaus" }], "state": "connecting", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "Deleting a saved network makes room for another",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "wlanpass1" } },
+          "response": { "status": 201, "body": { "ssid": "Zuhause" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Oma Netz", "password": "" } },
+          "response": { "status": 201, "body": { "ssid": "Oma Netz" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Ferienhaus", "password": "wlanpass3" } },
+          "response": { "status": 201, "body": { "ssid": "Ferienhaus" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/wifi/networks/Oma%20Netz" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Nachbar", "password": "wlanpass4" } },
+          "response": { "status": 201, "body": { "ssid": "Nachbar" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Zuhause" }, { "ssid": "Ferienhaus" }, { "ssid": "Nachbar" }], "state": "connecting", "accessPoint": true } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/wifi/networks/Oma%20Netz" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        }
+      ]
+    },
+    {
+      "name": "Deleting the connected network moves the box to another, deleting the last opens the setup access point",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Zuhause", "password": "wlanpass1" } },
+          "response": { "status": 201, "body": { "ssid": "Zuhause" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/wifi/networks", "body": { "ssid": "Oma", "password": "wlanpass2" } },
+          "response": { "status": 201, "body": { "ssid": "Oma" } }
+        },
+        { "boxEvent": "networkConnected" },
+        {
+          "request": { "method": "DELETE", "path": "/api/wifi/networks/Zuhause" },
+          "response": { "status": 204 }
+        },
+        { "boxEvent": "networkDisconnected" },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [{ "ssid": "Oma" }], "state": "connecting", "accessPoint": true } }
+        },
+        { "boxEvent": "networkConnected" },
+        {
+          "request": { "method": "DELETE", "path": "/api/wifi/networks/Oma" },
+          "response": { "status": 204 }
+        },
+        { "boxEvent": "networkDisconnected" },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [], "state": "not-configured", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "Without a login, the Cards and SD resources are rejected",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/cards", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/learning", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "session": "none", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/cards/04112233445566", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/export", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/import", "session": "none", "body": { "format": "sanja-box-cards", "version": 1, "cards": [] } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "The SD Folders to pick from are the folders with MP3 files",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders" },
+          "response": { "status": 200, "body": { "folders": [{ "path": "/Bobo" }, { "path": "/Hörspiele/Sams" }] } }
+        }
+      ]
+    },
+    {
+      "name": "A Card placed while learning is assigned a name and an SD Folder",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [] } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "off" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "waiting" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "waiting" } }
+        },
+        { "boxEvent": "cardPlaced", "uid": "04112233445566" },
+        {
+          "request": { "method": "GET", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "placed", "uid": "04112233445566", "name": null } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "off" } }
+        },
+        { "boxEvent": "cardRemoved" },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [{ "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false }] } }
+        }
+      ]
+    },
+    {
+      "name": "A known Card placed while learning shows its name, and learning can be stopped",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "waiting" } }
+        },
+        { "boxEvent": "cardPlaced", "uid": "04112233445566" },
+        {
+          "request": { "method": "GET", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "placed", "uid": "04112233445566", "name": "Bobo" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/cards/learning" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/learning" },
+          "response": { "status": 200, "body": { "state": "off" } }
+        }
+      ]
+    },
+    {
+      "name": "A Card is renamed, reassigned and deleted",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/deadbeef", "body": { "name": "Sams", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" } } },
+          "response": { "status": 201, "body": { "uid": "DEADBEEF", "name": "Sams", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" }, "missing": false } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo Siebenschläfer", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 200, "body": { "uid": "04112233445566", "name": "Bobo Siebenschläfer", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Sams 2", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" } } },
+          "response": { "status": 200, "body": { "uid": "04112233445566", "name": "Sams 2", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" }, "missing": false } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/cards/DEADBEEF" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [{ "uid": "04112233445566", "name": "Sams 2", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" }, "missing": false }] } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/cards/DEADBEEF" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        }
+      ]
+    },
+    {
+      "name": "A Card whose SD Folder is gone is marked missing",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Weg", "content": { "type": "sd-folder", "path": "/Gibtsnicht" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Weg", "content": { "type": "sd-folder", "path": "/Gibtsnicht" }, "missing": true } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/DEADBEEF", "body": { "name": "Leer", "content": { "type": "sd-folder", "path": "/Leer" } } },
+          "response": { "status": 201, "body": { "uid": "DEADBEEF", "name": "Leer", "content": { "type": "sd-folder", "path": "/Leer" }, "missing": true } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [{ "uid": "04112233445566", "name": "Weg", "content": { "type": "sd-folder", "path": "/Gibtsnicht" }, "missing": true }, { "uid": "DEADBEEF", "name": "Leer", "content": { "type": "sd-folder", "path": "/Leer" }, "missing": true }] } }
+        }
+      ]
+    },
+    {
+      "name": "Card input is validated",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "Bobo" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "kassette", "path": "/Bobo" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "rawBody": "{nicht json" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/cards/xyz" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [] } }
+        }
+      ]
+    },
+    {
+      "name": "All Cards are exported to a file",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/DEADBEEF", "body": { "name": "Weg", "content": { "type": "sd-folder", "path": "/Gibtsnicht" } } },
+          "response": { "status": 201, "body": { "uid": "DEADBEEF", "name": "Weg", "content": { "type": "sd-folder", "path": "/Gibtsnicht" }, "missing": true } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/export" },
+          "response": { "status": 200, "body": { "format": "sanja-box-cards", "version": 1, "cards": [{ "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } }, { "uid": "DEADBEEF", "name": "Weg", "content": { "type": "sd-folder", "path": "/Gibtsnicht" } }] } }
+        }
+      ]
+    },
+    {
+      "name": "Importing an export on a reset box restores its Cards",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/DEADBEEF", "body": { "name": "Alt", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "DEADBEEF", "name": "Alt", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/import", "body": { "format": "sanja-box-cards", "version": 1, "cards": [{ "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } }, { "uid": "DEADBEEF", "name": "Sams", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" } }] } },
+          "response": { "status": 200, "body": { "imported": 2 } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [{ "uid": "DEADBEEF", "name": "Sams", "content": { "type": "sd-folder", "path": "/Hörspiele/Sams" }, "missing": false }, { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false }] } }
+        }
+      ]
+    },
+    {
+      "name": "An import with an invalid Card changes nothing",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"], "/Hörspiele/Sams": ["Sams 1.mp3"], "/Leer": [] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/import", "body": { "format": "sanja-box-cards", "version": 1, "cards": [{ "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } }, { "uid": "DEADBEEF", "name": "", "content": { "type": "sd-folder", "path": "/Bobo" } }] } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/import", "body": { "format": "sanja-box-cards", "version": 1 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/cards/import", "rawBody": "[]" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [] } }
+        }
+      ]
+    },
+    {
+      "name": "Spotify calls need a login, except the callback from the relay page",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/spotify", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "session": "none", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "session": "none", "body": {} },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/spotify", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state=ausgedacht", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=wrong-state" }
+        }
+      ]
+    },
+    {
+      "name": "A fresh box has no Spotify Client ID and shows the redirect URI to register",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "", "connection": "not-configured", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "The Spotify Client ID is validated",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "zu-kurz" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": {} },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "Connecting needs a Client ID and a plain box URL",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 409, "body": { "error": "not-configured" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "https://boese.example/weg" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": {} },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        }
+      ]
+    },
+    {
+      "name": "The Parent connects the Child's Spotify Account through the relay page",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "The authorization URL asks Spotify for playback and playlists, with PKCE and the registered redirect URI",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": {} },
+          "response": {
+            "status": 200,
+            "body": { "url": "$string" },
+            "authorizationUrl": {
+              "base": "https://accounts.spotify.com/authorize",
+              "query": {
+                "response_type": "code",
+                "client_id": "0123456789abcdef0123456789abcdef",
+                "redirect_uri": "https://stefan-sbg.github.io/sanja-box/callback/",
+                "code_challenge_method": "S256",
+                "code_challenge": "$string",
+                "state": "$string",
+                "scope": "user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "A callback whose state does not match is rejected",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state=ausgedacht", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=wrong-state" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=wrong-state" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "The state of a callback can be used only once",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=def&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=wrong-state" }
+        }
+      ]
+    },
+    {
+      "name": "Cancelling at Spotify or a rejected code does not connect",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?error=access_denied&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=denied" }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=ungueltig&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=failed" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "Trennen removes the connection and keeps the Client ID",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/spotify" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "Another Client ID disconnects the Spotify Account",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "fedcba9876543210fedcba9876543210" } },
+          "response": { "status": 200, "body": { "clientId": "fedcba9876543210fedcba9876543210", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify" },
+          "response": { "status": 200, "body": { "clientId": "fedcba9876543210fedcba9876543210", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        }
+      ]
+    },
+    {
+      "name": "A fresh box shows the default settings and no battery level yet",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/settings" },
+          "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "batteryPercent": null } }
+        }
+      ]
+    },
+    {
+      "name": "A Parent changes the settings",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "ledBrightness": 30, "autoOffMinutes": 0 } },
+          "response": { "status": 200, "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "maxVolume": 30, "ledBrightness": 30, "autoOffMinutes": 0, "batteryPercent": null } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/settings" },
+          "response": { "status": 200, "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "maxVolume": 30, "ledBrightness": 30, "autoOffMinutes": 0, "batteryPercent": null } }
+        }
+      ]
+    },
+    {
+      "name": "The volume limits go up to the box's maximum volume",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 30, "speakerMaxVolume": 30, "headphoneMaxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 240 } },
+          "response": { "status": 200, "body": { "startVolume": 30, "speakerMaxVolume": 30, "headphoneMaxVolume": 30, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 240, "batteryPercent": null } }
+        }
+      ]
+    },
+    {
+      "name": "Invalid settings are rejected and change nothing",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 18, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 31, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 0, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 0, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 101, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 241 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12.5, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": "12", "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100 } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "rawBody": "{nicht json" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/settings" },
+          "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "batteryPercent": null } }
+        }
+      ]
+    },
+    {
+      "name": "The settings show the battery level once the box has measured it",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        { "boxEvent": "batteryMeasured", "millivolts": 3270 },
+        {
+          "request": { "method": "GET", "path": "/api/settings" },
+          "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "batteryPercent": "$number" } }
+        }
+      ]
+    },
+    {
+      "name": "Without a login, the settings are not shown or changed",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/settings", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/settings", "session": "none", "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "ledBrightness": 30, "autoOffMinutes": 0 } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "Firmware update needs a login",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/firmware", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/firmware", "session": "none", "firmwareImage": { "project": "sanja-box", "version": "9.9.9", "size": 3000 } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "A Parent installs a firmware image and the box restarts into it",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/firmware" },
+          "response": { "status": 200, "body": { "version": "$string" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/firmware", "firmwareImage": { "project": "sanja-box", "version": "9.9.9", "size": 3000 } },
+          "response": { "status": 202, "body": { "version": "9.9.9" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/firmware", "firmwareImage": { "project": "sanja-box", "version": "9.9.10", "size": 3000 } },
+          "response": { "status": 409, "body": { "error": "restarting" } }
+        }
+      ]
+    },
+    {
+      "name": "Firmware update rejects files that are not firmware of this box",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/firmware", "firmwareImage": { "project": "anderes-projekt", "version": "1.0.0", "size": 3000 } },
+          "response": { "status": 400, "body": { "error": "not-firmware" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/firmware", "rawBody": "Das ist kein Firmware-Abbild, sondern ein Text." },
+          "response": { "status": 400, "body": { "error": "not-firmware" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/firmware", "firmwareImage": { "project": "sanja-box", "version": "9.9.9", "size": 4194305 } },
+          "response": { "status": 413, "body": { "error": "too-large" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/firmware" },
+          "response": { "status": 200, "body": { "version": "$string" } }
+        }
+      ]
+    },
+    {
+      "name": "A logged-in Parent adds the second Parent Account with the same rights",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/parents" },
+          "response": { "status": 200, "body": { "parents": [{ "name": "Mama" }] } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 201, "body": { "name": "Papa" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session", "session": "none", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 200, "session": "set", "body": { "parent": "Papa" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/parents" },
+          "response": { "status": 200, "body": { "parents": [{ "name": "Mama" }, { "name": "Papa" }] } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/wifi" },
+          "response": { "status": 200, "body": { "networks": [], "state": "not-configured", "accessPoint": true } }
+        }
+      ]
+    },
+    {
+      "name": "The box has at most two Parent Accounts, each with its own name",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Mama", "password": "anderes12" } },
+          "response": { "status": 409, "body": { "error": "name-taken" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Papa", "password": "kurz" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "rawBody": "{nicht json" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 201, "body": { "name": "Papa" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Oma", "password": "omapass12" } },
+          "response": { "status": 409, "body": { "error": "full" } }
+        }
+      ]
+    },
+    {
+      "name": "Parent Accounts and the status need a login",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/parents", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "session": "none", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/status", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "A Parent deletes the other Parent Account, which cannot log in any more",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 201, "body": { "name": "Papa" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session", "session": "none", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 200, "session": "set", "body": { "parent": "Papa" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/parents/Mama" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/parents" },
+          "response": { "status": 200, "body": { "parents": [{ "name": "Papa" }] } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session", "session": "none", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 401, "body": { "error": "wrong-credentials" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/parents/Oma" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        }
+      ]
+    },
+    {
+      "name": "Deleting one's own Parent Account logs out at once",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/parents", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 201, "body": { "name": "Papa" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session", "session": "none", "body": { "name": "Papa", "password": "papapass1" } },
+          "response": { "status": 200, "session": "set", "body": { "parent": "Papa" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/parents/Papa" },
+          "response": { "status": 204, "session": "cleared" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/session" },
+          "response": { "status": 200, "body": { "firstRun": false, "loggedIn": false } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/parents" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "The last Parent Account cannot be deleted",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/parents/Mama" },
+          "response": { "status": 409, "body": { "error": "last-parent" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/session" },
+          "response": { "status": 200, "body": { "firstRun": false, "loggedIn": true, "parent": "Mama" } }
+        }
+      ]
+    },
+    {
+      "name": "Deleting networks and Parent Accounts needs a login",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/parents/Mama", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/wifi/networks/Zuhause", "session": "invalid" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "Jetzt shows the Card and track that play",
+      "sd": { "/Bobo": ["01 Anfang.mp3", "02 Ende.mp3"] },
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/status" },
+          "response": { "status": 200, "body": { "state": "stopped", "card": null, "track": null, "battery": null } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        { "boxEvent": "cardPlaced", "uid": "04112233445566" },
+        {
+          "request": { "method": "GET", "path": "/api/status" },
+          "response": { "status": 200, "body": { "state": "playing", "card": { "name": "Bobo" }, "track": { "name": "01 Anfang.mp3", "number": 1, "count": 2, "elapsedMs": "$number", "durationMs": "$number" }, "battery": null } }
+        },
+        { "boxEvent": "cardRemoved" },
+        {
+          "request": { "method": "GET", "path": "/api/status" },
+          "response": { "status": 200, "body": { "state": "paused", "card": { "name": "Bobo" }, "track": { "name": "01 Anfang.mp3", "number": 1, "count": 2, "elapsedMs": "$number", "durationMs": "$number" }, "battery": null } }
+        }
+      ]
+    },
+    {
+      "name": "Jetzt shows the battery level once the box has measured it",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/status" },
+          "response": { "status": 200, "body": { "state": "stopped", "card": null, "track": null, "battery": null } }
+        },
+        { "boxEvent": "batteryMeasured", "millivolts": 3300 },
+        {
+          "request": { "method": "GET", "path": "/api/status" },
+          "response": { "status": 200, "body": { "state": "stopped", "card": null, "track": null, "battery": { "percent": "$number" } } }
+        }
+      ]
+    },
+    {
+      "name": "A fresh SD card has no SD Folders",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd" },
+          "response": { "status": 200, "body": { "folders": [], "freeBytes": "$number" } }
+        }
+      ]
+    },
+    {
+      "name": "A Parent creates an SD Folder and uploads an album, one request per file",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bobo Siebenschläfer" } },
+          "response": { "status": 201, "body": { "name": "Bobo Siebenschläfer" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo%20Siebenschl%C3%A4fer/files/10%20Zehn.mp3", "rawBody": "ID3 zehn" },
+          "response": { "status": 201, "body": { "name": "10 Zehn.mp3" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo%20Siebenschl%C3%A4fer/files/2%20Zwei.mp3", "rawBody": "ID3 zwei" },
+          "response": { "status": 201, "body": { "name": "2 Zwei.mp3" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo%20Siebenschl%C3%A4fer/files/1%20Eins.mp3", "rawBody": "ID3 eins" },
+          "response": { "status": 201, "body": { "name": "1 Eins.mp3" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders/Bobo%20Siebenschl%C3%A4fer" },
+          "response": { "status": 200, "body": { "name": "Bobo Siebenschläfer", "files": [{ "name": "1 Eins.mp3" }, { "name": "2 Zwei.mp3" }, { "name": "10 Zehn.mp3" }] } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Anna" } },
+          "response": { "status": 201, "body": { "name": "Anna" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd" },
+          "response": { "status": 200, "body": { "folders": [{ "name": "Anna", "tracks": 0 }, { "name": "Bobo Siebenschläfer", "tracks": 3 }], "freeBytes": "$number" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders" },
+          "response": { "status": 200, "body": { "folders": [{ "path": "/Bobo Siebenschläfer" }] } }
+        }
+      ]
+    },
+    {
+      "name": "A Card whose SD Folder is deleted shows as missing its Content",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bobo" } },
+          "response": { "status": 201, "body": { "name": "Bobo" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/01.mp3", "rawBody": "ID3 eins" },
+          "response": { "status": 201, "body": { "name": "01.mp3" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [{ "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": true }] } }
+        }
+      ]
+    },
+    {
+      "name": "SD Folder names are validated and unique",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "../Bobo" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": ".versteckt" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bo:bo" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "ordner": "Bobo" } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bobo" } },
+          "response": { "status": 201, "body": { "name": "Bobo" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "BOBO" } },
+          "response": { "status": 409, "body": { "error": "exists" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd" },
+          "response": { "status": 200, "body": { "folders": [{ "name": "Bobo", "tracks": 0 }], "freeBytes": "$number" } }
+        }
+      ]
+    },
+    {
+      "name": "Only new MP3 files can be uploaded, into existing SD Folders",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bobo" } },
+          "response": { "status": 201, "body": { "name": "Bobo" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/cover.jpg", "rawBody": "JPEG" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/..%2F01.mp3", "rawBody": "ID3" },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Pippi/files/01.mp3", "rawBody": "ID3" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/01.mp3", "rawBody": "ID3" },
+          "response": { "status": 201, "body": { "name": "01.mp3" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/01.MP3", "rawBody": "ID3 nochmal" },
+          "response": { "status": 409, "body": { "error": "exists" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders/Bobo" },
+          "response": { "status": 200, "body": { "name": "Bobo", "files": [{ "name": "01.mp3" }] } }
+        }
+      ]
+    },
+    {
+      "name": "An upload larger than the free space is rejected",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bobo" } },
+          "response": { "status": 201, "body": { "name": "Bobo" } }
+        },
+        { "boxEvent": "sdCardFull" },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/01.mp3", "rawBody": "ID3" },
+          "response": { "status": 507, "body": { "error": "no-space" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd" },
+          "response": { "status": 200, "body": { "folders": [{ "name": "Bobo", "tracks": 0 }], "freeBytes": 0 } }
+        }
+      ]
+    },
+    {
+      "name": "A Parent deletes a file and an SD Folder",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "body": { "name": "Bobo" } },
+          "response": { "status": 201, "body": { "name": "Bobo" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/01.mp3", "rawBody": "ID3 eins" },
+          "response": { "status": 201, "body": { "name": "01.mp3" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/02.mp3", "rawBody": "ID3 zwei" },
+          "response": { "status": 201, "body": { "name": "02.mp3" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo/files/01.mp3" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo/files/01.mp3" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders/Bobo" },
+          "response": { "status": 200, "body": { "name": "Bobo", "files": [{ "name": "02.mp3" }] } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo" },
+          "response": { "status": 204 }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders/Bobo" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd" },
+          "response": { "status": 200, "body": { "folders": [], "freeBytes": "$number" } }
+        }
+      ]
+    },
+    {
+      "name": "SD Folders need a login",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/sd/folders", "session": "none", "body": { "name": "Bobo" } },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/sd/folders/Bobo", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/sd/folders/Bobo/files/01.mp3", "session": "none", "rawBody": "ID3" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "DELETE", "path": "/api/sd/folders/Bobo/files/01.mp3", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        }
+      ]
+    },
+    {
+      "name": "A Card is assigned a Spotify Context with its name",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" } } },
+          "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" }, "missing": false } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/DEADBEEF", "body": { "name": "Sams", "content": { "type": "spotify", "uri": "spotify:show:5CfCWKI5pZ28U0uOzXkDHe" } } },
+          "response": { "status": 201, "body": { "uid": "DEADBEEF", "name": "Sams", "content": { "type": "spotify", "uri": "spotify:show:5CfCWKI5pZ28U0uOzXkDHe", "name": "" }, "missing": false } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [{ "uid": "04112233445566", "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" }, "missing": false }, { "uid": "DEADBEEF", "name": "Sams", "content": { "type": "spotify", "uri": "spotify:show:5CfCWKI5pZ28U0uOzXkDHe", "name": "" }, "missing": false }] } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards/export" },
+          "response": { "status": 200, "body": { "format": "sanja-box-cards", "version": 1, "cards": [{ "uid": "04112233445566", "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" } }, { "uid": "DEADBEEF", "name": "Sams", "content": { "type": "spotify", "uri": "spotify:show:5CfCWKI5pZ28U0uOzXkDHe", "name": "" } }] } }
+        }
+      ]
+    },
+    {
+      "name": "Only Spotify playlists, albums and shows can be assigned, as spotify: URIs",
+      "steps": [
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Lied", "content": { "type": "spotify", "uri": "spotify:track:4aawyAB9vmqN3uQ7FjRGTy" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Lieder", "content": { "type": "spotify", "uri": "https://open.spotify.com/playlist/37i9dQZF1DX0XUsuxWHRQd" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Lieder", "content": { "type": "spotify" } } },
+          "response": { "status": 400, "body": { "error": "invalid" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/cards" },
+          "response": { "status": 200, "body": { "cards": [] } }
+        }
+      ]
+    },
+    {
+      "name": "The Web App gets a Spotify access token to look up Context names",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/spotify/token", "session": "none" },
+          "response": { "status": 401, "body": { "error": "unauthorized" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } },
+          "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/token" },
+          "response": { "status": 409, "body": { "error": "not-connected" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } },
+          "response": { "status": 200, "body": { "clientId": "0123456789abcdef0123456789abcdef", "connection": "not-connected", "redirectUri": "https://stefan-sbg.github.io/sanja-box/callback/" } }
+        },
+        {
+          "request": { "method": "POST", "path": "/api/spotify/authorize", "body": { "boxUrl": "http://sanja-box.local" } },
+          "response": { "status": 200, "body": { "url": "$string" } }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state={state}", "session": "none" },
+          "response": { "status": 302, "location": "/?spotify=connected" }
+        },
+        {
+          "request": { "method": "GET", "path": "/api/spotify/token" },
+          "response": { "status": 200, "body": { "accessToken": "$string" } }
+        }
+      ]
+    },
+    {
+      "name": "Unknown API paths are not found",
+      "steps": [
+        {
+          "request": { "method": "GET", "path": "/api/gibtsnicht", "session": "none" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        },
+        {
+          "request": { "method": "PUT", "path": "/api/session", "session": "none" },
+          "response": { "status": 404, "body": { "error": "not-found" } }
+        }
+      ]
+    }
+  ]
+}

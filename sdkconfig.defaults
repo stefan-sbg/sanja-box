@@ -1,0 +1,47 @@
+# ESP32-WROVER-E: 16 MB flash, 8 MB PSRAM
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_USE_MALLOC=y
+
+# Two OTA slots, NVS and a spare LittleFS partition (partitions.csv)
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# A new image must confirm itself after boot, otherwise it rolls back
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# SD card: FAT32 with long, UTF-8 file names (German umlauts)
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=255
+CONFIG_FATFS_API_ENCODING_UTF_8=y
+CONFIG_FATFS_CODEPAGE_850=y
+CONFIG_FATFS_VFS_FSTAT_BLKSIZE=4096
+# Web server: phones send long headers (cookies) and open many connections,
+# especially for captive-portal probes on the setup access point.
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+# SD file names arrive percent-encoded in the path (umlauts take 6 bytes each).
+CONFIG_HTTPD_MAX_URI_LEN=1024
+CONFIG_LWIP_MAX_SOCKETS=16
+# Spotify token requests over TLS check the server against the built-in
+# certificate bundle.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+
+# Spotify Connect receiver (cspot, third_party/cspot): it uses C++
+# exceptions, runs its tasks on stacks in PSRAM (none of them writes flash)
+# and keeps TLS buffers (Spotify's access point, the audio CDN, the Web API)
+# in PSRAM.
+CONFIG_COMPILER_CXX_EXCEPTIONS=y
+CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# cspot's code and the PSRAM workarounds overflow IRAM by a little: keep the
+# Wi-Fi driver's hot paths in flash instead (a 160 kbit/s stream does not
+# need the extra throughput).
+CONFIG_ESP_WIFI_IRAM_OPT=n

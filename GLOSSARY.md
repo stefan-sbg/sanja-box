@@ -26,9 +26,21 @@ _Avoid_: Spotify playlist (as the general term)
 The Child's own Spotify Premium account that the box plays Spotify Contents with; never a Parent's account.
 _Avoid_: Spotify user, Spotify login
 
+**Track**:
+One audio file of an SD Folder, or one song or episode of a Spotify Context; Content plays its Tracks in order.
+_Avoid_: Song, title, file (as the general term)
+
 **Position**:
 Where playback of a Card's Content last stopped; remembered per Card, so placing the Card again continues there.
 _Avoid_: Bookmark, progress, resume point
+
+**Now Playing**:
+What the box is doing at the moment, as the Web App's "Jetzt" view shows it: the Card, its Content and Track, and whether it plays or is paused.
+_Avoid_: Status, current track
+
+**Learning**:
+Teaching the box a new Card: a Parent starts it in the Web App, the next Card placed on the box is held instead of played, and the Parent assigns it a name and Content.
+_Avoid_: Pairing, registering, scanning
 
 ### People
 
@@ -41,7 +53,7 @@ A person who configures the box through the Web App; each Parent has a Parent Ac
 _Avoid_: Admin, user
 
 **Parent Account**:
-The login a Parent uses for the Web App; the box has at most two.
+The account a Parent logs in to the Web App with; the box has at most two.
 _Avoid_: User account, login (as a noun)
 
 **Web App**:
