@@ -9,6 +9,7 @@
 #include "parent_accounts.hpp"
 #include "playback.hpp"
 #include "settings_rules.hpp"
+#include "sd_folder.hpp"
 #include "volume_policy.hpp"
 
 namespace sanja {
@@ -17,6 +18,14 @@ namespace {
 constexpr std::uint32_t kBootAnimationMs = 1500;
 constexpr std::uint32_t kCardFlashMs = 600;
 constexpr std::uint32_t kVolumeShownMs = 2000;  // after the last encoder turn
+constexpr std::uint32_t kLearningMs = 5 * 60 * 1000;  // a forgotten "Card hinzufügen" ends
+
+bool sameContent(const Content& a, const Content& b) {
+    if (a.index() != b.index()) return false;
+    if (const auto* folder = std::get_if<SdFolder>(&a)) return folder->path == std::get<SdFolder>(b).path;
+    return std::get<SpotifyContext>(a).uri == std::get<SpotifyContext>(b).uri;
+}
+
 constexpr std::uint32_t kLongPressMs = 2000;    // holding the encoder this long powers off
 constexpr std::uint32_t kBatteryShownMs = 3000;  // after a tap on the encoder
 constexpr std::uint32_t kLowBatteryBlinkMs = 3000;   // the ring blinks orange this long ...
@@ -36,7 +45,7 @@ struct BoxCore::Impl {
     Impl(Ports ports, std::vector<Card> knownCards, const Settings& defaults)
         : ports(ports),
           settings(savedOr(ports.storage, defaults)),
-          cardRegistry(std::move(knownCards)),
+          cardRegistry(ports.storage, std::move(knownCards)),
           ledPresenter(ports.led),
           playback(ports.sdFiles, ports.player, ports.storage),
           volumePolicy(ports.audioOutput, settings.volume),
@@ -58,6 +67,8 @@ struct BoxCore::Impl {
     VolumePolicy volumePolicy;
     ParentAccounts parentAccounts;
     Networking networking;
+    LearningStatus learning;
+    std::uint32_t learningSinceMs = 0;
     std::uint32_t activeAtMs = 0;  // when the box last played or the Child last used it
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
@@ -72,6 +83,14 @@ struct BoxCore::Impl {
     }
     void on(const CardPlaced& e) {
         const Card* card = cardRegistry.find(e.uid);
+        if (learning.state != LearningState::Off) {
+            // Held for the Parent to assign; it does not play.
+            learning.state = LearningState::Placed;
+            learning.uid = e.uid;
+            learning.knownName = card ? std::optional<std::string>(card->name) : std::nullopt;
+            ledPresenter.overlay(LedPattern::KnownCard, now(), kCardFlashMs);
+            return;
+        }
         ledPresenter.overlay(card ? LedPattern::KnownCard : LedPattern::UnknownCard, now(), kCardFlashMs);
         if (card) playback.cardPlaced(*card);
         showPlayback();
@@ -83,6 +102,7 @@ struct BoxCore::Impl {
     void on(const TimeTick&) {
         ledPresenter.tick(now());
         networking.tick(now());
+        if (learning.state != LearningState::Off && now() - learningSinceMs >= kLearningMs) learning = {};
         blinkIfBatteryLow();
         if (encoderPressedAtMs && now() - *encoderPressedAtMs >= kLongPressMs) {
             powerOff();
@@ -119,6 +139,24 @@ struct BoxCore::Impl {
     }
     void on(const HeadphonesPlugged&) { volumePolicy.setHeadphones(true); }
     void on(const HeadphonesUnplugged&) { volumePolicy.setHeadphones(false); }
+
+    // The Card's Content changed or the Card is gone: it starts from the
+    // beginning, also if it was paused.
+    void forgetPosition(const CardUid& uid) {
+        playback.cardForgotten(uid);
+        ports.storage.erasePosition(uid);
+        showPlayback();
+    }
+
+    CardChange saveCard(const Card& card) {
+        const Card* known = cardRegistry.find(card.uid);
+        const bool reassigned = known == nullptr || !sameContent(known->content, card.content);
+        const CardChange change = cardRegistry.save(card);
+        if (change != CardChange::Created && change != CardChange::Updated) return change;
+        if (reassigned) forgetPosition(card.uid);
+        if (learning.state == LearningState::Placed && learning.uid == card.uid) learning = {};
+        return change;
+    }
 
     std::optional<std::uint32_t> encoderPressedAtMs;  // while the encoder button is held
     bool poweredOff = false;
@@ -217,5 +255,47 @@ Settings BoxCore::settings() const { return impl_->settings; }
 UpdateSettingsOutcome BoxCore::updateSettings(const Settings& settings) { return impl_->update(settings); }
 
 std::optional<std::uint8_t> BoxCore::batteryPercent() const { return impl_->battery.percent(); }
+std::vector<CardStatus> BoxCore::cards() {
+    std::vector<CardStatus> cards;
+    for (const Card& card : impl_->cardRegistry.all()) {
+        bool missing = false;
+        if (const auto* folder = std::get_if<SdFolder>(&card.content)) {
+            missing = tracksOf(*folder, impl_->ports.sdFiles.list(folder->path)).empty();
+        }
+        cards.push_back(CardStatus{card, missing});
+    }
+    return cards;
+}
+
+void BoxCore::startLearning() {
+    impl_->learning = LearningStatus{LearningState::Waiting, CardUid{}, std::nullopt};
+    impl_->learningSinceMs = impl_->now();
+}
+
+void BoxCore::stopLearning() { impl_->learning = {}; }
+
+LearningStatus BoxCore::learning() const { return impl_->learning; }
+
+CardChange BoxCore::saveCard(const Card& card) { return impl_->saveCard(card); }
+
+bool BoxCore::deleteCard(const CardUid& uid) {
+    if (!impl_->cardRegistry.remove(uid)) return false;
+    impl_->forgetPosition(uid);
+    return true;
+}
+
+CardChange BoxCore::importCards(const std::vector<Card>& cards) {
+    std::vector<CardUid> reassigned;
+    for (const Card& card : cards) {
+        const Card* known = impl_->cardRegistry.find(card.uid);
+        if (known == nullptr || !sameContent(known->content, card.content)) reassigned.push_back(card.uid);
+    }
+    const CardChange change = impl_->cardRegistry.import(cards);
+    if (change != CardChange::Updated) return change;
+    for (const CardUid& uid : reassigned) impl_->forgetPosition(uid);
+    return change;
+}
+
+std::vector<std::string> BoxCore::sdFolders() { return playableFolders(impl_->ports.sdFiles); }
 
 }  // namespace sanja

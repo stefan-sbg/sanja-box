@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <variant>
 
@@ -54,6 +55,35 @@ struct Card {
     CardUid uid;
     std::string name;
     Content content;
+};
+
+// A known Card as the Web App lists it.
+struct CardStatus {
+    Card card;
+    // Its Content cannot play: the SD Folder is gone or has no MP3 files.
+    bool contentMissing = false;
+};
+
+// Learning a Card ("Card hinzufügen"): the box waits for a Card to be placed
+// and holds it, without playing it, until the Parent assigns it.
+enum class LearningState {
+    Off,
+    Waiting,  // waiting for a Card to be placed
+    Placed,   // a Card was placed; see LearningStatus::uid
+};
+
+struct LearningStatus {
+    LearningState state = LearningState::Off;
+    CardUid uid;                            // when Placed
+    std::optional<std::string> knownName;  // when Placed and the box knows the Card already
+};
+
+// Outcome of saving (assigning, renaming, reassigning) or importing Cards.
+enum class CardChange {
+    Created,  // a new Card is known now
+    Updated,  // a known Card was changed (or, for an import, all were saved)
+    Invalid,  // name or Content does not meet the rules; nothing changed
+    Full,     // the box knows as many Cards as it can keep; nothing changed
 };
 
 }  // namespace sanja
