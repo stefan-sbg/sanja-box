@@ -18,6 +18,10 @@ public:
 
     std::vector<sanja::SdEntry> list(const std::string& folderPath) override;
     bool makeFolder(const std::string& folderPath) override;
+    // Writes to a hidden ".<name>.part" file next to the target and renames
+    // it into place on finish(), so a broken upload never looks like a track.
+    std::unique_ptr<sanja::SdFileWriter> createFile(const std::string& filePath) override;
+    std::uint64_t freeBytes() override;
 
 private:
     sdmmc_card_t* card_ = nullptr;

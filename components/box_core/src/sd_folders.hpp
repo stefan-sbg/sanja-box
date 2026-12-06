@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -19,6 +20,8 @@ public:
     // within what the Player and FAT accept.
     static constexpr std::size_t kMaxFolderNameBytes = 64;
     static constexpr std::size_t kMaxFileNameBytes = 120;
+    // Uploads move through memory in pieces of this size.
+    static constexpr std::size_t kUploadPieceBytes = 8 * 1024;
 
     explicit SdFolders(SdFiles& sdFiles) : sdFiles_(sdFiles) {}
 
@@ -28,11 +31,15 @@ public:
     // is no such folder.
     std::optional<std::vector<std::string>> files(const std::string& folder);
     SdOutcome create(const std::string& folder);
+    // Writes an MP3 into an SD Folder as it arrives, piece by piece. A new
+    // file only: an existing one is never replaced.
+    SdOutcome upload(const std::string& folder, const std::string& file, ByteSource& content);
+    std::uint64_t freeBytes();
 
 private:
-    // The name of the folder on the SD card that has this name in any case
-    // (FAT ignores case), if there is one.
-    std::optional<std::string> find(const std::string& folder);
+    // Whether the folder holds an entry of this name in any case (FAT
+    // ignores case).
+    bool contains(const std::string& folderPath, const std::string& name);
     bool exists(const std::string& folder);
 
     SdFiles& sdFiles_;

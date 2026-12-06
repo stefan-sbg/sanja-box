@@ -19,11 +19,9 @@ bool sameName(const std::string& a, const std::string& b) {
 
 }  // namespace
 
-std::optional<std::string> SdFolders::find(const std::string& folder) {
-    for (const auto& entry : sdFiles_.list("/")) {
-        if (sameName(entry.name, folder)) return entry.name;
-    }
-    return std::nullopt;
+bool SdFolders::contains(const std::string& folderPath, const std::string& name) {
+    const auto entries = sdFiles_.list(folderPath);
+    return std::any_of(entries.begin(), entries.end(), [&](const SdEntry& entry) { return sameName(entry.name, name); });
 }
 
 bool SdFolders::exists(const std::string& folder) {
@@ -60,8 +58,32 @@ std::optional<std::vector<std::string>> SdFolders::files(const std::string& fold
 
 SdOutcome SdFolders::create(const std::string& folder) {
     if (!isValidName(folder, kMaxFolderNameBytes)) return SdOutcome::Invalid;
-    if (find(folder)) return SdOutcome::Exists;
+    if (contains("/", folder)) return SdOutcome::Exists;
     return sdFiles_.makeFolder(pathOf(folder)) ? SdOutcome::Ok : SdOutcome::Failed;
 }
+
+SdOutcome SdFolders::upload(const std::string& folder, const std::string& file, ByteSource& content) {
+    if (!isValidName(file, kMaxFileNameBytes) || !endsWithMp3(file)) return SdOutcome::Invalid;
+    if (!exists(folder)) return SdOutcome::NotFound;
+    if (contains(pathOf(folder), file)) return SdOutcome::Exists;
+    if (content.size() > sdFiles_.freeBytes()) return SdOutcome::NoSpace;
+
+    auto writer = sdFiles_.createFile(pathOf(folder) + "/" + file);
+    if (!writer) return SdOutcome::Failed;
+    // A small buffer: the file streams through, it never sits in memory whole.
+    std::vector<char> buffer(kUploadPieceBytes);
+    std::size_t received = 0;
+    for (;;) {
+        const long n = content.read(buffer.data(), buffer.size());
+        if (n < 0) return SdOutcome::Failed;  // the writer discards the partial file
+        if (n == 0) break;
+        if (!writer->write(buffer.data(), static_cast<std::size_t>(n))) return SdOutcome::Failed;
+        received += static_cast<std::size_t>(n);
+    }
+    if (received != content.size()) return SdOutcome::Failed;
+    return writer->finish() ? SdOutcome::Ok : SdOutcome::Failed;
+}
+
+std::uint64_t SdFolders::freeBytes() { return sdFiles_.freeBytes(); }
 
 }  // namespace sanja

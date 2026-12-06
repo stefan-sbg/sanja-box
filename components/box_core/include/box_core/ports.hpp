@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -65,6 +67,28 @@ struct SdEntry {
     bool isFolder = false;
 };
 
+// Bytes that arrive piece by piece, e.g. the body of an upload request, so
+// that a large file never has to fit in memory. The web server implements it.
+class ByteSource {
+public:
+    virtual ~ByteSource() = default;
+    // How many bytes the source delivers in all.
+    virtual std::size_t size() const = 0;
+    // Reads the next bytes into buffer, at most capacity. Returns how many,
+    // 0 once all bytes have been read, or -1 if the source broke off (e.g.
+    // the connection dropped).
+    virtual long read(char* buffer, std::size_t capacity) = 0;
+};
+
+// A file being written to the SD card. It appears at its path only once
+// finish() succeeds; destroying the writer before that discards it.
+class SdFileWriter {
+public:
+    virtual ~SdFileWriter() = default;
+    virtual bool write(const char* data, std::size_t size) = 0;
+    virtual bool finish() = 0;
+};
+
 // The box's SD card. Paths are absolute from the SD root, e.g. "/bobo";
 // the adapter maps them to its mount point.
 class SdFiles {
@@ -74,6 +98,10 @@ public:
     virtual std::vector<SdEntry> list(const std::string& folderPath) = 0;
     // Creates a folder; false if the SD card could not.
     virtual bool makeFolder(const std::string& folderPath) = 0;
+    // Starts writing a new file; nullptr if the SD card cannot.
+    virtual std::unique_ptr<SdFileWriter> createFile(const std::string& filePath) = 0;
+    // Free space on the SD card in bytes; 0 without a card.
+    virtual std::uint64_t freeBytes() = 0;
 };
 
 // Plays audio tracks. Commands return at once; the Player reports back

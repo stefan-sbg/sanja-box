@@ -64,6 +64,12 @@ public:
     std::optional<std::vector<std::string>> sdFolderFiles(const std::string& folder);
     // Creates an empty SD Folder.
     SdOutcome createSdFolder(const std::string& folder);
+    // Writes an uploaded MP3 into an SD Folder as it arrives, without holding
+    // it in memory whole. Never replaces an existing file; an upload that
+    // breaks off leaves no file behind.
+    SdOutcome uploadSdFile(const std::string& folder, const std::string& file, ByteSource& content);
+    // Free space on the SD card in bytes.
+    std::uint64_t sdFreeBytes();
 
 private:
     struct Impl;

@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -18,6 +20,38 @@ namespace {
 using Strings = std::vector<std::string>;
 
 SdEntry file(const std::string& name) { return SdEntry{name, false}; }
+
+// An upload's body as it arrives over Wi-Fi: in pieces of at most
+// pieceBytes, possibly breaking off after brokenAfter bytes.
+class FakeUpload : public ByteSource {
+public:
+    explicit FakeUpload(std::string bytes, std::size_t pieceBytes = 1460)
+        : bytes_(std::move(bytes)), piece_(pieceBytes) {}
+
+    std::size_t size() const override { return bytes_.size(); }
+    long read(char* buffer, std::size_t capacity) override {
+        largestRequest = std::max(largestRequest, capacity);
+        if (position_ >= brokenAfter) return -1;
+        const std::size_t n = std::min({capacity, piece_, bytes_.size() - position_});
+        std::copy_n(bytes_.data() + position_, n, buffer);
+        position_ += n;
+        return static_cast<long>(n);
+    }
+
+    std::size_t brokenAfter = SIZE_MAX;
+    std::size_t largestRequest = 0;  // the most bytes the reader asked for at once
+
+private:
+    std::string bytes_;
+    std::size_t piece_;
+    std::size_t position_ = 0;
+};
+
+std::string mp3Bytes(std::size_t size) {
+    std::string bytes(size, '\0');
+    for (std::size_t i = 0; i < size; ++i) bytes[i] = static_cast<char>('a' + i % 26);
+    return bytes;
+}
 
 const CardUid kBoboUid{0x04, 0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0x80};
 
@@ -109,6 +143,86 @@ TEST_F(SdManagement, ReportsWhenTheSdCardCannotCreateTheFolder) {
     sd.failWrites = true;
 
     EXPECT_EQ(core.createSdFolder("Bobo"), SdOutcome::Failed);
+}
+
+TEST_F(SdManagement, UploadsAnMp3IntoAFolderPieceByPieceWithoutHoldingItWhole) {
+    sd.folders["/Bobo"] = {};
+    const std::string bytes = mp3Bytes(200 * 1024);
+    FakeUpload upload(bytes);
+
+    EXPECT_EQ(core.uploadSdFile("Bobo", "01 Bobo wacht auf.mp3", upload), SdOutcome::Ok);
+
+    EXPECT_EQ(sd.contents["/Bobo/01 Bobo wacht auf.mp3"], bytes);
+    EXPECT_LE(upload.largestRequest, 16u * 1024);
+    EXPECT_GT(sd.writes, 10);
+}
+
+TEST_F(SdManagement, AnUploadedAlbumPlaysInFileNameOrderFromItsCard) {
+    ASSERT_EQ(core.createSdFolder("Bobo"), SdOutcome::Ok);
+    for (const std::string& name : Strings{"10 Zehn.mp3", "2 Zwei.mp3", "1 Eins.mp3"}) {
+        FakeUpload upload(mp3Bytes(1000));
+        ASSERT_EQ(core.uploadSdFile("Bobo", name, upload), SdOutcome::Ok) << name;
+    }
+
+    core.handle(CardPlaced{kBoboUid});
+    core.handle(TrackEnded{player.lastPlayId});
+    core.handle(TrackEnded{player.lastPlayId});
+
+    EXPECT_EQ(player.commands, (Strings{"play /Bobo/1 Eins.mp3", "play /Bobo/2 Zwei.mp3", "play /Bobo/10 Zehn.mp3"}));
+}
+
+TEST_F(SdManagement, OnlyMp3FilesWithValidNamesCanBeUploaded) {
+    sd.folders["/Bobo"] = {};
+    for (const std::string& name : Strings{"cover.jpg", "mp3", ".mp3", "._01.mp3", "a/01.mp3", "../01.mp3",
+                                           "01?.mp3", std::string(117, 'x') + ".mp3"}) {
+        FakeUpload upload(mp3Bytes(10));
+        EXPECT_EQ(core.uploadSdFile("Bobo", name, upload), SdOutcome::Invalid) << name;
+    }
+    FakeUpload longest(mp3Bytes(10));
+    EXPECT_EQ(core.uploadSdFile("Bobo", std::string(116, 'x') + ".MP3", longest), SdOutcome::Ok);
+    EXPECT_EQ(sd.contents.size(), 1u);
+}
+
+TEST_F(SdManagement, UploadsGoOnlyIntoExistingFoldersAndNeverReplaceAFile) {
+    sd.folders["/Bobo"] = {file("01 a.mp3")};
+    FakeUpload upload(mp3Bytes(10));
+
+    EXPECT_EQ(core.uploadSdFile("Pippi", "01 a.mp3", upload), SdOutcome::NotFound);
+    EXPECT_EQ(core.uploadSdFile("../Bobo", "01 a.mp3", upload), SdOutcome::NotFound);
+    EXPECT_EQ(core.uploadSdFile("Bobo", "01 a.mp3", upload), SdOutcome::Exists);
+    EXPECT_EQ(core.uploadSdFile("Bobo", "01 A.MP3", upload), SdOutcome::Exists);
+    EXPECT_TRUE(sd.contents.empty());
+}
+
+TEST_F(SdManagement, AnUploadLargerThanTheFreeSpaceIsRejectedBeforeWriting) {
+    sd.folders["/Bobo"] = {};
+    sd.free = 1000;
+    FakeUpload upload(mp3Bytes(1001));
+
+    EXPECT_EQ(core.uploadSdFile("Bobo", "01 a.mp3", upload), SdOutcome::NoSpace);
+    EXPECT_EQ(sd.writes, 0);
+    EXPECT_EQ(core.sdFreeBytes(), 1000u);
+}
+
+TEST_F(SdManagement, AnUploadThatBreaksOffLeavesNoFile) {
+    sd.folders["/Bobo"] = {};
+    FakeUpload upload(mp3Bytes(100 * 1024));
+    upload.brokenAfter = 50 * 1024;
+
+    EXPECT_EQ(core.uploadSdFile("Bobo", "01 a.mp3", upload), SdOutcome::Failed);
+
+    EXPECT_EQ(core.sdFolderFiles("Bobo"), std::optional<Strings>{Strings{}});
+    EXPECT_EQ(sd.discarded, 1);
+}
+
+TEST_F(SdManagement, AnUploadTheSdCardCannotWriteLeavesNoFile) {
+    sd.folders["/Bobo"] = {};
+    sd.failWrites = true;
+    FakeUpload upload(mp3Bytes(100));
+
+    EXPECT_EQ(core.uploadSdFile("Bobo", "01 a.mp3", upload), SdOutcome::Failed);
+
+    EXPECT_EQ(core.sdFolderFiles("Bobo"), std::optional<Strings>{Strings{}});
 }
 
 }  // namespace

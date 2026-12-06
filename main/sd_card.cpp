@@ -1,6 +1,9 @@
 #include "sd_card.hpp"
 
 #include <dirent.h>
+#include <unistd.h>
+
+#include <cstdio>
 #include <sys/stat.h>
 
 #include <driver/sdmmc_host.h>
@@ -11,7 +14,41 @@
 #include "board.hpp"
 
 namespace {
+
 constexpr const char* kTag = "sd_card";
+
+std::string onCard(const std::string& path) { return std::string(board::kSdMountPoint) + path; }
+
+class PartFileWriter : public sanja::SdFileWriter {
+public:
+    PartFileWriter(std::string partPath, std::string finalPath, FILE* file)
+        : partPath_(std::move(partPath)), finalPath_(std::move(finalPath)), file_(file) {}
+    ~PartFileWriter() override {
+        if (file_ != nullptr) std::fclose(file_);
+        if (!finished_) unlink(partPath_.c_str());
+    }
+    bool write(const char* data, std::size_t size) override {
+        return file_ != nullptr && std::fwrite(data, 1, size, file_) == size;
+    }
+    bool finish() override {
+        if (file_ == nullptr) return false;
+        const bool closed = std::fclose(file_) == 0;
+        file_ = nullptr;
+        if (!closed || rename(partPath_.c_str(), finalPath_.c_str()) != 0) {
+            ESP_LOGE(kTag, "cannot store %s", finalPath_.c_str());
+            return false;
+        }
+        finished_ = true;
+        return true;
+    }
+
+private:
+    std::string partPath_;
+    std::string finalPath_;
+    FILE* file_;
+    bool finished_ = false;
+};
+
 }  // namespace
 
 esp_err_t SdCard::mount() {
@@ -52,10 +89,31 @@ std::vector<sanja::SdEntry> SdCard::list(const std::string& folderPath) {
 }
 
 bool SdCard::makeFolder(const std::string& folderPath) {
-    const std::string path = std::string(board::kSdMountPoint) + folderPath;
+    const std::string path = onCard(folderPath);
     if (mkdir(path.c_str(), 0775) != 0) {
         ESP_LOGE(kTag, "cannot create %s", path.c_str());
         return false;
     }
     return true;
+}
+
+std::unique_ptr<sanja::SdFileWriter> SdCard::createFile(const std::string& filePath) {
+    const std::size_t slash = filePath.rfind('/');
+    const std::string finalPath = onCard(filePath);
+    const std::string partPath = onCard(filePath.substr(0, slash + 1) + "." + filePath.substr(slash + 1) + ".part");
+    unlink(partPath.c_str());  // left over from an upload cut off by a power loss
+    FILE* file = std::fopen(partPath.c_str(), "wb");
+    if (file == nullptr) {
+        ESP_LOGE(kTag, "cannot create %s", partPath.c_str());
+        return nullptr;
+    }
+    return std::make_unique<PartFileWriter>(partPath, finalPath, file);
+}
+
+std::uint64_t SdCard::freeBytes() {
+    if (card_ == nullptr) return 0;
+    std::uint64_t total = 0;
+    std::uint64_t free = 0;
+    if (esp_vfs_fat_info(board::kSdMountPoint, &total, &free) != ESP_OK) return 0;
+    return free;
 }

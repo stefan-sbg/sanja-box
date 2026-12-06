@@ -21,6 +21,7 @@ enum class SdOutcome {
     Invalid,   // the name breaks the naming rules, or the file is not an MP3
     NotFound,  // no such folder or file
     Exists,    // a folder or file of that name is already there
+    NoSpace,   // the upload is larger than the free space on the SD card
     Failed,    // the SD card could not do it (missing, full, broken)
 };
 
