@@ -6,6 +6,7 @@
 #include "box_core/box_core.hpp"
 #include "fake_audio_output.hpp"
 #include "fake_playback.hpp"
+#include "fakes.hpp"
 
 namespace sanja {
 
@@ -49,7 +50,9 @@ protected:
     FakePlayer player;
     FakeAudioOutput audio;
     FakeStorage storage;
-    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage},
+    fakes::FakeNetwork network;
+    fakes::FakeCrypto crypto;
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto},
                  {Card{kKnownUid, "Bobo Siebenschläfer", SdFolder{"/bobo"}}}};
 
     void advance(std::uint32_t ms) {

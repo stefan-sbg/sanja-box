@@ -1,0 +1,50 @@
+#pragma once
+
+#include <string>
+
+#include "box_core/box_core.hpp"
+
+namespace sanja {
+
+// A request to the HTTP API, as the web server received it.
+struct HttpRequest {
+    std::string method;  // "GET", "POST", ...
+    std::string path;    // e.g. "/api/session"; a query string is ignored
+    std::string cookie;  // the Cookie header, empty if none
+    std::string body;
+};
+
+// The answer to send back. body is JSON, or empty for no body.
+struct HttpResponse {
+    int status = 500;
+    std::string body;
+    std::string setCookie;  // the Set-Cookie header, empty if none
+};
+
+// The HTTP API: a thin JSON adapter over the Box Core's configuration input.
+// It owns no state and no rules beyond HTTP itself: routing, JSON, the
+// session cookie and "every call except session and first-run needs a
+// login". The contract it fulfils is api/contract.json.
+//
+// Not thread-safe: the caller serialises access to the Box Core.
+class HttpApi {
+public:
+    explicit HttpApi(BoxCore& core) : core_(core) {}
+
+    HttpResponse handle(const HttpRequest& request);
+
+    struct Call;
+
+private:
+    // Resources; the route table in handle() maps requests to them.
+    HttpResponse getSession(const Call& call);
+    HttpResponse login(const Call& call);
+    HttpResponse logout(const Call& call);
+    HttpResponse firstRun(const Call& call);
+    HttpResponse getWifi(const Call& call);
+    HttpResponse addNetwork(const Call& call);
+
+    BoxCore& core_;
+};
+
+}  // namespace sanja

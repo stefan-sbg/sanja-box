@@ -7,6 +7,7 @@
 #include "box_core/box_core.hpp"
 #include "fake_audio_output.hpp"
 #include "fake_playback.hpp"
+#include "fakes.hpp"
 
 namespace sanja {
 namespace {
@@ -39,6 +40,8 @@ protected:
     FakePlayer player;
     FakeAudioOutput audio;
     FakeStorage storage;
+    fakes::FakeNetwork network;
+    fakes::FakeCrypto crypto;
     std::unique_ptr<BoxCore> core;
 
     void SetUp() override {
@@ -48,7 +51,7 @@ protected:
     }
 
     void powerOn() {
-        core = std::make_unique<BoxCore>(BoxCore::Ports{led, clock, sd, player, audio, storage},
+        core = std::make_unique<BoxCore>(BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto},
                                          std::vector<Card>{Card{kBoboUid, "Bobo", SdFolder{"/bobo"}},
                                                            Card{kPippiUid, "Pippi", SdFolder{"/pippi"}}});
         core->handle(Booted{});

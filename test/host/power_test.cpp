@@ -8,6 +8,7 @@
 #include "box_core/box_core.hpp"
 #include "fake_audio_output.hpp"
 #include "fake_playback.hpp"
+#include "fakes.hpp"
 
 namespace sanja {
 namespace {
@@ -46,13 +47,15 @@ protected:
     FakePlayer player;
     FakeAudioOutput audio;
     FakeStorage storage;
+    fakes::FakeNetwork network;
+    fakes::FakeCrypto crypto;
     FakePower power;
     std::optional<BoxCore> core;
 
     void SetUp() override { sd.folders["/bobo"] = {SdEntry{"01 a.mp3", false}, SdEntry{"02 b.mp3", false}}; }
 
     void boot(Settings settings = {}) {
-        core.emplace(BoxCore::Ports{led, clock, sd, player, audio, storage, &power},
+        core.emplace(BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, &power},
                      std::vector<Card>{Card{kBoboUid, "Bobo", SdFolder{"/bobo"}}}, settings);
         core->handle(Booted{});
     }

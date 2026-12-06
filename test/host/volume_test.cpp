@@ -7,6 +7,7 @@
 #include "box_core/box_core.hpp"
 #include "fake_audio_output.hpp"
 #include "fake_playback.hpp"
+#include "fakes.hpp"
 
 namespace sanja {
 namespace {
@@ -48,10 +49,12 @@ protected:
     FakePlayer player;
     FakeAudioOutput audio;
     FakeStorage storage;
+    fakes::FakeNetwork network;
+    fakes::FakeCrypto crypto;
     std::optional<BoxCore> core;
 
     void boot(Settings settings = testSettings()) {
-        core.emplace(BoxCore::Ports{led, clock, sd, player, audio, storage},
+        core.emplace(BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto},
                      std::vector<Card>{Card{kBoboUid, "Bobo Siebenschläfer", SdFolder{"/bobo"}}}, settings);
         core->handle(Booted{});
         advance(5000);  // past the boot animation
@@ -84,7 +87,8 @@ TEST_F(Volume, AStartVolumeAboveTheSpeakerLimitStartsAtTheLimit) {
 TEST_F(Volume, WithHeadphonesPluggedInAtBootTheSpeakerStaysOffAndTheHeadphoneLimitApplies) {
     Settings settings = testSettings();
     settings.volume.startVolume = 15;
-    core.emplace(BoxCore::Ports{led, clock, sd, player, audio, storage}, std::vector<Card>{}, settings);
+    core.emplace(BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto}, std::vector<Card>{},
+                 settings);
 
     // The firmware reports plugged-in headphones before Booted.
     core->handle(HeadphonesPlugged{});

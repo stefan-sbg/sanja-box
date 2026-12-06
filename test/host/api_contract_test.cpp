@@ -1,0 +1,230 @@
+// Checks the box's HTTP API (components/http_api over a real Box Core with
+// fake ports) against the shared contract in api/contract.json. The mock
+// server of the Web App is checked against the same file by
+// webapp/test/contract.test.js.
+
+#include <gtest/gtest.h>
+
+#include <cctype>
+#include <fstream>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "box_core/box_core.hpp"
+#include "cJSON.h"
+#include "fake_audio_output.hpp"
+#include "fake_playback.hpp"
+#include "fakes.hpp"
+#include "http_api/http_api.hpp"
+
+namespace sanja {
+namespace {
+
+using namespace fakes;
+
+struct JsonDeleter {
+    void operator()(cJSON* json) const { cJSON_Delete(json); }
+};
+using JsonPtr = std::unique_ptr<cJSON, JsonDeleter>;
+
+const cJSON* loadContract() {
+    static JsonPtr contract = [] {
+        std::ifstream file(SANJA_API_CONTRACT);
+        std::stringstream text;
+        text << file.rdbuf();
+        return JsonPtr(cJSON_Parse(text.str().c_str()));
+    }();
+    return contract.get();
+}
+
+std::vector<int> scenarioIndices() {
+    std::vector<int> indices;
+    const cJSON* contract = loadContract();
+    if (contract == nullptr) return indices;
+    const int count = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(contract, "scenarios"));
+    for (int i = 0; i < count; ++i) indices.push_back(i);
+    return indices;
+}
+
+const cJSON* scenario(int index) {
+    return cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(loadContract(), "scenarios"), index);
+}
+
+std::string stringOf(const cJSON* object, const char* key) {
+    const cJSON* item = cJSON_GetObjectItemCaseSensitive(object, key);
+    return cJSON_IsString(item) ? item->valuestring : "";
+}
+
+std::string print(const cJSON* json) {
+    char* text = cJSON_PrintUnformatted(json);
+    std::string result = text != nullptr ? text : "<null>";
+    cJSON_free(text);
+    return result;
+}
+
+// Does actual match the expected shape? Reports the first mismatch in why.
+bool matches(const cJSON* expected, const cJSON* actual, const std::string& where, std::string& why) {
+    if (cJSON_IsString(expected) && expected->valuestring[0] == '$') {
+        const std::string type = expected->valuestring;
+        const bool ok = (type == "$string" && cJSON_IsString(actual)) ||
+                        (type == "$boolean" && cJSON_IsBool(actual)) ||
+                        (type == "$number" && cJSON_IsNumber(actual));
+        if (!ok) why = where + ": expected " + type + ", got " + print(actual);
+        return ok;
+    }
+    if (cJSON_IsObject(expected)) {
+        if (!cJSON_IsObject(actual)) {
+            why = where + ": expected an object, got " + print(actual);
+            return false;
+        }
+        if (cJSON_GetArraySize(expected) != cJSON_GetArraySize(actual)) {
+            why = where + ": expected keys of " + print(expected) + ", got " + print(actual);
+            return false;
+        }
+        const cJSON* item = nullptr;
+        cJSON_ArrayForEach(item, expected) {
+            const cJSON* other = cJSON_GetObjectItemCaseSensitive(actual, item->string);
+            if (other == nullptr) {
+                why = where + ": missing key '" + item->string + "' in " + print(actual);
+                return false;
+            }
+            if (!matches(item, other, where + "." + item->string, why)) return false;
+        }
+        return true;
+    }
+    if (cJSON_IsArray(expected)) {
+        if (!cJSON_IsArray(actual) || cJSON_GetArraySize(expected) != cJSON_GetArraySize(actual)) {
+            why = where + ": expected " + print(expected) + ", got " + print(actual);
+            return false;
+        }
+        for (int i = 0; i < cJSON_GetArraySize(expected); ++i) {
+            if (!matches(cJSON_GetArrayItem(expected, i), cJSON_GetArrayItem(actual, i),
+                         where + "[" + std::to_string(i) + "]", why)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (!cJSON_Compare(expected, actual, true)) {
+        why = where + ": expected " + print(expected) + ", got " + print(actual);
+        return false;
+    }
+    return true;
+}
+
+// The value of the session cookie a Set-Cookie header sets, if it is one.
+std::string sessionCookieValue(const std::string& setCookie) {
+    const std::string prefix = "session=";
+    if (setCookie.rfind(prefix, 0) != 0) return "";
+    return setCookie.substr(prefix.size(), setCookie.find(';') - prefix.size());
+}
+
+class ApiContract : public ::testing::TestWithParam<int> {
+protected:
+    FakeLed led;
+    FakeClock clock;
+    FakeSdFiles sd;
+    FakePlayer player;
+    FakeAudioOutput audio;
+    FakeStorage storage;
+    FakeNetwork network;
+    FakeCrypto crypto;
+    BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto}, {}};
+    HttpApi api{core};
+    std::string sessionToken;
+
+    void SetUp() override { core.handle(Booted{}); }
+
+    void deliver(const std::string& boxEvent) {
+        if (boxEvent == "networkConnected") {
+            core.handle(NetworkConnected{});
+        } else if (boxEvent == "networkConnectFailed") {
+            core.handle(NetworkConnectFailed{});
+        } else if (boxEvent == "networkDisconnected") {
+            core.handle(NetworkDisconnected{});
+        } else {
+            FAIL() << "unknown boxEvent " << boxEvent;
+        }
+    }
+
+    void send(const cJSON* request, const cJSON* response) {
+        HttpRequest httpRequest;
+        httpRequest.method = stringOf(request, "method");
+        httpRequest.path = stringOf(request, "path");
+        const std::string session = stringOf(request, "session");
+        if (session == "invalid") {
+            httpRequest.cookie = "session=ausgedacht";
+        } else if (session != "none" && !sessionToken.empty()) {
+            httpRequest.cookie = "theme=dunkel; session=" + sessionToken;
+        }
+        if (const cJSON* body = cJSON_GetObjectItemCaseSensitive(request, "body")) {
+            httpRequest.body = print(body);
+        } else {
+            httpRequest.body = stringOf(request, "rawBody");
+        }
+
+        const HttpResponse actual = api.handle(httpRequest);
+
+        const int status = cJSON_GetObjectItemCaseSensitive(response, "status")->valueint;
+        EXPECT_EQ(actual.status, status);
+
+        const cJSON* body = cJSON_GetObjectItemCaseSensitive(response, "body");
+        if (body == nullptr) {
+            EXPECT_EQ(actual.body, "");
+        } else {
+            JsonPtr actualBody(cJSON_Parse(actual.body.c_str()));
+            std::string why;
+            EXPECT_TRUE(matches(body, actualBody.get(), "body", why)) << why << "\n  raw body: " << actual.body;
+        }
+
+        const std::string cookie = stringOf(response, "session");
+        if (cookie == "set") {
+            const std::string token = sessionCookieValue(actual.setCookie);
+            EXPECT_FALSE(token.empty()) << "Set-Cookie: " << actual.setCookie;
+            EXPECT_NE(actual.setCookie.find("Max-Age=31536000"), std::string::npos) << actual.setCookie;
+            sessionToken = token;
+        } else if (cookie == "cleared") {
+            EXPECT_EQ(actual.setCookie.rfind("session=;", 0), 0u) << actual.setCookie;
+            EXPECT_NE(actual.setCookie.find("Max-Age=0"), std::string::npos) << actual.setCookie;
+        } else {
+            EXPECT_EQ(actual.setCookie, "");
+        }
+    }
+};
+
+TEST(ApiContractFile, Loads) {
+    ASSERT_NE(loadContract(), nullptr) << "could not read " << SANJA_API_CONTRACT;
+    EXPECT_GT(scenarioIndices().size(), 0u);
+}
+
+TEST_P(ApiContract, Scenario) {
+    const cJSON* steps = cJSON_GetObjectItemCaseSensitive(scenario(GetParam()), "steps");
+    int number = 0;
+    const cJSON* step = nullptr;
+    cJSON_ArrayForEach(step, steps) {
+        ++number;
+        if (const cJSON* boxEvent = cJSON_GetObjectItemCaseSensitive(step, "boxEvent")) {
+            deliver(boxEvent->valuestring);
+            continue;
+        }
+        const cJSON* request = cJSON_GetObjectItemCaseSensitive(step, "request");
+        SCOPED_TRACE("step " + std::to_string(number) + ": " + stringOf(request, "method") + " " +
+                     stringOf(request, "path"));
+        send(request, cJSON_GetObjectItemCaseSensitive(step, "response"));
+    }
+}
+
+std::string scenarioName(const ::testing::TestParamInfo<int>& info) {
+    std::string name;
+    for (char c : stringOf(scenario(info.param), "name")) {
+        if (std::isalnum(static_cast<unsigned char>(c))) name += c;
+    }
+    return std::to_string(info.param) + "_" + name;
+}
+
+INSTANTIATE_TEST_SUITE_P(Contract, ApiContract, ::testing::ValuesIn(scenarioIndices()), scenarioName);
+
+}  // namespace
+}  // namespace sanja

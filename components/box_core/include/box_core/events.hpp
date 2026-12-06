@@ -56,6 +56,17 @@ struct EncoderTurned {
 struct HeadphonesPlugged {};
 struct HeadphonesUnplugged {};
 
+
+// The Wi-Fi adapter joined one of the saved networks.
+struct NetworkConnected {};
+
+// The Wi-Fi adapter could not join any saved network (none in range, wrong
+// password, ...). It keeps trying in the background.
+struct NetworkConnectFailed {};
+
+// The connection to the joined network was lost.
+struct NetworkDisconnected {};
+
 // The encoder's push button went down / came up (debounced). The core tells
 // a tap from a long press by the time in between. A release without a press
 // (the button was held at boot, e.g. the press that woke the box) is ignored.
@@ -68,7 +79,8 @@ struct BatteryMeasured {
 };
 
 using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, ButtonPressed, TrackProgress,
-                           EncoderTurned, HeadphonesPlugged, HeadphonesUnplugged, EncoderPressed, EncoderReleased,
+                           EncoderTurned, HeadphonesPlugged, HeadphonesUnplugged, NetworkConnected,
+                           NetworkConnectFailed, NetworkDisconnected, EncoderPressed, EncoderReleased,
                            BatteryMeasured>;
 
 }  // namespace sanja

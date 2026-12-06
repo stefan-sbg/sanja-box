@@ -62,6 +62,18 @@ public:
 
     std::map<std::string, Position> positions;
     int writes = 0;  // flash writes, to check that Positions are written sparingly
+
+    // Configuration (Parent Accounts, sessions, Wi-Fi networks), kept as is.
+    std::vector<ParentAccount> loadParentAccounts() override { return accounts; }
+    void saveParentAccounts(const std::vector<ParentAccount>& a) override { accounts = a; }
+    std::vector<Session> loadSessions() override { return sessions; }
+    void saveSessions(const std::vector<Session>& s) override { sessions = s; }
+    std::vector<WifiNetwork> loadWifiNetworks() override { return networks; }
+    void saveWifiNetworks(const std::vector<WifiNetwork>& n) override { networks = n; }
+
+    std::vector<ParentAccount> accounts;
+    std::vector<Session> sessions;
+    std::vector<WifiNetwork> networks;
 };
 
 }  // namespace sanja
