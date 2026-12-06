@@ -239,3 +239,37 @@ code.copy {
   user-select: all;
   -webkit-user-select: all;
 }
+
+/* SD section */
+.folders,
+.files {
+  list-style: none;
+  padding: 0;
+}
+
+.folders li,
+.files li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.files li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+
+label.button {
+  display: inline-block;
+  padding: 0.6rem 1.2rem;
+  border-radius: 8px;
+  background: var(--accent);
+  color: white;
+  font-weight: normal;
+}
+
+button.link.danger {
+  background: none;
+  color: var(--error);
+}

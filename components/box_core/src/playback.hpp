@@ -28,6 +28,10 @@ public:
     // current track has just started (3 s rule).
     void previous();
     void trackProgress(std::uint32_t playId, std::uint32_t elapsedMs, std::uint32_t durationMs);
+    // Files of this SD Folder are about to be deleted: if the Content
+    // playing or paused is that folder, playback stops and keeps its
+    // Position, so the Player has closed the file before it goes.
+    void releaseSdFolder(const std::string& folderPath);
     // The Card's Content or the Card itself is gone (reassigned or deleted):
     // if it is playing or paused, stop without keeping its Position.
     void cardForgotten(const CardUid& uid);
@@ -59,6 +63,7 @@ private:
     PositionKeeper positionKeeper_;
     State state_ = State::Stopped;
     CardUid cardUid_;  // the Card whose Content is playing or paused
+    std::string folderPath_;  // the SD Folder playing or paused
     std::vector<std::string> tracks_;  // full paths, in play order
     std::size_t trackIndex_ = 0;
     std::uint32_t playId_ = 0;   // of the track the Player was last told to play

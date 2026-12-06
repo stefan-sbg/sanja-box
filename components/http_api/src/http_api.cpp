@@ -241,6 +241,83 @@ std::optional<Card> cardOf(const cJSON* json, const CardUid& uid) {
     return Card{uid, name->valuestring, *content};
 }
 
+// "Bobo%20Siebenschl%C3%A4fer" -> "Bobo Siebenschläfer"; nothing if malformed.
+std::optional<std::string> percentDecode(const std::string& text) {
+    std::string decoded;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '%') {
+            decoded += text[i];
+            continue;
+        }
+        if (i + 2 >= text.size()) return std::nullopt;
+        const int high = hexDigit(text[i + 1]);
+        const int low = hexDigit(text[i + 2]);
+        if (high < 0 || low < 0) return std::nullopt;
+        decoded += static_cast<char>(high * 16 + low);
+        i += 2;
+    }
+    return decoded;
+}
+
+std::vector<std::string> segments(const std::string& path) {
+    std::vector<std::string> parts;
+    std::size_t start = 1;  // after the leading '/'
+    while (start <= path.size()) {
+        std::size_t end = path.find('/', start);
+        if (end == std::string::npos) end = path.size();
+        parts.push_back(path.substr(start, end - start));
+        start = end + 1;
+    }
+    return parts;
+}
+
+// Matches a path against a route pattern whose "{}" segments are
+// parameters; fills params with them, decoded.
+bool matchParams(const std::string& pattern, const std::string& path, std::vector<std::string>& params) {
+    const auto want = segments(pattern);
+    const auto have = segments(path);
+    if (want.size() != have.size()) return false;
+    params.clear();
+    for (std::size_t i = 0; i < want.size(); ++i) {
+        if (want[i] == "{}") {
+            const auto decoded = percentDecode(have[i]);
+            if (!decoded || decoded->empty()) return false;
+            params.push_back(*decoded);
+        } else if (want[i] != have[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+const char* sdErrorCode(SdOutcome outcome) {
+    switch (outcome) {
+        case SdOutcome::Invalid: return "invalid";
+        case SdOutcome::NotFound: return "not-found";
+        case SdOutcome::Exists: return "exists";
+        case SdOutcome::NoSpace: return "no-space";
+        default: return "sd-error";
+    }
+}
+
+int sdErrorStatus(SdOutcome outcome) {
+    switch (outcome) {
+        case SdOutcome::Invalid: return 400;
+        case SdOutcome::NotFound: return 404;
+        case SdOutcome::Exists: return 409;
+        case SdOutcome::NoSpace: return 507;
+        default: return 500;
+    }
+}
+
+HttpResponse sdError(SdOutcome outcome) { return error(sdErrorStatus(outcome), sdErrorCode(outcome)); }
+
+HttpResponse named(int status, const std::string& name) {
+    Json body(cJSON_CreateObject());
+    cJSON_AddStringToObject(body.get(), "name", name.c_str());
+    return json(status, body);
+}
+
 HttpResponse loggedIn(int status, const SessionResult& result, const std::string& parent) {
     Json body(cJSON_CreateObject());
     cJSON_AddStringToObject(body.get(), "parent", parent.c_str());
@@ -256,19 +333,20 @@ HttpResponse loggedIn(int status, const SessionResult& result, const std::string
 struct HttpApi::Call {
     const HttpRequest& request;
     const std::optional<std::string>& parent;
-    const std::string& segment;  // what the "*" of the route matched
+    const std::string& segment;  // what the "*" (or first "{}") of the route matched
+    const std::vector<std::string>& params;  // what the "{}" segments matched, decoded
 };
 
 struct HttpApi::Route {
     const char* method;
-    const char* path;  // a trailing "*" matches one more path segment
+    const char* path;  // a trailing "*" matches one more path segment; "{}" any one segment
     bool needsLogin;
     HttpResponse (HttpApi::*handler)(const HttpApi::Call&);
     bool streamsBody = false;  // an upload: the body comes as a stream
 };
 
 const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::string& pathAndQuery,
-                                         std::string* segment) {
+                                         std::vector<std::string>* params) {
     // Every call except session state, login and first run needs a login.
     static const Route kRoutes[] = {
         {"GET", "/api/session", false, &HttpApi::getSession},
@@ -303,22 +381,31 @@ const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::s
         {"POST", "/api/firmware", true, &HttpApi::uploadFirmware, true},
         {"GET", "/api/settings", true, &HttpApi::getSettings},
         {"PUT", "/api/settings", true, &HttpApi::putSettings},
+        {"GET", "/api/sd", true, &HttpApi::getSd},
+        {"POST", "/api/sd/folders", true, &HttpApi::createSdFolder},
+        {"GET", "/api/sd/folders/{}", true, &HttpApi::getSdFolder},
+        {"DELETE", "/api/sd/folders/{}", true, &HttpApi::deleteSdFolder},
+        {"PUT", "/api/sd/folders/{}/files/{}", true, &HttpApi::uploadSdFile, true},
+        {"DELETE", "/api/sd/folders/{}/files/{}", true, &HttpApi::deleteSdFile},
     };
 
     const std::string path = pathAndQuery.substr(0, pathAndQuery.find('?'));
     for (const Route& route : kRoutes) {
         if (method != route.method) continue;
-        std::string matched;
+        std::vector<std::string> matched;
         const std::string routePath = route.path;
         if (routePath.back() == '*') {
             const std::string prefix = routePath.substr(0, routePath.size() - 1);
             if (path.rfind(prefix, 0) != 0) continue;
-            matched = path.substr(prefix.size());
-            if (matched.empty() || matched.find('/') != std::string::npos) continue;
+            const std::string rest = path.substr(prefix.size());
+            if (rest.empty() || rest.find('/') != std::string::npos) continue;
+            matched.push_back(rest);
+        } else if (routePath.find("{}") != std::string::npos) {
+            if (!matchParams(routePath, path, matched)) continue;
         } else if (path != routePath) {
             continue;
         }
-        if (segment != nullptr) *segment = matched;
+        if (params != nullptr) *params = std::move(matched);
         return &route;
     }
     return nullptr;
@@ -330,12 +417,13 @@ bool HttpApi::streamsBody(const std::string& method, const std::string& path) {
 }
 
 HttpResponse HttpApi::handle(const HttpRequest& request) {
-    std::string segment;
-    const Route* route = findRoute(request.method, request.path, &segment);
+    std::vector<std::string> params;
+    const Route* route = findRoute(request.method, request.path, &params);
     if (route == nullptr) return notFound();
     const std::optional<std::string> parent = core_.parentOfSession(sessionToken(request.cookie));
     if (route->needsLogin && !parent) return unauthorized();
-    return (this->*route->handler)(Call{request, parent, segment});
+    const std::string segment = params.empty() ? "" : params.front();
+    return (this->*route->handler)(Call{request, parent, segment, params});
 }
 
 HttpResponse HttpApi::getSession(const Call& call) {
@@ -710,6 +798,67 @@ HttpResponse HttpApi::putSettings(const Call& call) {
     settings.power.autoOffMinutes = *autoOffMinutes;
     if (core_.updateSettings(settings) != UpdateSettingsOutcome::Ok) return invalid();
     return getSettings(call);
+}
+
+HttpResponse HttpApi::getSd(const Call&) {
+    Json body(cJSON_CreateObject());
+    cJSON* folders = cJSON_AddArrayToObject(body.get(), "folders");
+    for (const auto& summary : core_.sdFolderSummaries()) {
+        cJSON* folder = cJSON_CreateObject();
+        cJSON_AddStringToObject(folder, "name", summary.name.c_str());
+        cJSON_AddNumberToObject(folder, "tracks", static_cast<double>(summary.tracks));
+        cJSON_AddItemToArray(folders, folder);
+    }
+    cJSON_AddNumberToObject(body.get(), "freeBytes", static_cast<double>(core_.sdFreeBytes()));
+    return json(200, body);
+}
+
+HttpResponse HttpApi::createSdFolder(const Call& call) {
+    const auto name = field(parseObject(call.request.body), "name");
+    if (!name) return invalid();
+    const SdOutcome outcome = core_.createSdFolder(*name);
+    return outcome == SdOutcome::Ok ? named(201, *name) : sdError(outcome);
+}
+
+HttpResponse HttpApi::getSdFolder(const Call& call) {
+    const std::string& name = call.params[0];
+    const auto files = core_.sdFolderFiles(name);
+    if (!files) return notFound();
+    Json body(cJSON_CreateObject());
+    cJSON_AddStringToObject(body.get(), "name", name.c_str());
+    cJSON* list = cJSON_AddArrayToObject(body.get(), "files");
+    for (const auto& file : *files) {
+        cJSON* entry = cJSON_CreateObject();
+        cJSON_AddStringToObject(entry, "name", file.c_str());
+        cJSON_AddItemToArray(list, entry);
+    }
+    return json(200, body);
+}
+
+HttpResponse HttpApi::deleteSdFolder(const Call& call) {
+    const SdOutcome outcome = core_.deleteSdFolder(call.params[0]);
+    return outcome == SdOutcome::Ok ? noContent() : sdError(outcome);
+}
+
+// Checked under the core lock on the headers alone; the body then streams
+// onto the SD card outside it, so the box keeps playing.
+HttpResponse HttpApi::uploadSdFile(const Call& call) {
+    const std::string file = call.params[1];
+    SdUploadStart start = core_.startSdUpload(call.params[0], file, call.request.contentLength);
+    if (start.outcome != SdOutcome::Ok) return sdError(start.outcome);
+    std::shared_ptr<SdUpload> upload(std::move(start.upload));
+    HttpResponse accepted;
+    accepted.status = 100;  // never sent: what receiveBody returns replaces it
+    accepted.receiveBody = [upload, file](ByteSource& body) {
+        const SdOutcome outcome = upload->receive(body);
+        return outcome == SdOutcome::Ok ? named(201, file) : sdError(outcome);
+    };
+    return accepted;
+}
+
+HttpResponse HttpApi::deleteSdFile(const Call& call) {
+    const SdOutcome outcome = core_.deleteSdFile(call.params[0], call.params[1]);
+    return outcome == SdOutcome::Ok ? noContent() : sdError(outcome);
 }
 
 }  // namespace sanja

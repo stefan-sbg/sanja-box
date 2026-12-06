@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -84,13 +86,42 @@ struct SdEntry {
     bool isFolder = false;
 };
 
-// Read access to the box's SD card. Paths are absolute from the SD root,
-// e.g. "/bobo"; the adapter maps them to its mount point.
+// A stream of bytes, e.g. an HTTP request body arriving from the network,
+// so that a large upload never has to fit in memory. The web server
+// implements it; firmware and SD uploads read it.
+class ByteSource {
+public:
+    virtual ~ByteSource() = default;
+    // Reads up to capacity bytes into buffer. Returns the number read (> 0),
+    // 0 at the end of the stream, or < 0 if the stream broke.
+    virtual int read(std::uint8_t* buffer, std::size_t capacity) = 0;
+};
+
+// A file being written to the SD card. It appears at its path only once
+// finish() succeeds; destroying the writer before that discards it.
+class SdFileWriter {
+public:
+    virtual ~SdFileWriter() = default;
+    virtual bool write(const char* data, std::size_t size) = 0;
+    virtual bool finish() = 0;
+};
+
+// The box's SD card. Paths are absolute from the SD root, e.g. "/bobo";
+// the adapter maps them to its mount point.
 class SdFiles {
 public:
     virtual ~SdFiles() = default;
     // The entries of a folder in any order; empty if it does not exist.
     virtual std::vector<SdEntry> list(const std::string& folderPath) = 0;
+    // Creates a folder; false if the SD card could not.
+    virtual bool makeFolder(const std::string& folderPath) = 0;
+    // Starts writing a new file; nullptr if the SD card cannot.
+    virtual std::unique_ptr<SdFileWriter> createFile(const std::string& filePath) = 0;
+    // Free space on the SD card in bytes; 0 without a card.
+    virtual std::uint64_t freeBytes() = 0;
+    // Deletes a file, or a folder with everything in it; false if the SD
+    // card could not (completely).
+    virtual bool remove(const std::string& path) = 0;
 };
 
 // Plays audio tracks. Commands return at once; the Player reports back
@@ -105,7 +136,8 @@ public:
     virtual void play(const std::string& trackPath, std::uint32_t playId, std::uint32_t offsetMs) = 0;
     virtual void pause() = 0;
     virtual void resume() = 0;
-    // Stops and releases the current track.
+    // Stops and releases the current track. Once it returns, the track's
+    // file is closed, so it can be deleted.
     virtual void stop() = 0;
 };
 

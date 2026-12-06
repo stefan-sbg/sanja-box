@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "box_core/box_core.hpp"
 #include "box_core/firmware_update.hpp"
@@ -12,7 +13,7 @@ namespace sanja {
 // A request to the HTTP API, as the web server received it.
 struct HttpRequest {
     std::string method;  // "GET", "POST", ...
-    std::string path;    // e.g. "/api/session", with the query string if any
+    std::string path;    // e.g. "/api/session", percent-encoded, with the query string if any
     std::string cookie;  // the Cookie header, empty if none
     std::string body;
     // Uploads (see HttpApi::streamsBody): the body's length; the body itself
@@ -54,8 +55,10 @@ public:
 private:
     struct Route;
     // The route table: which resource answers a method and path, and what
-    // the route's "*" matched (into segment, unless it is null).
-    static const Route* findRoute(const std::string& method, const std::string& path, std::string* segment);
+    // the route's "*" or "{}" segments matched (into params, unless it is
+    // null; "{}" segments percent-decoded).
+    static const Route* findRoute(const std::string& method, const std::string& path,
+                                  std::vector<std::string>* params);
 
     // Resources; the route table in findRoute() maps requests to them.
     HttpResponse getSession(const Call& call);
@@ -87,6 +90,12 @@ private:
     HttpResponse getSdFolders(const Call& call);
     HttpResponse getFirmware(const Call& call);
     HttpResponse uploadFirmware(const Call& call);
+    HttpResponse getSd(const Call& call);
+    HttpResponse createSdFolder(const Call& call);
+    HttpResponse getSdFolder(const Call& call);
+    HttpResponse deleteSdFolder(const Call& call);
+    HttpResponse uploadSdFile(const Call& call);
+    HttpResponse deleteSdFile(const Call& call);
 
     BoxCore& core_;
     FirmwareUpdate* firmware_;

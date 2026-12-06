@@ -192,6 +192,8 @@ protected:
             core.handle(NetworkConnectFailed{});
         } else if (boxEvent == "networkDisconnected") {
             core.handle(NetworkDisconnected{});
+        } else if (boxEvent == "sdCardFull") {
+            sd.free = 0;
         } else {
             FAIL() << "unknown boxEvent " << boxEvent;
         }

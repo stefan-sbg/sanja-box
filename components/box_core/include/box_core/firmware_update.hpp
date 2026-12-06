@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <string>
 
+#include "box_core/ports.hpp"  // ByteSource
+
 namespace sanja {
 
 // Firmware update from the Web App: a new app image is streamed into the
@@ -13,15 +15,6 @@ namespace sanja {
 //
 // Kept apart from BoxCore on purpose: an upload takes tens of seconds and
 // must not hold up the core (and its lock) while it streams.
-
-// A stream of bytes, e.g. an HTTP request body arriving from the network.
-class ByteSource {
-public:
-    virtual ~ByteSource() = default;
-    // Reads up to capacity bytes into buffer. Returns the number read (> 0),
-    // 0 at the end of the stream, or < 0 if the stream broke.
-    virtual int read(std::uint8_t* buffer, std::size_t capacity) = 0;
-};
 
 // Port: the inactive OTA slot a new image is written to (esp_ota_* on the box).
 class FirmwareSlot {

@@ -43,7 +43,7 @@ Spotify Contents comes later.
 | --- | --- |
 | `components/box_core/` | **Box Core**: all behaviour, no ESP-IDF dependencies. Events in (`handle(Event)`), commands out through ports (`include/box_core/ports.hpp`). |
 | `components/box_core/include/box_core/firmware_update.hpp` | **Firmware update**: streams an uploaded image into the inactive OTA slot (`FirmwareUpdate`) and decides whether a new image stays (`BootConfirmation`). Apart from the Box Core, so an upload never holds up playback. |
-| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Parent Accounts, Wi-Fi, Cards, settings, status) and the firmware update. No ESP-IDF dependencies. |
+| `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Parent Accounts, Wi-Fi, Cards, settings, status, SD Folders) and the firmware update. No ESP-IDF dependencies. |
 | `components/web_app/` | The built Web App (`webapp/dist`), embedded in the app image, with a table from URL path to gzipped file. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
 | `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto, OTA) and the task that feeds events to the core. |
@@ -249,6 +249,12 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `GET /api/cards/export` | `{format: "sanja-box-cards", version: 1, cards: [{uid, name, content}]}` |
 | `POST /api/cards/import` | an export; adds its Cards and replaces those with the same UID, all or nothing; `{imported}` |
 | `GET /api/sd/folders` | `{folders: [{path}]}`: the folders with MP3 files, for the Card's folder picker |
+| `GET /api/sd` | `{folders: [{name, tracks}], freeBytes}`: the SD section, all folders at the SD root in file-name order |
+| `POST /api/sd/folders` | `{name}` creates an SD Folder |
+| `GET /api/sd/folders/{folder}` | `{name, files: [{name}]}`: its visible files in file-name order |
+| `DELETE /api/sd/folders/{folder}` | deletes the folder with everything in it |
+| `PUT /api/sd/folders/{folder}/files/{file}` | uploads one MP3; the body is the raw file |
+| `DELETE /api/sd/folders/{folder}/files/{file}` | deletes a file |
 | `GET /api/firmware` | `{version}` of the running firmware |
 | `POST /api/firmware` | raw body = the firmware image (`application/octet-stream`, streamed, not multipart); `202 {version}` of the new image, then the box restarts |
 | `GET /api/parents` | `{parents: [{name}]}`, oldest first |
@@ -258,10 +264,32 @@ The authoritative definition is [api/contract.json](api/contract.json).
 
 Errors are `{error: "<code>"}` with `invalid`, `not-firmware` and `incomplete`
 (400), `wrong-credentials` and `unauthorized` (401), `not-found` (404),
-`already-set-up`, `full`, `name-taken`, `not-configured` and
-`restarting` (409),
-`too-large` (413), `broken` (422) and `failed` (500).
+`already-set-up`, `full`, `name-taken`, `not-configured`, `exists` and
+`restarting` (409), `too-large` (413), `broken` (422), `failed` and
+`sd-error` (500) and `no-space` (507).
 A UID is upper-case hex without separators, e.g. `04A1B2C3D4E580`.
+
+### SD Folders
+
+The SD section manages the folders at the SD card's root (`GET /api/sd`);
+folders nested deeper, e.g. copied on a PC, are deleted with their root
+folder. `GET /api/sd/folders` lists the folders a Card can play, nested ones
+included, by path. `{folder}` and `{file}` are percent-encoded names.
+
+Names are 1 to 64 (folders) or 120 (files) bytes of UTF-8, not hidden
+(`.name`), without `/ \ : * ? " < > |`, and do not end in a space or dot. Uploads take MP3s only and never replace a file, and FAT ignores
+case, so `01.MP3` counts as `01.mp3`. Renaming and moving are not offered.
+
+Uploads are one request per file, raw body, without multipart, streamed like
+firmware uploads: the HTTP API accepts the upload on its name and size under
+the core lock, then the body streams onto the SD card outside it, so the box
+keeps playing. It goes to a hidden `.<name>.part` file in 8 KB pieces and is
+renamed once complete, so a broken upload leaves no track behind; an upload
+larger than the free space is rejected before anything is written.
+Deleting files or the folder of the Card that is playing stops playback
+first; the Card continues at its Position when placed again. A Card whose SD
+Folder is gone or holds no MP3 shows as `missing` in `GET /api/cards` and
+plays nothing.
 
 ## Connecting Spotify
 
