@@ -6,7 +6,8 @@ plays its Content. Domain language: [GLOSSARY.md](GLOSSARY.md). Decisions:
 [docs/adr/](docs/adr/).
 
 Current state: the box boots with a boot animation and flashes green for a
-known Card and red for an unknown one. A known Card plays its SD Folder: the
+known Card and red for an unknown one. While it is on with nothing to show
+(no Card's track), a faint warm white dot runs slowly around the ring. A known Card plays its SD Folder: the
 MP3 files directly in that folder, in file-name order (case is ignored and
 numbers compare by value, so `2 ...` comes before `10 ...`); subfolders,
 other files and hidden files are skipped. Removing the Card pauses (or, if

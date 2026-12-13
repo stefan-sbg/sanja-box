@@ -21,7 +21,7 @@ namespace sanja {
 enum class LedPattern {
     Off,
     Boot,         // boot animation after power-on
-    Idle,         // nothing to report
+    Idle,         // on, nothing to report: a faint dot runs slowly around the ring
     KnownCard,    // short green flash: the box knows the placed Card
     UnknownCard,  // short red flash: the box does not know the placed Card
     CannotPlay,   // short red flash: the Card's Content cannot play now (no Wi-Fi, no Spotify, ...)

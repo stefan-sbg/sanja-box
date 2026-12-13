@@ -14,6 +14,11 @@ constexpr std::uint32_t kBootRevolutionMs = 750;
 constexpr std::uint32_t kBootTailLength = 6;
 constexpr std::uint32_t kLowBatteryBlinkMs = 250;  // on, then off as long
 constexpr std::uint32_t kTakenOverBreathMs = 2400;  // dim, bright, dim again
+// Idle: a faint dot with a short tail, one slow revolution, so the box is
+// visibly on without playing.
+constexpr std::uint32_t kIdleRevolutionMs = 4000;
+constexpr std::uint32_t kIdleTailLength = 3;
+constexpr std::uint32_t kIdleLevel = 60;  // of 255, before the brightness scaling
 }  // namespace
 
 // A colour channel (0..255 at full brightness) at the ring's maximum
@@ -85,6 +90,10 @@ void LedRing::render(std::uint32_t nowMs) {
             drawTakenOverFrame(nowMs - patternStartMs_);
             led_strip_refresh(strip_);
             return;
+        case LedPattern::Idle:
+            drawIdleFrame(nowMs - patternStartMs_);
+            led_strip_refresh(strip_);
+            return;
         case LedPattern::Battery:
             if (dirty_) drawBattery();
             break;
@@ -105,7 +114,6 @@ void LedRing::render(std::uint32_t nowMs) {
             if (dirty_) drawVolume();
             break;
         case LedPattern::Off:
-        case LedPattern::Idle:
             if (dirty_) led_strip_clear(strip_);
             dirty_ = false;
             return;
@@ -181,6 +189,16 @@ void LedRing::drawBattery() {
 void LedRing::drawLowBatteryFrame(std::uint32_t elapsedMs) {
     const bool on = (elapsedMs / kLowBatteryBlinkMs) % 2 == 0;
     fill(on ? 255 : 0, on ? 100 : 0, 0);
+}
+
+// A faint warm white dot running slowly around the ring: the box is on.
+void LedRing::drawIdleFrame(std::uint32_t elapsedMs) {
+    const std::uint32_t head = (elapsedMs % kIdleRevolutionMs) * kLedCount / kIdleRevolutionMs;
+    for (std::uint32_t i = 0; i < kLedCount; ++i) {
+        const std::uint32_t behind = (head + kLedCount - i) % kLedCount;
+        const std::uint32_t level = behind < kIdleTailLength ? kIdleLevel * (kIdleTailLength - behind) / kIdleTailLength : 0;
+        led_strip_set_pixel(strip_, i, scale(level), scale(level * 180 / 255), scale(level * 100 / 255));
+    }
 }
 
 // The whole ring breathes slowly in purple: another device took the Spotify
