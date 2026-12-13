@@ -1,0 +1,22 @@
+{
+  "name": "sanja-box-webapp",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Web App of the Sanja Box: configuration from the phone, served by the box itself.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/gzip-dist.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "vite": "^8.4.1"
+  }
+}

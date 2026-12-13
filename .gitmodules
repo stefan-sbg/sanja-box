@@ -1,0 +1,5 @@
+[submodule "third_party/cspot"]
+	path = third_party/cspot
+	url = https://github.com/philippe44/cspot.git
+	# nanopb writes generated Python files into the checkout while building.
+	ignore = untracked

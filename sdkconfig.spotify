@@ -1,0 +1,4 @@
+# Spotify on the box (docs/adr/0004): build with
+# SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.spotify" while there is no
+# sdkconfig yet, or switch it on in menuconfig ("Sanja Box" -> "Spotify").
+CONFIG_SANJA_SPOTIFY=y

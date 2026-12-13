@@ -1,0 +1,42 @@
+#pragma once
+
+// Fakes for the Spotify playback ports: the box's Spotify Connect receiver
+// (cspot) and the Spotify Web API, shared by the host tests.
+
+#include <string>
+#include <vector>
+
+#include "box_core/ports.hpp"
+
+namespace sanja::fakes {
+
+// The receiver: records what the core told it, as readable strings.
+class FakeSpotifyReceiver : public SpotifyReceiver {
+public:
+    bool isRegistered() const override { return registered; }
+    void registerDevice() override { commands.push_back("register"); }
+    void pause() override { commands.push_back("pause"); }
+    void resume() override { commands.push_back("resume"); }
+    void next() override { commands.push_back("next"); }
+    void previous() override { commands.push_back("previous"); }
+    void restartTrack() override { commands.push_back("restart"); }
+    void stop() override { commands.push_back("stop"); }
+
+    bool registered = true;
+    std::vector<std::string> commands;
+};
+
+// The Web API: records each start as "start <uri> #<track> @<ms>".
+class FakeSpotifyWebApi : public SpotifyWebApi {
+public:
+    void startContext(const SpotifyStart& start) override {
+        starts.push_back("start " + start.contextUri + " #" + std::to_string(start.from.trackIndex) + " @" +
+                         std::to_string(start.from.offsetMs));
+        lastPlayId = start.playId;
+    }
+
+    std::vector<std::string> starts;
+    std::uint32_t lastPlayId = 0;
+};
+
+}  // namespace sanja::fakes
