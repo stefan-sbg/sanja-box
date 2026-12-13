@@ -9,8 +9,9 @@ Current state: the box boots with a boot animation and flashes green for a
 known Card and red for an unknown one. A known Card plays its SD Folder: the
 MP3 files directly in that folder, in file-name order (case is ignored and
 numbers compare by value, so `2 ...` comes before `10 ...`); subfolders,
-other files and hidden files are skipped. Removing the Card pauses, placing
-it again resumes, a different Card switches, and playback stops at the end of
+other files and hidden files are skipped. Removing the Card pauses (or, if
+a Parent set "Wenn die Card abgenommen wird: weiterspielen", playback goes on
+until Play/Pause), placing it again resumes, a different Card switches, and playback stops at the end of
 the folder. Each Card's Position (track and offset) is kept in NVS, so a Card
 continues where it stopped, also after a power cycle; once its Content has
 ended it starts from the beginning. Parents learn and manage Cards in the
@@ -29,7 +30,8 @@ off. The battery voltage correction is in menuconfig.
 These defaults live in
 [components/box_core/include/box_core/settings.hpp](components/box_core/include/box_core/settings.hpp)
 until a Parent changes them under "Einstellungen" in the Web App (speaker and
-headphone limits, start volume, LED brightness, auto-off minutes, 0 = never;
+headphone limits, start volume, LED brightness, auto-off minutes, 0 = never,
+whether removing the Card pauses;
 the battery level is shown there too). Changed settings are kept in NVS and
 apply at once; the start volume applies from the next boot. Encoder direction and counts per detent are in
 menuconfig ("Sanja Box").
@@ -263,8 +265,8 @@ The authoritative definition is [api/contract.json](api/contract.json).
 | `GET /api/wifi` | `{networks: [{ssid}], state, accessPoint}`; `state` is `not-configured`, `connecting`, `connected` or `failed` |
 | `POST /api/wifi/networks` | `{ssid, password}` saves a network (at most 3; same SSID replaces) and joins |
 | `DELETE /api/wifi/networks/{ssid}` | forgets a network (SSID percent-encoded); 204, 404 `not-found`. The box leaves it if on it; with none left, the setup access point opens |
-| `GET /api/settings` | `{startVolume, speakerMaxVolume, headphoneMaxVolume, maxVolume, ledBrightness, autoOffMinutes, batteryPercent}`; volumes on the scale 0..`maxVolume`, brightness in %, `batteryPercent` is `null` until the battery was measured |
-| `PUT /api/settings` | `{startVolume, speakerMaxVolume, headphoneMaxVolume, ledBrightness, autoOffMinutes}` (all whole numbers) changes the settings and answers like `GET`; `invalid` unless limits are 1..30, the start volume is 1..both limits, brightness 1..100 and auto-off 0..240 |
+| `GET /api/settings` | `{startVolume, speakerMaxVolume, headphoneMaxVolume, maxVolume, ledBrightness, autoOffMinutes, pauseOnCardRemoved, batteryPercent}`; volumes on the scale 0..`maxVolume`, brightness in %, `batteryPercent` is `null` until the battery was measured |
+| `PUT /api/settings` | `{startVolume, speakerMaxVolume, headphoneMaxVolume, ledBrightness, autoOffMinutes, pauseOnCardRemoved?}` (whole numbers; `pauseOnCardRemoved` a boolean, unchanged when left out) changes the settings and answers like `GET`; `invalid` unless limits are 1..30, the start volume is 1..both limits, brightness 1..100 and auto-off 0..240 |
 | `GET /api/spotify` | `{clientId, connection, redirectUri}`; `connection` is `not-configured`, `not-connected` or `connected` |
 | `PUT /api/spotify/client-id` | `{clientId}` (32 hex digits) sets the Client ID of the Parent's Spotify app; another one disconnects |
 | `POST /api/spotify/authorize` | `{boxUrl?}` (e.g. `http://sanja-box.local`) returns `{url}`, the Spotify authorization page to open |

@@ -36,6 +36,13 @@ struct LedSettings {
     std::uint8_t brightnessPercent = 100;
 };
 
+// Playback.
+struct PlaybackSettings {
+    // Removing the Card pauses its Content; false: it plays on until the
+    // Play/Pause button, another Card or its end.
+    bool pauseOnCardRemoved = true;
+};
+
 // What a Parent configures about the box in the Web App ("Einstellungen").
 // The Box Core validates changes, keeps them in Storage and applies them at
 // once.
@@ -44,6 +51,7 @@ struct Settings {
     SpotifySettings spotify;
     PowerSettings power;
     LedSettings led;
+    PlaybackSettings playback;
 };
 
 // Outcome of changing the Settings.

@@ -103,7 +103,7 @@ struct BoxCore::Impl {
                spotify.status().state == SpotifyConnectionState::Connected;
     }
     void on(const CardRemoved&) {
-        playback.cardRemoved();
+        if (settings.playback.pauseOnCardRemoved) playback.cardRemoved();
         showPlayback();
     }
     void on(const TimeTick&) {

@@ -141,6 +141,9 @@ const SettingsField kSettingsFields[] = {
      [](sanja::Settings& s, std::uint16_t v) { s.led.brightnessPercent = static_cast<std::uint8_t>(v); }},
     {"autoOffMinutes", [](const sanja::Settings& s) -> std::uint16_t { return s.power.autoOffMinutes; },
      [](sanja::Settings& s, std::uint16_t v) { s.power.autoOffMinutes = v; }},
+    // 1 or 0; settings saved before it existed keep the default (pause).
+    {"pauseOnCardRemoved", [](const sanja::Settings& s) -> std::uint16_t { return s.playback.pauseOnCardRemoved; },
+     [](sanja::Settings& s, std::uint16_t v) { s.playback.pauseOnCardRemoved = v != 0; }},
 };
 
 // --- Cards ---

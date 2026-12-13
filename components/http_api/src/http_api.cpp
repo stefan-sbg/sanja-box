@@ -84,6 +84,15 @@ std::optional<std::uint16_t> integer(const Json& body, const char* key, std::uin
     return static_cast<std::uint16_t>(value);
 }
 
+// An optional boolean field: absent gives fallback, anything but a boolean
+// gives nothing.
+std::optional<bool> optionalBoolean(const Json& body, const char* key, bool fallback) {
+    const cJSON* item = cJSON_GetObjectItemCaseSensitive(body.get(), key);
+    if (item == nullptr) return fallback;
+    if (!cJSON_IsBool(item)) return std::nullopt;
+    return cJSON_IsTrue(item);
+}
+
 Json parseObject(const std::string& body) {
     Json parsed(cJSON_ParseWithLength(body.c_str(), body.size()));
     if (!cJSON_IsObject(parsed.get())) return nullptr;
@@ -794,6 +803,7 @@ HttpResponse HttpApi::getSettings(const Call&) {
     cJSON_AddNumberToObject(body.get(), "maxVolume", kMaxVolume);
     cJSON_AddNumberToObject(body.get(), "ledBrightness", settings.led.brightnessPercent);
     cJSON_AddNumberToObject(body.get(), "autoOffMinutes", settings.power.autoOffMinutes);
+    cJSON_AddBoolToObject(body.get(), "pauseOnCardRemoved", settings.playback.pauseOnCardRemoved);
     if (const auto battery = core_.batteryPercent()) {
         cJSON_AddNumberToObject(body.get(), "batteryPercent", *battery);
     } else {
@@ -809,15 +819,19 @@ HttpResponse HttpApi::putSettings(const Call& call) {
     const auto headphoneMaxVolume = integer(body, "headphoneMaxVolume", 255);
     const auto ledBrightness = integer(body, "ledBrightness", 255);
     const auto autoOffMinutes = integer(body, "autoOffMinutes", 0xFFFF);
-    if (!startVolume || !speakerMaxVolume || !headphoneMaxVolume || !ledBrightness || !autoOffMinutes) {
+    Settings settings = core_.settings();
+    const auto pauseOnCardRemoved =
+        optionalBoolean(body, "pauseOnCardRemoved", settings.playback.pauseOnCardRemoved);
+    if (!startVolume || !speakerMaxVolume || !headphoneMaxVolume || !ledBrightness || !autoOffMinutes ||
+        !pauseOnCardRemoved) {
         return invalid();
     }
-    Settings settings = core_.settings();
     settings.volume.startVolume = static_cast<std::uint8_t>(*startVolume);
     settings.volume.speakerMaxVolume = static_cast<std::uint8_t>(*speakerMaxVolume);
     settings.volume.headphoneMaxVolume = static_cast<std::uint8_t>(*headphoneMaxVolume);
     settings.led.brightnessPercent = static_cast<std::uint8_t>(*ledBrightness);
     settings.power.autoOffMinutes = *autoOffMinutes;
+    settings.playback.pauseOnCardRemoved = *pauseOnCardRemoved;
     if (core_.updateSettings(settings) != UpdateSettingsOutcome::Ok) return invalid();
     return getSettings(call);
 }

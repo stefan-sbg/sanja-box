@@ -78,6 +78,48 @@ TEST_F(SdPlayback, RemovingTheCardPauses) {
     EXPECT_EQ(player.commands, (Commands{"play /bobo/01 Bobo wacht auf.mp3", "pause"}));
 }
 
+// "Beim Abnehmen der Card: weiterspielen" in the Web App.
+void keepPlayingWhenRemoved(BoxCore& core) {
+    Settings settings = core.settings();
+    settings.playback.pauseOnCardRemoved = false;
+    ASSERT_EQ(core.updateSettings(settings), UpdateSettingsOutcome::Ok);
+}
+
+TEST_F(SdPlayback, RemovingTheCardKeepsPlayingWhenSetSo) {
+    keepPlayingWhenRemoved(core);
+    core.handle(CardPlaced{kBoboUid});
+
+    core.handle(CardRemoved{});
+    trackEnds();
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/01 Bobo wacht auf.mp3", "play /bobo/02 Bobo im Zoo.mp3"}));
+}
+
+TEST_F(SdPlayback, WithoutTheCardPlayPauseStillPausesAndResumesWhenSetToKeepPlaying) {
+    keepPlayingWhenRemoved(core);
+    core.handle(CardPlaced{kBoboUid});
+    core.handle(CardRemoved{});
+
+    core.handle(ButtonPressed{Button::PlayPause});
+    core.handle(ButtonReleased{Button::PlayPause});
+    core.handle(ButtonPressed{Button::PlayPause});
+    core.handle(ButtonReleased{Button::PlayPause});
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/01 Bobo wacht auf.mp3", "pause", "resume"}));
+}
+
+TEST_F(SdPlayback, PlacingTheSameCardAgainKeepsPlayingAndAnotherSwitchesWhenSetToKeepPlaying) {
+    keepPlayingWhenRemoved(core);
+    core.handle(CardPlaced{kBoboUid});
+    core.handle(CardRemoved{});
+
+    core.handle(CardPlaced{kBoboUid});
+    core.handle(CardRemoved{});
+    core.handle(CardPlaced{kPippiUid});
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/01 Bobo wacht auf.mp3", "play /pippi/Pippi 1.mp3"}));
+}
+
 TEST_F(SdPlayback, PlacingTheSameCardAgainResumes) {
     core.handle(CardPlaced{kBoboUid});
     core.handle(CardRemoved{});

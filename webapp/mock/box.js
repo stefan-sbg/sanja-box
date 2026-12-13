@@ -24,7 +24,14 @@ function firmwareVersion(bytes) {
 }
 const MAX_VOLUME = 30; // the volume scale, as in box_core/settings.hpp
 const MAX_AUTO_OFF_MINUTES = 240;
-const DEFAULT_SETTINGS = { startVolume: 12, speakerMaxVolume: 24, headphoneMaxVolume: 16, ledBrightness: 100, autoOffMinutes: 10 };
+const DEFAULT_SETTINGS = {
+  startVolume: 12,
+  speakerMaxVolume: 24,
+  headphoneMaxVolume: 16,
+  ledBrightness: 100,
+  autoOffMinutes: 10,
+  pauseOnCardRemoved: true,
+};
 export const SPOTIFY_REDIRECT_URI = 'https://stefan-sbg.github.io/sanja-box/callback/';
 const SPOTIFY_SCOPES =
   'user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative';
@@ -66,7 +73,8 @@ const validSettings = (s) =>
   isWhole(s.headphoneMaxVolume, 1, MAX_VOLUME) &&
   isWhole(s.startVolume, 1, Math.min(s.speakerMaxVolume, s.headphoneMaxVolume)) &&
   isWhole(s.ledBrightness, 1, 100) &&
-  isWhole(s.autoOffMinutes, 0, MAX_AUTO_OFF_MINUTES);
+  isWhole(s.autoOffMinutes, 0, MAX_AUTO_OFF_MINUTES) &&
+  typeof s.pauseOnCardRemoved === 'boolean';
 // Charge of the LiFePO4 cell from its voltage; only roughly like the box.
 const batteryPercentAt = (millivolts) => Math.max(0, Math.min(100, Math.round(((millivolts - 2800) * 100) / 600)));
 const validNetwork = (ssid, password) =>
@@ -326,6 +334,8 @@ export function createMockBox({ sd = {}, now = () => Date.now(), spotify: withSp
       if (!input) return error(400, 'invalid');
       const changed = {};
       for (const key of Object.keys(DEFAULT_SETTINGS)) changed[key] = input[key];
+      // Optional: without it the setting stays.
+      if (!('pauseOnCardRemoved' in input)) changed.pauseOnCardRemoved = settings.pauseOnCardRemoved;
       if (!validSettings(changed)) return error(400, 'invalid');
       settings = changed;
       return json(200, settingsBody());
@@ -632,7 +642,7 @@ export function createMockBox({ sd = {}, now = () => Date.now(), spotify: withSp
           }
           break;
         case 'cardRemoved':
-          if (playing) playing.paused = true;
+          if (playing && settings.pauseOnCardRemoved) playing.paused = true;
           break;
         case 'networkConnected':
           if (networks.length > 0) state = 'connected';

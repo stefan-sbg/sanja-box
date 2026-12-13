@@ -42,7 +42,14 @@ export function Settings({ onUnauthorized }) {
     setDraft({ ...draft, [key]: value });
     setMessage(null);
   };
-  const changed = ['startVolume', 'speakerMaxVolume', 'headphoneMaxVolume', 'ledBrightness', 'autoOffMinutes'].some(
+  const changed = [
+    'startVolume',
+    'speakerMaxVolume',
+    'headphoneMaxVolume',
+    'ledBrightness',
+    'autoOffMinutes',
+    'pauseOnCardRemoved',
+  ].some(
     (key) => draft[key] !== saved[key],
   );
   const startTooLoud = draft.startVolume > Math.min(draft.speakerMaxVolume, draft.headphoneMaxVolume);
@@ -52,13 +59,15 @@ export function Settings({ onUnauthorized }) {
     setBusy(true);
     setMessage(null);
     try {
-      const { startVolume, speakerMaxVolume, headphoneMaxVolume, ledBrightness, autoOffMinutes } = draft;
+      const { startVolume, speakerMaxVolume, headphoneMaxVolume, ledBrightness, autoOffMinutes, pauseOnCardRemoved } =
+        draft;
       const result = await api.saveSettings({
         startVolume,
         speakerMaxVolume,
         headphoneMaxVolume,
         ledBrightness,
         autoOffMinutes,
+        pauseOnCardRemoved,
       });
       setSaved(result);
       setDraft(result);
@@ -120,6 +129,17 @@ export function Settings({ onUnauthorized }) {
               </option>
             ))}
           </select>
+        </label>
+        <label>
+          Wenn die Card abgenommen wird
+          <select
+            value={draft.pauseOnCardRemoved ? 'pause' : 'weiter'}
+            onChange={(e) => set('pauseOnCardRemoved')(e.currentTarget.value === 'pause')}
+          >
+            <option value="pause">pausieren</option>
+            <option value="weiter">weiterspielen</option>
+          </select>
+          {!draft.pauseOnCardRemoved && <small>Anhalten dann mit der Play/Pause-Taste; eine andere Card wechselt.</small>}
         </label>
         {startTooLoud && <p class="error">Die Startlautstärke liegt über einer Höchstlautstärke.</p>}
         {message && <p class={message.error ? 'error' : 'saved'}>{message.text}</p>}

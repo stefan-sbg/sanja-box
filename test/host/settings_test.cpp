@@ -88,6 +88,7 @@ TEST_F(SettingsTest, ABoxWithoutSavedSettingsUsesTheDefaults) {
     EXPECT_EQ(settings.volume.headphoneMaxVolume, 12);
     EXPECT_EQ(settings.led.brightnessPercent, 100);
     EXPECT_EQ(settings.power.autoOffMinutes, 10);
+    EXPECT_TRUE(settings.playback.pauseOnCardRemoved);
 }
 
 TEST_F(SettingsTest, LoweringTheSpeakerLimitBelowThePlayingVolumeLowersItAtOnce) {
@@ -110,6 +111,7 @@ TEST_F(SettingsTest, ChangedSettingsSurviveAReboot) {
                   s.volume.headphoneMaxVolume = 9;
                   s.led.brightnessPercent = 30;
                   s.power.autoOffMinutes = 25;
+                  s.playback.pauseOnCardRemoved = false;
               }),
               UpdateSettingsOutcome::Ok);
 
@@ -121,6 +123,7 @@ TEST_F(SettingsTest, ChangedSettingsSurviveAReboot) {
     EXPECT_EQ(settings.volume.headphoneMaxVolume, 9);
     EXPECT_EQ(settings.led.brightnessPercent, 30);
     EXPECT_EQ(settings.power.autoOffMinutes, 25);
+    EXPECT_FALSE(settings.playback.pauseOnCardRemoved);
     EXPECT_EQ(audio.volume, 6);  // the new start volume
     EXPECT_EQ(led.brightness, 30);
 }

@@ -14,6 +14,7 @@
     "response.location: the Location header of a redirect; omitted = none.",
     "response.authorizationUrl {base, query}: body.url split at '?': the part before it equals base, and its query parameters, percent-decoded ('+' = space), match query like a body.",
     "scenario.spotify (optional): false = a box built without Spotify (CONFIG_SANJA_SPOTIFY off). Its /api/spotify resources do not exist (404 even without a session), a Card cannot be assigned a Spotify Context, but an import keeps Spotify Cards (they flash red when placed). Without it the box has Spotify.",
+    "PUT /api/settings: pauseOnCardRemoved is optional (a boolean); without it the setting stays as it is.",
     "status.battery is null until the box has measured its battery, then {percent}. boxEvent batteryMeasured carries the cell's millivolts."
   ],
   "scenarios": [
@@ -905,7 +906,7 @@
         },
         {
           "request": { "method": "GET", "path": "/api/settings" },
-          "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "batteryPercent": null } }
+          "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": true, "batteryPercent": null } }
         }
       ]
     },
@@ -918,11 +919,11 @@
         },
         {
           "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "ledBrightness": 30, "autoOffMinutes": 0 } },
-          "response": { "status": 200, "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "maxVolume": 30, "ledBrightness": 30, "autoOffMinutes": 0, "batteryPercent": null } }
+          "response": { "status": 200, "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "maxVolume": 30, "ledBrightness": 30, "autoOffMinutes": 0, "pauseOnCardRemoved": true, "batteryPercent": null } }
         },
         {
           "request": { "method": "GET", "path": "/api/settings" },
-          "response": { "status": 200, "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "maxVolume": 30, "ledBrightness": 30, "autoOffMinutes": 0, "batteryPercent": null } }
+          "response": { "status": 200, "body": { "startVolume": 8, "speakerMaxVolume": 20, "headphoneMaxVolume": 10, "maxVolume": 30, "ledBrightness": 30, "autoOffMinutes": 0, "pauseOnCardRemoved": true, "batteryPercent": null } }
         }
       ]
     },
@@ -935,7 +936,7 @@
         },
         {
           "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 30, "speakerMaxVolume": 30, "headphoneMaxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 240 } },
-          "response": { "status": 200, "body": { "startVolume": 30, "speakerMaxVolume": 30, "headphoneMaxVolume": 30, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 240, "batteryPercent": null } }
+          "response": { "status": 200, "body": { "startVolume": 30, "speakerMaxVolume": 30, "headphoneMaxVolume": 30, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 240, "pauseOnCardRemoved": true, "batteryPercent": null } }
         }
       ]
     },
@@ -988,7 +989,7 @@
         },
         {
           "request": { "method": "GET", "path": "/api/settings" },
-          "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "batteryPercent": null } }
+          "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": true, "batteryPercent": null } }
         }
       ]
     },
@@ -1002,7 +1003,7 @@
         { "boxEvent": "batteryMeasured", "millivolts": 3270 },
         {
           "request": { "method": "GET", "path": "/api/settings" },
-          "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "batteryPercent": "$number" } }
+          "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": true, "batteryPercent": "$number" } }
         }
       ]
     },
@@ -1681,6 +1682,17 @@
         { "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" } } }, "response": { "status": 400, "body": { "error": "invalid" } } },
         { "request": { "method": "POST", "path": "/api/cards/import", "body": { "format": "sanja-box-cards", "version": 1, "cards": [{ "uid": "DEADBEEF", "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" } }] } }, "response": { "status": 200, "body": { "imported": 1 } } },
         { "request": { "method": "GET", "path": "/api/cards" }, "response": { "status": 200, "body": { "cards": [{ "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false }, { "uid": "DEADBEEF", "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" }, "missing": false }] } } }
+      ]
+    },
+    {
+      "name": "A Parent chooses whether removing a Card pauses playback",
+      "steps": [
+        { "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } }, "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } } },
+        { "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": false } }, "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": false, "batteryPercent": null } } },
+        { "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10 } }, "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": false, "batteryPercent": null } } },
+        { "request": { "method": "GET", "path": "/api/settings" }, "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": false, "batteryPercent": null } } },
+        { "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": "nein" } }, "response": { "status": 400, "body": { "error": "invalid" } } },
+        { "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": true } }, "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": true, "batteryPercent": null } } }
       ]
     }
   ]

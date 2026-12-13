@@ -21,13 +21,15 @@ Settings withParentSettings(Settings base, const Settings& parent) {
     base.volume = parent.volume;
     base.power = parent.power;
     base.led = parent.led;
+    base.playback = parent.playback;
     return base;
 }
 
 bool operator==(const Settings& a, const Settings& b) {
     return a.volume.startVolume == b.volume.startVolume && a.volume.speakerMaxVolume == b.volume.speakerMaxVolume &&
            a.volume.headphoneMaxVolume == b.volume.headphoneMaxVolume &&
-           a.power.autoOffMinutes == b.power.autoOffMinutes && a.led.brightnessPercent == b.led.brightnessPercent;
+           a.power.autoOffMinutes == b.power.autoOffMinutes && a.led.brightnessPercent == b.led.brightnessPercent &&
+           a.playback.pauseOnCardRemoved == b.playback.pauseOnCardRemoved;
 }
 
 }  // namespace sanja
