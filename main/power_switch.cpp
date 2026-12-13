@@ -47,7 +47,9 @@ void PowerSwitch::sleepAgainUnlessEncoderWoke(PortExpander& expander) {
         ESP_LOGI(kTag, "woken by the encoder");
         return;
     }
-    // Another input changed (a button, the headphone jack): not a wake-up.
+    // Another input changed (a button, the headphone jack), or the encoder
+    // was released before this check: not a wake-up.
+    ESP_LOGI(kTag, "woken by another input or a short press: sleeping again");
     sleep(expander);
 }
 
