@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include <esp_log.h>
 #include <sdkconfig.h>
@@ -32,11 +33,14 @@
 #include "port_expander.hpp"
 #include "power_switch.hpp"
 #include "sd_card.hpp"
+#include "web_server.hpp"
+#include "wifi.hpp"
+
+#ifdef CONFIG_SANJA_SPOTIFY
 #include "spotify_accounts.hpp"
 #include "spotify_receiver.hpp"
 #include "spotify_web_api.hpp"
-#include "web_server.hpp"
-#include "wifi.hpp"
+#endif
 
 namespace {
 
@@ -64,9 +68,11 @@ Encoder encoder;
 SystemClock systemClock;
 NvsStorage storage;
 EspCrypto crypto;
+#ifdef CONFIG_SANJA_SPOTIFY
 EspSpotifyAccounts spotifyAccounts;
 SpotifyReceiverAdapter spotifyReceiver{audioPlayer};
 EspSpotifyWebApi spotifyWebApi{spotifyReceiver};
+#endif
 Wifi wifi;
 WebServer webServer;
 std::mutex coreMutex;
@@ -124,11 +130,15 @@ extern "C" void app_main(void) {
     }
 
     sanja::Settings settings;
+    sanja::BoxCore::Ports ports{ledRing, systemClock, sdCard, audioPlayer, audioOut, storage, wifi, crypto, &powerSwitch};
+#ifdef CONFIG_SANJA_SPOTIFY
     settings.spotify.redirectUri = CONFIG_SANJA_SPOTIFY_REDIRECT_URI;
     // Spotify token requests block the web server task for up to a few
     // seconds while it holds coreMutex (only when connecting or refreshing).
-    sanja::BoxCore::Ports ports{ledRing, systemClock, sdCard, audioPlayer, audioOut, storage, wifi, crypto, &powerSwitch,
-                                sanja::SpotifyPorts{spotifyAccounts, spotifyReceiver, spotifyWebApi}};
+    ports.spotify.emplace(sanja::SpotifyPorts{spotifyAccounts, spotifyReceiver, spotifyWebApi});
+#else
+    ESP_LOGI(kTag, "built without Spotify: SD Folders only");
+#endif
     static sanja::BoxCore core(ports, {}, settings);
     runningCore = &core;
     static sanja::FirmwareUpdate firmwareUpdate(otaSlot, runningFirmwareVersion());
@@ -152,6 +162,7 @@ extern "C" void app_main(void) {
         core.handle(sanja::Booted{});
     }
 
+#ifdef CONFIG_SANJA_SPOTIFY
     // The Spotify Connect receiver (cspot) and the Web API that starts
     // Contexts on it. The Web API task takes access tokens from the core
     // without holding it while Spotify's accounts service answers.
@@ -180,13 +191,17 @@ extern "C" void app_main(void) {
         return core.spotifyToken().accessToken;
     });
     if (apiErr != ESP_OK) ESP_LOGE(kTag, "Spotify Web API task did not start");
+    std::vector<httpd_uri_t> extraHandlers = spotifyReceiver.zeroconfHandlers();
+#else
+    std::vector<httpd_uri_t> extraHandlers;
+#endif
 
     const esp_err_t webErr = webServer.start(
         [](const sanja::HttpRequest& request) {
             std::lock_guard<std::mutex> lock(coreMutex);
             return api.handle(request);
         },
-        spotifyReceiver.zeroconfHandlers());
+        extraHandlers);
     if (webErr != ESP_OK) {
         ESP_LOGE(kTag, "web server did not start: %s", esp_err_to_name(webErr));
     }

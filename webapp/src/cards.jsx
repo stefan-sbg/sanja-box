@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiError } from './api.js';
 import { Field, useSubmit } from './app.jsx';
 import { contextNameOf, contextUriOf } from './spotify-link.js';
+import { useSpotifyAvailable } from './spotify.jsx';
 
 const LEARNING_POLL_MS = 1000;
 const EXPORT_FILE = 'sanja-box-cards.json';
@@ -207,6 +208,9 @@ function CardForm({ card, folders, onDone, onCancel }) {
   const [path, setPath] = useState(card.content?.path ?? '');
   const [link, setLink] = useState(card.content?.uri ?? '');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // A box without Spotify plays SD Folders only; a Spotify Card it already
+  // has (from an import) still shows its Context.
+  const spotifyChoice = useSpotifyAvailable() || card.content?.type === 'spotify';
   const uri = contextUriOf(link);
   const contextName = useContextName(uri, card.content?.uri === uri ? card.content.name : '');
   const content =
@@ -236,17 +240,19 @@ function CardForm({ card, folders, onDone, onCancel }) {
   return (
     <form onSubmit={form.submit}>
       <Field label="Name" value={name} onInput={setName} />
-      <fieldset class="choice">
-        <legend>Die Card spielt</legend>
-        <label>
-          <input type="radio" name="type" checked={type === 'sd-folder'} onChange={() => setType('sd-folder')} />
-          einen Ordner auf der SD-Karte
-        </label>
-        <label>
-          <input type="radio" name="type" checked={type === 'spotify'} onChange={() => setType('spotify')} />
-          eine Playlist, ein Album oder einen Podcast von Spotify
-        </label>
-      </fieldset>
+      {spotifyChoice && (
+        <fieldset class="choice">
+          <legend>Die Card spielt</legend>
+          <label>
+            <input type="radio" name="type" checked={type === 'sd-folder'} onChange={() => setType('sd-folder')} />
+            einen Ordner auf der SD-Karte
+          </label>
+          <label>
+            <input type="radio" name="type" checked={type === 'spotify'} onChange={() => setType('spotify')} />
+            eine Playlist, ein Album oder einen Podcast von Spotify
+          </label>
+        </fieldset>
+      )}
       {type === 'spotify' ? (
         <label>
           Spotify-Link

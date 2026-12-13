@@ -40,7 +40,8 @@ function readBody(req) {
 }
 
 export function mockBox() {
-  const box = createMockBox({ sd: DEMO_SD });
+  // SANJA_MOCK_SPOTIFY=0 npm run dev: a box built without Spotify.
+  const box = createMockBox({ sd: DEMO_SD, spotify: process.env.SANJA_MOCK_SPOTIFY !== '0' });
   box.simulate('batteryMeasured', { millivolts: 3280 });
   let closeAccessPoint;
 

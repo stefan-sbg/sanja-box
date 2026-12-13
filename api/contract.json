@@ -13,6 +13,7 @@
     "request.path: '{state}' is replaced by the state parameter of the authorization URL (body.url) in the last response that had one.",
     "response.location: the Location header of a redirect; omitted = none.",
     "response.authorizationUrl {base, query}: body.url split at '?': the part before it equals base, and its query parameters, percent-decoded ('+' = space), match query like a body.",
+    "scenario.spotify (optional): false = a box built without Spotify (CONFIG_SANJA_SPOTIFY off). Its /api/spotify resources do not exist (404 even without a session), a Card cannot be assigned a Spotify Context, but an import keeps Spotify Cards (they flash red when placed). Without it the box has Spotify.",
     "status.battery is null until the box has measured its battery, then {percent}. boxEvent batteryMeasured carries the cell's millivolts."
   ],
   "scenarios": [
@@ -1653,6 +1654,33 @@
           "request": { "method": "PUT", "path": "/api/session", "session": "none" },
           "response": { "status": 404, "body": { "error": "not-found" } }
         }
+      ]
+    },
+    {
+      "name": "A box built without Spotify has no Spotify resources",
+      "spotify": false,
+      "steps": [
+        { "request": { "method": "GET", "path": "/api/spotify", "session": "none" }, "response": { "status": 404, "body": { "error": "not-found" } } },
+        { "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } }, "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } } },
+        { "request": { "method": "GET", "path": "/api/spotify" }, "response": { "status": 404, "body": { "error": "not-found" } } },
+        { "request": { "method": "PUT", "path": "/api/spotify/client-id", "body": { "clientId": "0123456789abcdef0123456789abcdef" } }, "response": { "status": 404, "body": { "error": "not-found" } } },
+        { "request": { "method": "POST", "path": "/api/spotify/authorize", "body": {} }, "response": { "status": 404, "body": { "error": "not-found" } } },
+        { "request": { "method": "DELETE", "path": "/api/spotify" }, "response": { "status": 404, "body": { "error": "not-found" } } },
+        { "request": { "method": "GET", "path": "/api/spotify/token" }, "response": { "status": 404, "body": { "error": "not-found" } } },
+        { "request": { "method": "GET", "path": "/api/spotify/callback?code=abc&state=ausgedacht", "session": "none" }, "response": { "status": 404, "body": { "error": "not-found" } } }
+      ]
+    },
+    {
+      "name": "A box built without Spotify plays SD Folders only but keeps imported Spotify Cards",
+      "spotify": false,
+      "sd": { "/Bobo": ["01 Anfang.mp3"] },
+      "steps": [
+        { "request": { "method": "POST", "path": "/api/session/first-run", "body": { "name": "Mama", "password": "geheim123" } }, "response": { "status": 201, "session": "set", "body": { "parent": "Mama" } } },
+        { "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" } } }, "response": { "status": 400, "body": { "error": "invalid" } } },
+        { "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" } } }, "response": { "status": 201, "body": { "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false } } },
+        { "request": { "method": "PUT", "path": "/api/cards/04112233445566", "body": { "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" } } }, "response": { "status": 400, "body": { "error": "invalid" } } },
+        { "request": { "method": "POST", "path": "/api/cards/import", "body": { "format": "sanja-box-cards", "version": 1, "cards": [{ "uid": "DEADBEEF", "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" } }] } }, "response": { "status": 200, "body": { "imported": 1 } } },
+        { "request": { "method": "GET", "path": "/api/cards" }, "response": { "status": 200, "body": { "cards": [{ "uid": "04112233445566", "name": "Bobo", "content": { "type": "sd-folder", "path": "/Bobo" }, "missing": false }, { "uid": "DEADBEEF", "name": "Lieder", "content": { "type": "spotify", "uri": "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "name": "Kinderlieder" }, "missing": false }] } } }
       ]
     }
   ]

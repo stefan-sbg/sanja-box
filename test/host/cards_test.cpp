@@ -218,6 +218,33 @@ TEST_F(Cards, ACardNeedsANameAndAnSdFolderPath) {
     EXPECT_TRUE(core->cards().empty());
 }
 
+// The fixture's box has no Spotify ports, like a box built without
+// CONFIG_SANJA_SPOTIFY.
+TEST_F(Cards, ABoxWithoutSpotifyCannotAssignASpotifyContext) {
+    EXPECT_FALSE(core->spotifyAvailable());
+    EXPECT_EQ(core->saveCard(Card{kNewUid, "Lieder", SpotifyContext{"spotify:playlist:37i9dQZF1DX0XUsuxWHRQd"}}),
+              CardChange::Invalid);
+    learn(kOtherUid, "Bobo", "/bobo");
+    EXPECT_EQ(core->saveCard(Card{kOtherUid, "Bobo", SpotifyContext{"spotify:playlist:37i9dQZF1DX0XUsuxWHRQd"}}),
+              CardChange::Invalid);
+
+    const auto cards = core->cards();
+    ASSERT_EQ(cards.size(), 1u);
+    EXPECT_EQ(cards[0].card.content, Content{SdFolder{"/bobo"}});
+}
+
+TEST_F(Cards, ABoxWithoutSpotifyKeepsImportedSpotifyCardsWhichFlashRed) {
+    const Content lieder = SpotifyContext{"spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", "Kinderlieder"};
+    ASSERT_EQ(core->importCards({Card{kNewUid, "Lieder", lieder}}), CardChange::Updated);
+    EXPECT_EQ(core->saveCard(Card{kNewUid, "Unsere Lieder", lieder}), CardChange::Updated);
+
+    place(kNewUid);
+
+    EXPECT_EQ(led.current(), LedPattern::CannotPlay);
+    EXPECT_TRUE(player.commands.empty());
+    EXPECT_EQ(core->cards()[0].card.name, "Unsere Lieder");
+}
+
 TEST_F(Cards, TheBoxKeepsAtMostOneHundredCards) {
     for (std::uint8_t i = 0; i < 100; ++i) {
         ASSERT_EQ(core->saveCard(Card{CardUid{0x01, 0x02, 0x03, i}, "Card", SdFolder{"/bobo"}}),

@@ -202,6 +202,11 @@ struct BoxCore::Impl {
     CardChange saveCard(const Card& card) {
         const Card* known = cardRegistry.find(card.uid);
         const bool reassigned = known == nullptr || known->content != card.content;
+        // Without Spotify no Card gets a Spotify Context; one it already has
+        // (from an import) stays, so it can still be renamed.
+        if (reassigned && !ports.spotify && std::holds_alternative<SpotifyContext>(card.content)) {
+            return CardChange::Invalid;
+        }
         const CardChange change = cardRegistry.save(card);
         if (change != CardChange::Created && change != CardChange::Updated) return change;
         if (reassigned) forgetPosition(card.uid);
@@ -365,6 +370,8 @@ std::vector<std::string> BoxCore::sdFolders() { return playableFolders(impl_->po
 namespace sanja {
 
 bool BoxCore::setSpotifyClientId(const std::string& clientId) { return impl_->spotify.setClientId(clientId); }
+
+bool BoxCore::spotifyAvailable() const { return impl_->ports.spotify.has_value(); }
 
 SpotifyStatus BoxCore::spotifyStatus() const { return impl_->spotify.status(); }
 

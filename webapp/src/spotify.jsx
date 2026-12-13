@@ -37,6 +37,19 @@ export function SpotifyReturn() {
   );
 }
 
+// Whether the box has Spotify: one built without it (CONFIG_SANJA_SPOTIFY
+// off) has no /api/spotify and answers 404. null until the box answered.
+export function useSpotifyAvailable() {
+  const [available, setAvailable] = useState(null);
+  useEffect(() => {
+    api.spotify().then(
+      () => setAvailable(true),
+      (e) => setAvailable(!(e instanceof ApiError && e.status === 404)),
+    );
+  }, []);
+  return available;
+}
+
 const STATUS_TEXT = {
   'not-configured': 'Noch nicht eingerichtet.',
   'not-connected': 'Noch kein Spotify-Konto verbunden.',
@@ -52,6 +65,7 @@ export function Spotify({ onUnauthorized }) {
       .then(setSpotify)
       .catch((e) => {
         if (e instanceof ApiError && e.status === 401) onUnauthorized();
+        if (e instanceof ApiError && e.status === 404) setSpotify({ connection: 'unavailable' });
       });
 
   useEffect(() => {
@@ -63,6 +77,7 @@ export function Spotify({ onUnauthorized }) {
   }, []);
 
   if (!spotify) return <section>Laden …</section>;
+  if (spotify.connection === 'unavailable') return null; // a box built without Spotify
 
   const connected = spotify.connection === 'connected';
   return (

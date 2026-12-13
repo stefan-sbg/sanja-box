@@ -97,6 +97,10 @@ public:
     // The battery's charge, 0..100 per cent; nothing before the first
     // measurement.
     std::optional<std::uint8_t> batteryPercent() const;
+    // Whether the box has Spotify at all (Ports::spotify; a firmware built
+    // without CONFIG_SANJA_SPOTIFY has not). Without it no Card can be
+    // assigned a Spotify Context; imported ones are kept and flash red.
+    bool spotifyAvailable() const;
     // The Child's Spotify Account (ADR 0002).
     // Sets the Client ID of the Parent's Spotify developer app (32 hex
     // digits); false if malformed. Another Client ID disconnects.

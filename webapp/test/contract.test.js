@@ -56,7 +56,7 @@ test('the contract has scenarios', () => {
 
 for (const scenario of contract.scenarios) {
   test(scenario.name, () => {
-    const box = createMockBox({ sd: scenario.sd });
+    const box = createMockBox({ sd: scenario.sd, spotify: scenario.spotify ?? true });
     let sessionToken = '';
     let authorizationState = ''; // of the last authorization URL, for '{state}'
 

@@ -9,6 +9,7 @@
 #include <cctype>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -166,8 +167,11 @@ protected:
     FakeSpotifyAccounts spotify;
     FakeSpotifyReceiver receiver;
     FakeSpotifyWebApi webApi;
+    // A box with Spotify unless the scenario says "spotify": false (a box
+    // built without CONFIG_SANJA_SPOTIFY).
     BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, nullptr,
-                                SpotifyPorts{spotify, receiver, webApi}},
+                                withSpotify() ? std::optional<SpotifyPorts>{SpotifyPorts{spotify, receiver, webApi}}
+                                              : std::nullopt},
                  {}};
     FakeFirmwareSlot firmwareSlot = [] {
         FakeFirmwareSlot slot;
@@ -180,6 +184,10 @@ protected:
     std::string authorizationState;  // of the last authorization URL, for '{state}'
 
     void SetUp() override { core.handle(Booted{}); }
+
+    bool withSpotify() const {
+        return !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(scenario(GetParam()), "spotify"));
+    }
 
     // The SD card of the scenario: {"/Bobo": ["01.mp3"]}, parent folders included.
     void fillSd(const cJSON* folders) {

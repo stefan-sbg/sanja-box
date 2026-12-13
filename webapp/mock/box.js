@@ -178,7 +178,9 @@ const sameContent = (a, b) => a.type === b.type && a.path === b.path && a.uri ==
 
 // options.sd: the SD card's folders and their files, { '/Bobo': ['01.mp3'] }.
 // options.now: the clock in milliseconds (for the learning timeout).
-export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
+// options.spotify: false for a box built without Spotify (no /api/spotify
+// resources, no new Spotify Cards; imported ones stay).
+export function createMockBox({ sd = {}, now = () => Date.now(), spotify: withSpotify = true } = {}) {
   const accounts = []; // { name, password }
   const sessions = new Map(); // token -> parent name
   const networks = []; // { ssid, password }
@@ -467,6 +469,10 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
         const card = cardInput(parseObject(body));
         if (!uid || !card) return error(400, 'invalid');
         const known = findCard(uid);
+        // Without Spotify no Card gets a Spotify Context; one it has stays.
+        if (!withSpotify && card.content.type === 'spotify' && !(known && sameContent(known.content, card.content))) {
+          return error(400, 'invalid');
+        }
         if (known) {
           // Reassigning discards the Position on the box; the mock keeps none.
           Object.assign(known, card);
@@ -588,6 +594,9 @@ export function createMockBox({ sd = {}, now = () => Date.now() } = {}) {
     handle({ method, path, cookie, body }) {
       const bare = path.split('?')[0];
       const key = `${method} ${bare}`;
+      if (!withSpotify && (bare === '/api/spotify' || bare.startsWith('/api/spotify/'))) {
+        return error(404, 'not-found');
+      }
       const token = sessionToken(cookie);
       const parent = sessions.get(token);
       if (publicRoutes[key]) return publicRoutes[key]({ token, parent, body, path });

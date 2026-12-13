@@ -354,6 +354,15 @@ struct HttpApi::Route {
     bool streamsBody = false;  // an upload: the body comes as a stream
 };
 
+namespace {
+
+// A route of the Spotify resources: "/api/spotify" and below it.
+bool isSpotifyRoute(const std::string& path) {
+    return path == "/api/spotify" || path.rfind("/api/spotify/", 0) == 0;
+}
+
+}  // namespace
+
 const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::string& pathAndQuery,
                                          std::vector<std::string>* params) {
     // Every call except session state, logging in and first run needs a session.
@@ -419,6 +428,8 @@ HttpResponse HttpApi::handle(const HttpRequest& request) {
     std::vector<std::string> params;
     const Route* route = findRoute(request.method, request.path, &params);
     if (route == nullptr) return notFound();
+    // A box built without Spotify has no Spotify resources, logged in or not.
+    if (!core_.spotifyAvailable() && isSpotifyRoute(route->path)) return notFound();
     const std::optional<std::string> parent = core_.useSession(sessionToken(request.cookie));
     if (route->needsSession && !parent) return unauthorized();
     return (this->*route->handler)(Call{request, parent, params});
