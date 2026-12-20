@@ -6,3 +6,7 @@ The Web App is served by the box over plain HTTP at `sanja-box.local`, but Spoti
 
 - **HTTPS on the box with a self-signed certificate**: certificate warning on the phone, and the TLS server competes with cspot for RAM.
 - **One-time laptop script with a loopback redirect**, pasting the refresh token: works, but needs a computer and is clumsy.
+
+## Deviation
+
+The authorization needs no client secret, but the Spotify Connect receiver does: cspot fetches audio with the developer app's client credentials ([ADR 0003](0003-spotify-receiver-client-secret.md)).
