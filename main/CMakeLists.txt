@@ -34,6 +34,11 @@ idf_component_register(
         esp_wifi esp_netif esp_event esp_http_server esp_http_client nvs_flash mbedtls json lwip esp_adc
 )
 
+# card_reader.cpp sets the RC522 up again after a reset of the chip, which
+# only the library's internal header offers.
+idf_component_get_property(rc522_dir abobija__rc522 COMPONENT_DIR)
+target_include_directories(${COMPONENT_LIB} PRIVATE ${rc522_dir}/internal)
+
 if(CONFIG_SANJA_SPOTIFY)
     # cspot, the Spotify Connect receiver (third_party/cspot, a git submodule;
     # GPL-3.0, which makes the firmware GPL-3.0). Only what cspot needs from
