@@ -35,7 +35,7 @@ class Numbers:
             return bytes(frames * FRAME)
         return b"".join(struct.pack("<HH", (first + n) & 0xFFFF, code) for n in range(frames))
 
-    def songs_in(self, sound: bytes) -> list[tuple[str, int, int]]:
+    def tracks_in(self, sound: bytes) -> list[tuple[str, int, int]]:
         """Runs of consecutive sample frames: the Track's URI (empty: silence), the first number and the length."""
         runs: list[list[int]] = []
         for number, code in struct.iter_unpack("<HH", sound):
