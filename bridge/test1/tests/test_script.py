@@ -160,7 +160,7 @@ class AllTests(ScriptTest):
             terminal.answer(r"Stelle.*> ", "0:10")
         processes = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout
         self.assertNotIn(API_KEY, processes)
-        terminal.answer(r"Autoplay.*\n.*> ", "n", timeout=400)
+        terminal.answer(r"Autoplay umgestellt.*> ", "n", timeout=400)
         terminal.expect(r"ERGEBNIS: NOCH NICHT VOLLSTÄNDIG", timeout=200)
         for path in (self.state / "web-api.json", self.state / "soloist-data/api-key"):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
@@ -283,6 +283,14 @@ class SingleTests(ScriptTest):
         self.assertEqual(terminal.finish(), 0)
         left = {path.name for path in self.state.iterdir()}
         self.assertEqual(left, {"bericht.txt", "results.json", "version.json", "lock"})
+
+    def test_next_to_a_running_bridge_it_does_not_start(self):
+        bridge = UNITS / "sanja-soloist.service"
+        bridge.touch()
+        self.addCleanup(bridge.unlink)
+        terminal = self.run_script("--test", "kopplung")
+        terminal.expect(re.escape("sudo systemctl stop sanja-bridge.target"))
+        self.assertEqual(terminal.finish(), 2)
 
     def test_without_consent_nothing_is_downloaded(self):
         terminal = self.run_script("--test", "kopplung")

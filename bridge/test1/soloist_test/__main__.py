@@ -307,6 +307,11 @@ def main() -> int:
         if problem := system.check(test.rehearsal):
             raise Abort(problem)
         say()
+        if system.is_active("sanja-soloist.service") and not (options.bericht or options.aufraeumen):
+            say("Hier läuft schon die fertige Bridge, auch sie heißt in der App „Sanja Box“.")
+            say("Anhalten:  sudo systemctl stop sanja-bridge.target")
+            say("Danach wieder starten:  sudo systemctl start sanja-bridge.target")
+            raise Abort("Der Test geht nur, wenn sie angehalten ist.")
         chosen = options.test or ("bericht" if options.bericht else "aufraeumen" if options.aufraeumen else _menu())
         if chosen == "bericht":
             test.show_report()

@@ -10,6 +10,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import system
 from .console import say
 
 UNITS = ("avahi-daemon.socket", "avahi-daemon.service")
@@ -29,11 +30,7 @@ systemctl stop "$@"
 
 
 def _active() -> list[str]:
-    return [
-        unit
-        for unit in UNITS
-        if subprocess.run(["systemctl", "is-active", "--quiet", unit], stderr=subprocess.DEVNULL).returncode == 0
-    ]
+    return [unit for unit in UNITS if system.is_active(unit)]
 
 
 @contextmanager
