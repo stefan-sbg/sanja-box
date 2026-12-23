@@ -55,7 +55,7 @@ playlist, album or show on the box itself (see [Spotify Cards](#spotify-cards)).
 | `components/box_core/include/box_core/firmware_update.hpp` | **Firmware update**: streams an uploaded image into the inactive OTA slot (`FirmwareUpdate`) and decides whether a new image stays (`BootConfirmation`). Apart from the Box Core, so an upload never holds up playback. |
 | `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Parent Accounts, Wi-Fi, Cards, settings, status, SD Folders) and the firmware update. No ESP-IDF dependencies. |
 | `components/bridge_link/` | **Bridge link**: the box's end of the link to the Spotify Bridge ([format](docs/bridge-link.md)): frames, handshake, heartbeats, when to try again, and the buffer for the sound (`SoundStream`). No ESP-IDF dependencies. |
-| `bridge/` | **Spotify Bridge service** (Python, standard library only) and its tests with a simulated box, see [Spotify Bridge](#spotify-bridge). |
+| `bridge/` | **Spotify Bridge service** (Python, standard library only) and its tests with a simulated box, and the installation on a Raspberry Pi (`install.sh`, `system/`, tested by `install_test/`), see [Spotify Bridge](#spotify-bridge). |
 | `components/web_app/` | The built Web App (`webapp/dist`), embedded in the app image, with a table from URL path to gzipped file. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
 | `api/bridge-link.json` | Test vectors of the bridge link, checked by the host tests and the bridge service's tests. |
@@ -455,8 +455,59 @@ Only in the `bridge` build variant, and not finished
 and the bridge pair and stay connected, but the only sound so far is a test
 tone.
 
+### Installing the bridge
+
+You need a Raspberry Pi 5 that does nothing else, with a fresh Raspberry Pi OS
+Lite (64-bit, Trixie), internet access and preferably a network cable (use only
+one network connection: cable or Wi-Fi). Older versions of Raspberry Pi OS do
+not work. You also need the Child's Spotify Account (Premium). Get this
+repository onto the Pi, as a clone or as an archive from GitHub ("Code" →
+"Download ZIP"), and run in its directory:
+
+```sh
+sudo bash bridge/install.sh
+```
+
+The script speaks German. It
+
+1. says that using Soloist means accepting Spotify's terms, and asks;
+2. installs PulseAudio, Avahi and the bridge service, and downloads Soloist from
+   Spotify (it is never part of this repository: Spotify forbids passing it on);
+3. asks for the Soloist API key, which a Parent creates in
+   [Spotify's dashboard](https://developer.spotify.com/dashboard/soloist). It
+   is not shown while it is entered, and only the service can read it;
+4. offers to connect the bridge with the Child's Spotify Account: choose "Sanja
+   Box" in the Spotify app of a phone in the same Wi-Fi;
+5. shows the Pairing Code, which a Parent enters in the Web App under
+   Einstellungen → Spotify.
+
+From then on everything starts by itself, also after a power cut. Run the script
+again (from a newer copy of this repository, if there is one) to repair or
+update the bridge and Soloist; the Pairing Code, the key and the login stay.
+Afterwards there is one command:
+
+| Command | |
+| --- | --- |
+| `sudo sanja-bridge status` | shows whether everything runs |
+| `sudo sanja-bridge code` | shows the Pairing Code again |
+| `sudo sanja-bridge spotify` | connects the bridge with the Child's Spotify Account; for up to 10 minutes nothing else runs on the bridge |
+| `sudo sanja-bridge key` | stores a new Soloist API key |
+| `sudo sanja-bridge uninstall` | removes the bridge; asks before it deletes the Pairing Code, the key and the login |
+
+Three systemd units run as the user `sanja-bridge` without any privileges:
+`sanja-pulseaudio` (the sound output), `sanja-soloist` and `sanja-bridge` (the
+service below). `sudo journalctl -u 'sanja-*'` shows what they log. A build of
+Soloist expires 90 days after its build date; until the bridge updates it by
+itself, run the installation script again.
+
+`scripts/test-install-bridge.sh` checks all this in a Debian container with
+systemd and a stand-in for Soloist (needs Docker and internet access, starts a
+privileged container, takes about two minutes).
+
+### Running the service by hand
+
 The service runs on Linux with Python 3.12 or newer and Avahi, which announces
-it in the home network (`avahi-daemon` and `avahi-utils`). Start it by hand:
+it in the home network (`avahi-daemon` and `avahi-utils`):
 
 ```sh
 cd bridge
@@ -482,15 +533,16 @@ No serial cable is needed:
 
 1. Build with `SANJA_VARIANT=bridge-tone scripts/build-firmware.sh` and install
    `build-bridge-tone/sanja-box.bin` in the Web App under Firmware.
-2. Run the service, pair the box and keep the log, e.g.
-   `python3 -m sanja_bridge serve 2>&1 | tee tone.log`.
+2. Pair the box with an installed bridge; its log is
+   `sudo journalctl -u sanja-bridge`. Or run the service by hand and keep the
+   log: `python3 -m sanja_bridge serve 2>&1 | tee tone.log`.
 3. Put the box where the Wi-Fi is worst and leave it for 30 minutes. It plays
    the tone by itself as soon as it is connected and does not switch itself off
    when idle. The tone changes its pitch every minute; the encoder sets
    the volume, Play/Pause pauses.
 
 Every 10 s the log gets a line with the lowest buffer level, the signal and the
-dropouts since the box was switched on. `grep DROPOUT tone.log` finds the
+dropouts since the box was switched on. `grep DROPOUT` finds the
 dropouts; the test is passed if there is none and the box did not have to
 connect again (`box connected`). After 30 minutes the tone starts over.
 Afterwards install the usual firmware the same way.
