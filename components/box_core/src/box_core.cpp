@@ -409,7 +409,7 @@ void BoxCore::spotifyRefreshAnswered(const SpotifyConnection& request, const Spo
 
 bool BoxCore::bridgeAvailable() const { return impl_->ports.bridge != nullptr; }
 
-BridgeState BoxCore::bridgeState() const { return impl_->bridge.state(); }
+std::optional<BridgeConnection> BoxCore::bridgeConnection() const { return impl_->bridge.connection(); }
 
 std::optional<int> BoxCore::bridgeSoloistDaysLeft() const { return impl_->bridge.soloistDaysLeft(); }
 

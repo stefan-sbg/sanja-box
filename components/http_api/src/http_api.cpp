@@ -166,15 +166,15 @@ const char* spotifyCallbackName(SpotifyCallbackOutcome outcome) {
     return "failed";
 }
 
-const char* bridgeStateName(BridgeState state) {
-    switch (state) {
-        case BridgeState::NotPaired: return "not-paired";
-        case BridgeState::Connecting: return "connecting";
-        case BridgeState::Unreachable: return "unreachable";
-        case BridgeState::WrongCode: return "wrong-code";
-        case BridgeState::Incompatible: return "incompatible";
-        case BridgeState::NotLoggedIn: return "not-logged-in";
-        case BridgeState::Ready: return "ready";
+const char* bridgeStateName(std::optional<BridgeConnection> connection) {
+    if (!connection) return "not-paired";
+    switch (*connection) {
+        case BridgeConnection::Connecting: return "connecting";
+        case BridgeConnection::Unreachable: return "unreachable";
+        case BridgeConnection::WrongCode: return "wrong-code";
+        case BridgeConnection::Incompatible: return "incompatible";
+        case BridgeConnection::NotLoggedIn: return "not-logged-in";
+        case BridgeConnection::Ready: return "ready";
     }
     return "unreachable";
 }
@@ -714,7 +714,7 @@ HttpResponse HttpApi::disconnectSpotify(const Call&) {
 
 HttpResponse HttpApi::getBridge(const Call&) {
     Json body(cJSON_CreateObject());
-    cJSON_AddStringToObject(body.get(), "state", bridgeStateName(core_.bridgeState()));
+    cJSON_AddStringToObject(body.get(), "state", bridgeStateName(core_.bridgeConnection()));
     if (const auto days = core_.bridgeSoloistDaysLeft()) {
         cJSON_AddNumberToObject(body.get(), "soloistDaysLeft", *days);
     } else {

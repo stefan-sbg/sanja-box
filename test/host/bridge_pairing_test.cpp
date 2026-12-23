@@ -48,14 +48,14 @@ protected:
 };
 
 TEST_F(BridgePairing, FreshBoxIsNotPairedAndConnectsToNothing) {
-    EXPECT_EQ(core->bridgeState(), BridgeState::NotPaired);
+    EXPECT_EQ(core->bridgeConnection(), std::nullopt);
     EXPECT_EQ(bridge.commands, Commands{});
 }
 
 TEST_F(BridgePairing, PairingConnectsWithTheCode) {
     EXPECT_TRUE(core->pairBridge("ABCD-EFGH-2345"));
     EXPECT_EQ(bridge.commands, Commands{"connect ABCDEFGH2345"});
-    EXPECT_EQ(core->bridgeState(), BridgeState::Connecting);
+    EXPECT_EQ(core->bridgeConnection(), BridgeConnection::Connecting);
 }
 
 TEST_F(BridgePairing, CaseSpacesAndDashesInTheCodeDoNotMatter) {
@@ -81,17 +81,10 @@ TEST_F(BridgePairing, MalformedCodeIsRejectedAndThePairingStays) {
 
 TEST_F(BridgePairing, StateFollowsTheConnection) {
     core->pairBridge("ABCD-EFGH-2345");
-    const std::vector<std::pair<BridgeConnection, BridgeState>> states = {
-        {BridgeConnection::Connecting, BridgeState::Connecting},
-        {BridgeConnection::Unreachable, BridgeState::Unreachable},
-        {BridgeConnection::WrongCode, BridgeState::WrongCode},
-        {BridgeConnection::Incompatible, BridgeState::Incompatible},
-        {BridgeConnection::NotLoggedIn, BridgeState::NotLoggedIn},
-        {BridgeConnection::Ready, BridgeState::Ready},
-    };
-    for (const auto& [connection, state] : states) {
+    for (const auto connection :
+         {BridgeConnection::Unreachable, BridgeConnection::NotLoggedIn, BridgeConnection::Ready}) {
         bridge.connection = connection;
-        EXPECT_EQ(core->bridgeState(), state);
+        EXPECT_EQ(core->bridgeConnection(), connection);
     }
 }
 
@@ -111,7 +104,7 @@ TEST_F(BridgePairing, PairingSurvivesARestart) {
     core->pairBridge("ABCD-EFGH-2345");
     reboot();
     EXPECT_EQ(bridge.commands, Commands{"connect ABCDEFGH2345"});
-    EXPECT_EQ(core->bridgeState(), BridgeState::Connecting);
+    EXPECT_EQ(core->bridgeConnection(), BridgeConnection::Connecting);
 }
 
 TEST_F(BridgePairing, UnpairingDisconnectsAndForgetsTheCode) {
@@ -120,10 +113,10 @@ TEST_F(BridgePairing, UnpairingDisconnectsAndForgetsTheCode) {
     bridge.commands.clear();
     core->unpairBridge();
     EXPECT_EQ(bridge.commands, Commands{"disconnect"});
-    EXPECT_EQ(core->bridgeState(), BridgeState::NotPaired);
+    EXPECT_EQ(core->bridgeConnection(), std::nullopt);
     reboot();
     EXPECT_EQ(bridge.commands, Commands{});
-    EXPECT_EQ(core->bridgeState(), BridgeState::NotPaired);
+    EXPECT_EQ(core->bridgeConnection(), std::nullopt);
 }
 
 TEST_F(BridgePairing, BoxBuiltWithoutTheBridgeCannotBePaired) {

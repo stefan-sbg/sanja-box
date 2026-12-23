@@ -17,7 +17,8 @@ public:
 
     // Connects if the box is paired; at boot.
     void start();
-    BridgeState state() const;
+    // Nothing while the box is not paired.
+    std::optional<BridgeConnection> connection() const;
     std::optional<int> soloistDaysLeft() const;
     // False if the code is malformed; an earlier pairing then stays.
     bool pair(const std::string& typedCode);

@@ -135,14 +135,15 @@ public:
     // The Spotify Bridge (ADR 0005).
     // Whether the box is built for it (Ports::bridge).
     bool bridgeAvailable() const;
-    BridgeState bridgeState() const;
+    // Nothing while the box is not paired with a bridge.
+    std::optional<BridgeConnection> bridgeConnection() const;
     // Days until the bridge's Soloist expires, 0 once it has; nothing while
     // that is unknown, for example without a connection.
     std::optional<int> bridgeSoloistDaysLeft() const;
     // Pairs with the bridge that has this Pairing Code, instead of any
     // other: keeps the code and connects. Case, spaces and dashes in the
     // code do not matter; false if it is malformed. Whether the bridge
-    // accepts the code shows in bridgeState().
+    // accepts the code shows in bridgeConnection().
     bool pairBridge(const std::string& typedCode);
     // Disconnects and forgets the code.
     void unpairBridge();

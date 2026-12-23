@@ -33,17 +33,9 @@ void BridgePairing::start() {
     if (!code_.empty()) bridge_->connect(code_);
 }
 
-BridgeState BridgePairing::state() const {
-    if (code_.empty()) return BridgeState::NotPaired;
-    switch (bridge_->status()) {
-        case BridgeConnection::Connecting: return BridgeState::Connecting;
-        case BridgeConnection::Unreachable: return BridgeState::Unreachable;
-        case BridgeConnection::WrongCode: return BridgeState::WrongCode;
-        case BridgeConnection::Incompatible: return BridgeState::Incompatible;
-        case BridgeConnection::NotLoggedIn: return BridgeState::NotLoggedIn;
-        case BridgeConnection::Ready: return BridgeState::Ready;
-    }
-    return BridgeState::Unreachable;
+std::optional<BridgeConnection> BridgePairing::connection() const {
+    if (code_.empty()) return std::nullopt;
+    return bridge_->status();
 }
 
 std::optional<int> BridgePairing::soloistDaysLeft() const {
