@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stand-in for systemctl: a unit is active while its file exists.
+units=/tmp/units
+command=$1
+shift
+for unit in "$@"; do
+    case $unit in -*) continue ;; esac
+    case $command in
+        is-active) [ -e "$units/$unit" ] || exit 3 ;;
+        stop) rm -f "$units/$unit" ;;
+        start) : > "$units/$unit" ;;
+        *) exit 1 ;;
+    esac
+done
