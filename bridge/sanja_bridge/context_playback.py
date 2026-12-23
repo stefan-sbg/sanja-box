@@ -21,11 +21,11 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .old_sound import OldSound
 from .pace import SAMPLE_RATE
 from .skipping import NEAR_END_MS, Place, Skip
 from .soloist import BUFFERING, PLAYING, STOPPED, Soloist
 from .sound import CHUNK_BYTES, FRAME_BYTES, Track
-from .sound_pipe import PIPE_BYTES
 
 log = logging.getLogger(__name__)
 
@@ -74,8 +74,7 @@ class ContextPlayback:
         self._on_lost = on_lost
         self._box_paused = False
         self._out: deque[bytes | Track] = deque()
-        # What was in the pipe when Soloist went over to the Context: at most that much.
-        self._old_sound = PIPE_BYTES
+        self._old_sound = OldSound(clock)  # from before Soloist went over to the Context, or to another Track
         self._early = b""  # captured before it was clear whether the box is to hear it
 
         # Silence before the first sound after a start or a pause: filled up by
@@ -231,7 +230,7 @@ class ContextPlayback:
         self._place_known = now.position_ms > self._start.offset_ms - STARTS_ELSEWHERE_MS
         if not self._place_known:
             log.warning("the Context starts at %d s, not where it was asked to", now.position_ms // 1000)
-        self._old_sound = 0
+        self._old_sound.is_over()
         self._item = now.item
         if self._early_presses:
             self.phase = Phase.PLAYING
@@ -267,9 +266,9 @@ class ContextPlayback:
         if self.phase is not Phase.SKIPPING:
             return
         if not (was_there and skip.arrived):
-            # Only sound from now on can be from there, but for what is in the pipe.
+            # Only sound from now on can be from there.
             self._early = b""
-            self._old_sound = PIPE_BYTES
+            self._old_sound.may_come()
             self._begun = False
             self._skipped = 0
         elif event == "playback_state" and self._soloist.reported.status == PLAYING:
@@ -347,11 +346,9 @@ class ContextPlayback:
 
     def captured(self, sound: bytes) -> bool:
         """This came out of the pipe next. False if it is of no use."""
-        if self._old_sound and not self._stale and self._is_wanted() and self._is_there:
-            old = min(self._old_sound, len(sound))
-            self._old_sound -= old
-            sound = sound[old:]
         status = self._soloist.reported.status
+        if not self._stale and self._is_wanted() and self._is_there:
+            sound = self._old_sound.without(sound, status == PLAYING)
         silent = sound.count(0) == len(sound)
         if silent and status != PLAYING:
             return False  # PulseAudio fills up what Soloist does not deliver
@@ -382,9 +379,9 @@ class ContextPlayback:
         return False
 
     def pipe_is_empty(self) -> None:
-        """All sound so far has been captured."""
+        """All sound so far has been captured. To be called again and again while waiting for more."""
         if not self._stale and self._is_wanted() and self._is_there:
-            self._old_sound = 0
+            self._old_sound.pipe_is_empty()
 
     def pipe_stayed_empty(self) -> None:
         """Nothing has come for a moment, not even silence."""

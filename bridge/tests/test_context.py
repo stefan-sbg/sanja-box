@@ -37,7 +37,7 @@ class ContextTest(unittest.IsolatedAsyncioTestCase):
         self.sink = NumberedPipe(Path(directory.name) / "soloist.pcm")
         self.addCleanup(self.sink.stop)
         library = {ALBUM: songs("album", 3, song_ms), OTHER: songs("other", 3, song_ms)}
-        self.soloist = SimulatedSoloist("Sanja Box", self.sink, behaviour or Behaviour(loading_s=0.05), library)
+        self.soloist = SimulatedSoloist("Sanja Box", self.sink, behaviour or Behaviour(loading_s=0.1), library)
         self.sink.numbers.track_uri = lambda: self.soloist.current.uri
         await self.soloist.serve("127.0.0.1", 0)
         self.addAsyncCleanup(self.soloist.close)

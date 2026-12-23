@@ -47,7 +47,7 @@ class Next(SkippingTest):
         self.assertEqual(self.out(), [Track(1, 0, 0)])
         self.sound(200)  # still the old Track
         self.moves_to("b", ("c", "context"))
-        self.playback.pipe_is_empty()
+        self.pipe_stays_empty(0.1)
         self.loads("b")
         self.sound(300)
         self.assertEqual(self.out(), [Track(1, 0, 10_000), 300])
@@ -59,9 +59,42 @@ class Next(SkippingTest):
         self.out()
         self.moves_to("b", *LAST)
         self.state("playing", "b")
-        self.playback.captured(b"\1\0\1\0" * 1024)
+        self.playback.captured(b"\1\0\1\0" * 2048)
         self.sound(100)
         self.assertEqual(self.out(), [Track(1, 0, 10_000), 100])
+
+    def test_old_sound_that_comes_after_the_pipe_was_empty_is_not_heard(self):
+        """PulseAudio had rendered it, or had not heard of the skip yet; Soloist already loads."""
+        for blocks in (1, 5):
+            with self.subTest(blocks=blocks):
+                self.setUp()
+                self.at("a", 0, ("b", "context"), ("c", "context"))
+                self.playback.skip(NEXT, Place(0, 700))
+                self.moves_to("b", ("c", "context"))
+                self.out()
+                self.state("buffering", "b")
+                for _ in range(blocks):
+                    self.playback.pipe_is_empty()
+                    self.now += 0.01
+                    self.playback.captured(b"\7\0\1\0" * 1024)
+                self.pipe_stays_empty(0.1)
+                self.sound(30)  # it may come before the report
+                self.state("playing", "b")
+                self.sound(300)
+                self.assertEqual(self.out(), [Track(1, 0, 10_000), 330])
+
+    def test_without_a_gap_old_sound_is_told_apart_by_how_much_there_can_be(self):
+        """Rather a bit of the new Track is lost than the old one heard."""
+        self.at("a", 0, ("b", "context"), ("c", "context"))
+        self.playback.skip(NEXT, Place(0, 700))
+        self.moves_to("b", ("c", "context"))
+        self.out()
+        self.state("buffering", "b")
+        self.playback.captured(b"\7\0\1\0" * 5000)
+        self.state("playing", "b")
+        self.playback.captured(b"\7\0\1\0" * 2048)  # the pipe, and what PulseAudio had rendered
+        self.sound(300)
+        self.assertEqual(self.out(), [Track(1, 0, 10_000), 300])
 
     def test_soloist_that_is_on_the_next_track_already_starts_it_over(self):
         self.at("a", 0, ("b", "context"), ("c", "context"), position_ms=8900)
@@ -175,7 +208,7 @@ class Prev(SkippingTest):
         self.sound(100)
         self.seeks()
         self.state("playing", "b")
-        self.playback.pipe_is_empty()
+        self.pipe_stays_empty(0.1)
         self.sound(100)
         self.assertEqual(self.out(), [Track(1, 0, 10_000), Track(1, 0, 10_000), 100])
 
