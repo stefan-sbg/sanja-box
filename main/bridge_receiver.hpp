@@ -24,13 +24,20 @@ public:
     // Something was heard (BridgeSound's listener).
     void heard(const sanja::SoundMarker& marker, EventSink sink);
 
+    // Nothing was heard for 10 s although it should have been (BridgeSound's
+    // other listener).
+    void soundStaysAway(EventSink sink) { sink(sanja::SpotifySoundStayedAway{}); }
+
     void startRequested(std::uint32_t playId) override;
     bool startingContext(const sanja::SpotifyStart& start) override;
+
+    void contextStarted(std::uint32_t playId) override;
 
     bool isReady() const override { return client_.status() == sanja::BridgeConnection::Ready; }
     // The bridge logs in by itself.
     bool isRegistered() const override { return isReady(); }
     void registerDevice() override {}
+    bool canResume() const override { return sound_.canResume(); }
     void pause() override { sound_.pause(); }
     void resume() override { sound_.resume(); }
     // Skipping is not supported yet.

@@ -21,6 +21,11 @@ bool BridgeReceiver::startingContext(const sanja::SpotifyStart& start) {
     return true;
 }
 
+void BridgeReceiver::contextStarted(std::uint32_t playId) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (playId == wantedPlayId_) sound_.expectSound();
+}
+
 void BridgeReceiver::stop() {
     std::lock_guard<std::mutex> lock(mutex_);
     wantedPlayId_ = 0;

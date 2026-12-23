@@ -25,12 +25,15 @@ public:
     // Something was heard: a Track change, another half second of the Track,
     // or the end. Called on the playback task without any lock.
     using HeardListener = std::function<void(const sanja::SoundMarker& marker)>;
+    // The sound stays away (SoundStream::soundStaysAway()). Called likewise,
+    // after what was heard before it.
+    using AwayListener = std::function<void()>;
 
     BridgeSound(AudioPlayer& audio, Wifi& wifi) : audio_(audio), wifi_(wifi) {}
 
     // onFrames: there may be something to send to the bridge, see
     // takeFrames(); must return at once.
-    esp_err_t start(HeardListener onHeard, std::function<void()> onFrames);
+    esp_err_t start(HeardListener onHeard, AwayListener onAway, std::function<void()> onFrames);
 
     // Commands. They return within about 25 ms, and what was heard before is
     // silent then.
@@ -40,6 +43,9 @@ public:
     void resume();
     void stop();
     bool isPaused() const;
+    bool canResume() const;
+    // The start was accepted: from now on the stream should be heard.
+    void expectSound();
     // The Track being heard and how far; nothing before the first one.
     std::optional<sanja::SoundTrack> heardTrack() const;
 
@@ -63,6 +69,7 @@ private:
     AudioPlayer& audio_;
     Wifi& wifi_;
     HeardListener onHeard_;
+    AwayListener onAway_;
     std::function<void()> onFrames_;
     TaskHandle_t task_ = nullptr;
     bool powerSaving_ = true;  // playback task only

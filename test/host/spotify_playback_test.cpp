@@ -445,5 +445,197 @@ TEST_F(SpotifyPlayback, PlacingTheCardAgainAfterATakeoverStartsTheContextOnTheBo
     EXPECT_EQ(core->nowPlaying().state, NowPlaying::State::Playing);
 }
 
+// The sound stayed away for 10 s: the receiver reports it, whatever the cause.
+class SpotifyInterruption : public SpotifyPlayback {
+protected:
+    void SetUp() override {
+        SpotifyPlayback::SetUp();
+        handle(CardPlaced{kSpotifyUid});
+        handle(SpotifyStarted{webApi.lastPlayId});
+        handle(SpotifyTrackPlaying{2, 42000, 180000});
+        clock.now += 1000;  // the green flash is over
+        handle(TimeTick{});
+    }
+    void expectPausedAtThePosition() {
+        EXPECT_EQ(core->nowPlaying().state, NowPlaying::State::Paused);
+        EXPECT_EQ(core->nowPlaying().time.elapsedMs, 42000u);
+        EXPECT_EQ(storage.positions[FakeStorage::key(kSpotifyUid)], (Position{2, 42000}));
+    }
+    const std::string kStartAtThePosition = std::string("start ") + kPlaylist + " #2 @42000";
+};
+
+TEST_F(SpotifyInterruption, WhenTheSoundStaysAwayTheBoxPausesKeepsThePositionAndFlashesRed) {
+    handle(SpotifySoundStayedAway{});
+
+    expectPausedAtThePosition();
+    EXPECT_EQ(led.current(), LedPattern::CannotPlay);
+    clock.now += 1000;
+    handle(TimeTick{});
+    EXPECT_EQ(led.current(), LedPattern::Progress);
+    EXPECT_EQ(receiver.commands, (Commands{"stop"}));  // nothing may start by itself later
+    EXPECT_EQ(webApi.starts.size(), 1u);
+}
+
+TEST_F(SpotifyInterruption, PlayThenStartsTheContextAtThePosition) {
+    handle(SpotifySoundStayedAway{});
+
+    press(Button::PlayPause);
+
+    EXPECT_EQ(webApi.starts.back(), kStartAtThePosition);
+    EXPECT_EQ(webApi.starts.size(), 2u);
+    EXPECT_EQ(receiver.commands, (Commands{"stop"}));
+    handle(SpotifyStarted{webApi.lastPlayId});
+    EXPECT_EQ(core->nowPlaying().state, NowPlaying::State::Playing);
+}
+
+TEST_F(SpotifyInterruption, PlacingTheCardAgainDoesTheSame) {
+    handle(SpotifySoundStayedAway{});
+    handle(CardRemoved{});
+
+    handle(CardPlaced{kSpotifyUid});
+
+    EXPECT_EQ(webApi.starts.back(), kStartAtThePosition);
+    EXPECT_EQ(webApi.starts.size(), 2u);
+}
+
+TEST_F(SpotifyInterruption, WhenPlayFailsTheBoxFlashesRedStaysPausedAndPlayCanBeTriedAgain) {
+    handle(SpotifySoundStayedAway{});
+    clock.now += 1000;
+    handle(TimeTick{});
+
+    for (std::size_t attempt = 2; attempt <= 4; ++attempt) {
+        press(Button::PlayPause);
+        ASSERT_EQ(webApi.starts.size(), attempt);
+        EXPECT_EQ(webApi.starts.back(), kStartAtThePosition);
+        handle(SpotifyStartFailed{webApi.lastPlayId});
+
+        EXPECT_EQ(led.current(), LedPattern::CannotPlay);
+        expectPausedAtThePosition();
+        clock.now += 1000;
+        handle(TimeTick{});
+    }
+    press(Button::PlayPause);
+    handle(SpotifyStarted{webApi.lastPlayId});
+    EXPECT_EQ(core->nowPlaying().state, NowPlaying::State::Playing);
+}
+
+TEST_F(SpotifyInterruption, WhileTheReceiverIsNotReadyPlayFlashesRedAtOnceAndKeepsThePosition) {
+    handle(SpotifySoundStayedAway{});
+    clock.now += 1000;
+    handle(TimeTick{});
+    receiver.ready = false;
+
+    for (const Button button : {Button::PlayPause, Button::Next, Button::Prev}) {
+        press(button);
+
+        EXPECT_EQ(led.current(), LedPattern::CannotPlay);
+        EXPECT_EQ(webApi.starts.size(), 1u);
+        expectPausedAtThePosition();
+        clock.now += 1000;
+        handle(TimeTick{});
+    }
+}
+
+TEST_F(SpotifyInterruption, NextAndPrevStartTheContextAtThePositionToo) {
+    // There is nothing to skip in yet.
+    for (const Button button : {Button::Next, Button::Prev}) {
+        handle(SpotifySoundStayedAway{});
+        receiver.commands.clear();
+
+        press(button);
+
+        EXPECT_EQ(webApi.starts.back(), kStartAtThePosition);
+        EXPECT_TRUE(receiver.commands.empty());
+        handle(SpotifyStarted{webApi.lastPlayId});
+    }
+    EXPECT_EQ(webApi.starts.size(), 3u);
+}
+
+TEST_F(SpotifyInterruption, AContextLostWhilePausedStartsAtThePositionWithPlayOrTheCard) {
+    press(Button::PlayPause);
+    receiver.resumable = false;
+
+    press(Button::PlayPause);
+
+    EXPECT_EQ(webApi.starts.back(), kStartAtThePosition);
+    EXPECT_EQ(receiver.commands, (Commands{"pause"}));
+    handle(SpotifyStarted{webApi.lastPlayId});
+    handle(CardRemoved{});
+    handle(CardPlaced{kSpotifyUid});
+    EXPECT_EQ(webApi.starts.size(), 3u);
+    EXPECT_EQ(receiver.commands, (Commands{"pause", "pause"}));
+}
+
+TEST_F(SpotifyInterruption, ACardRemovedWhileItStartsAgainIsPausedOnceItPlaysAndThenResumes) {
+    handle(SpotifySoundStayedAway{});
+    handle(CardPlaced{kSpotifyUid});
+    handle(CardRemoved{});
+
+    handle(SpotifyStarted{webApi.lastPlayId});
+    handle(CardPlaced{kSpotifyUid});
+
+    EXPECT_EQ(receiver.commands, (Commands{"stop", "pause", "resume"}));
+    EXPECT_EQ(webApi.starts.size(), 2u);
+}
+
+TEST_F(SpotifyInterruption, LateReportsOfTheReceiverChangeNothing) {
+    handle(SpotifySoundStayedAway{});
+    clock.now += 1000;
+    handle(TimeTick{});
+
+    handle(SpotifySoundStayedAway{});
+
+    EXPECT_EQ(led.current(), LedPattern::Progress);  // no second flash
+    EXPECT_EQ(receiver.commands, (Commands{"stop"}));
+    expectPausedAtThePosition();
+}
+
+TEST_F(SpotifyInterruption, APausedContextIsNotInterrupted) {
+    press(Button::PlayPause);
+
+    handle(SpotifySoundStayedAway{});
+
+    EXPECT_NE(led.current(), LedPattern::CannotPlay);
+    press(Button::PlayPause);
+    EXPECT_EQ(receiver.commands, (Commands{"pause", "resume"}));
+}
+
+TEST_F(SpotifyInterruption, WaitingForSpotifysAnswerIsNoInterruption) {
+    handle(CardRemoved{});
+    receiver.resumable = false;
+    handle(CardPlaced{kSpotifyUid});
+    receiver.commands.clear();
+
+    handle(SpotifySoundStayedAway{});
+    handle(SpotifyStarted{webApi.lastPlayId});
+
+    EXPECT_EQ(core->nowPlaying().state, NowPlaying::State::Playing);
+    EXPECT_TRUE(receiver.commands.empty());
+}
+
+TEST_F(SpotifyInterruption, AStartThatNeverSoundsKeepsThePositionItWasToStartAt) {
+    handle(CardPlaced{kBoboUid});
+    handle(CardPlaced{kSpotifyUid});
+    handle(SpotifyStarted{webApi.lastPlayId});
+
+    handle(SpotifySoundStayedAway{});
+
+    expectPausedAtThePosition();
+    press(Button::PlayPause);
+    EXPECT_EQ(webApi.starts.back(), kStartAtThePosition);
+}
+
+TEST_F(SpotifyInterruption, AnotherCardPlaysAsUsualAfterIt) {
+    handle(SpotifySoundStayedAway{});
+
+    handle(CardPlaced{kBoboUid});
+    handle(SpotifySoundStayedAway{});
+
+    EXPECT_EQ(core->nowPlaying().state, NowPlaying::State::Playing);
+    press(Button::PlayPause);
+    press(Button::PlayPause);
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/01.mp3", "pause", "resume"}));
+}
+
 }  // namespace
 }  // namespace sanja

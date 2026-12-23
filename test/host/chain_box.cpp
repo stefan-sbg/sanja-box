@@ -129,9 +129,11 @@ int main(int argc, char** argv) {
             if (command == "play" || command == "stop") {
                 stream.stop(nowMs());
                 output.silence();
-                if (command == "play") stream.start(sanja::playRequest(uri, index, offsetMs), nowMs());
-            } else if (command == "pause" && stream.isPlaying()) {
-                stream.pause(nowMs());
+                if (command == "play") {
+                    stream.start(sanja::playRequest(uri, index, offsetMs), nowMs());
+                    stream.expectSound(nowMs());
+                }
+            } else if (command == "pause" && stream.pause(nowMs())) {
                 stream.silenced(output.silence());
             } else if (command == "resume") {
                 stream.resume();
@@ -143,6 +145,7 @@ int main(int argc, char** argv) {
             if (frames == 0) break;
             output.put(block, frames);
         }
+        const bool away = stream.soundStaysAway(nowMs());
         while (const auto marker = stream.nextHeard()) {
             const auto& track = marker->track;
             say(marker->end ? "ended"
@@ -151,6 +154,11 @@ int main(int argc, char** argv) {
         }
         if (const auto track = stream.nextProgress()) {
             say("progress " + std::to_string(track->index) + " " + std::to_string(track->offsetMs));
+        }
+
+        if (away) {  // the Box Core stops it then
+            say("away");
+            stream.stop(nowMs());
         }
 
         for (const sanja::LinkFrame& frame : stream.takeFrames(nowMs(), -50)) {

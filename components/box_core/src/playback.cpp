@@ -57,15 +57,22 @@ void Playback::placeSpotifyContext(const Card& card, const SpotifyContext& conte
     source_ = &spotifySource_;
     tracks_.clear();
     cardUid_ = card.uid;
+    contextUri_ = context.uri;
     const Position position = positionKeeper_.recall(card.uid);
     trackIndex_ = position.trackIndex;
     time_ = TrackTime{position.offsetMs, 0};
     trackFinished_ = false;
+    startingAgain_ = false;
+    startContext(position);
+}
+
+void Playback::startContext(const Position& from) {
     removedWhileStarting_ = false;
     endedWhileStarting_ = false;
+    interrupted_ = false;
     state_ = State::Starting;
     if (!spotifyReceiver_->isRegistered()) spotifyReceiver_->registerDevice();
-    spotifyWebApi_->startContext(SpotifyStart{++playId_, context.uri, position});
+    spotifyWebApi_->startContext(SpotifyStart{++playId_, contextUri_, from});
 }
 
 void Playback::leave(Source& next) {
@@ -155,9 +162,14 @@ void Playback::spotifyStarted(std::uint32_t playId) {
 
 bool Playback::spotifyStartFailed(std::uint32_t playId) {
     if (state_ != State::Starting || playId != playId_) return false;
-    state_ = State::Stopped;
     removedWhileStarting_ = false;
-    time_ = {};
+    if (startingAgain_) {
+        state_ = State::Paused;
+        interrupted_ = true;
+    } else {
+        state_ = State::Stopped;
+        time_ = {};
+    }
     spotifyReceiver_->stop();  // Spotify may have carried it out and only its answer is missing
     return true;
 }
@@ -183,6 +195,20 @@ void Playback::spotifyTakenOver() {
     if (state_ == State::Playing) positionKeeper_.keep(position());
     state_ = State::Paused;
     takenOver_ = true;
+}
+
+bool Playback::spotifySoundStayedAway() {
+    if (!from(spotifySource_) || state_ != State::Playing) return false;
+    state_ = State::Paused;
+    interrupted_ = true;
+    spotifyReceiver_->stop();  // sound that comes back late must not be heard
+    positionKeeper_.keep(position());
+    return true;
+}
+
+bool Playback::mustStartAgain() const {
+    return from(spotifySource_) && state_ == State::Paused && !takenOver_ &&
+           (interrupted_ || !spotifyReceiver_->canResume());
 }
 
 void Playback::releaseSdFolder(const std::string& folderPath) {
@@ -277,6 +303,11 @@ void Playback::SdFolderSource::previous(bool restart) {
 void Playback::SpotifySource::pause() { p_.spotifyReceiver_->pause(); }
 
 void Playback::SpotifySource::resume() {
+    if (p_.mustStartAgain()) {
+        p_.startingAgain_ = true;
+        p_.startContext(p_.position());
+        return;
+    }
     p_.state_ = State::Playing;
     p_.spotifyReceiver_->resume();
 }
@@ -287,11 +318,13 @@ void Playback::SpotifySource::stop() {
 
 void Playback::SpotifySource::next() {
     if (p_.state_ == State::Paused) resume();
+    if (p_.state_ == State::Starting) return;  // again, at the Position: there is nothing to skip in yet
     p_.spotifyReceiver_->next();
 }
 
 void Playback::SpotifySource::previous(bool restart) {
     if (p_.state_ == State::Paused) resume();
+    if (p_.state_ == State::Starting) return;  // as for next()
     if (restart) {
         p_.spotifyReceiver_->restartTrack();
     } else {

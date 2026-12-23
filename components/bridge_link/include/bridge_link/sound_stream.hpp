@@ -76,11 +76,23 @@ public:
     // too; it may still send what it has taken from Soloist by then. What the output still holds would be heard on:
     // the owner makes it drop that and then says so with silenced(), and the
     // dropped sound comes again after resume(). inOutput: as for read().
-    void pause(std::uint32_t nowMs);
+    // False: nothing was to be heard any more anyway.
+    bool pause(std::uint32_t nowMs);
     void silenced(std::size_t inOutput);
     void resume();
+    // Whether the rest of the stream is here or can still come.
+    bool canResume() const { return number_ != 0 && (fed_ || endAt_); }
 
-    // The next marker the playback has reached, each one once.
+    // From now on the stream should be heard: Spotify has accepted the start.
+    void expectSound(std::uint32_t nowMs);
+    // Whether nothing has been heard for 10 s although it should have been,
+    // whatever the cause; a pause and the end are none. Says so again every
+    // 10 s until the stream is stopped. To be asked all the time, a few times a
+    // second at least.
+    bool soundStaysAway(std::uint32_t nowMs);
+
+    // The next marker the playback has reached, each one once. Once the sound
+    // stays away, that includes a Track that nothing has been heard of.
     std::optional<SoundMarker> nextHeard();
     // The Track being heard and how far; nothing before the first one.
     std::optional<SoundTrack> heardTrack() const;
@@ -129,6 +141,10 @@ private:
     std::uint64_t progressAt_ = 0;  // heard when last told by nextHeard() or nextProgress()
     bool filling_ = false;         // waiting until enough is buffered
     bool paused_ = false;
+    bool expected_ = false;           // see expectSound()
+    bool away_ = false;               // soundStaysAway() has said so
+    std::uint64_t heardThen_ = 0;     // at quietSinceMs_
+    std::uint32_t quietSinceMs_ = 0;  // when something was last heard, or not yet expected
 
     std::uint32_t dropouts_ = 0;
     std::uint32_t silentMs_ = 0;                  // in dropouts that are over

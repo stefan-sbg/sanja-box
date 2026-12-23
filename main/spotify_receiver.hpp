@@ -22,4 +22,8 @@ public:
     // when the start fails earlier (no token, receiver not found). False:
     // the start is no longer wanted.
     virtual bool startingContext(const sanja::SpotifyStart& start) = 0;
+
+    // Spotify has accepted this start: from now on the Context should be
+    // heard. Called from the Web API task, before the core is told.
+    virtual void contextStarted(std::uint32_t playId) { (void)playId; }
 };

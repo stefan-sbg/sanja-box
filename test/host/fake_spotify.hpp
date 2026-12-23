@@ -15,6 +15,7 @@ class FakeSpotifyReceiver : public SpotifyReceiver {
 public:
     bool isReady() const override { return ready; }
     bool isRegistered() const override { return registered; }
+    bool canResume() const override { return resumable; }
     void registerDevice() override { commands.push_back("register"); }
     void pause() override { commands.push_back("pause"); }
     void resume() override { commands.push_back("resume"); }
@@ -25,6 +26,7 @@ public:
 
     bool ready = true;
     bool registered = true;
+    bool resumable = true;
     std::vector<std::string> commands;
 };
 

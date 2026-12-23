@@ -245,7 +245,8 @@ public:
 // The Spotify Connect receiver, which plays a Spotify Context the Web API
 // started on it: cspot on the box itself, or the Spotify Bridge. Commands
 // return at once. It reports back through events: SpotifyTrackPlaying while
-// a track plays, SpotifyContextEnded when the Context has run out.
+// a track plays, SpotifyContextEnded when the Context has run out,
+// SpotifySoundStayedAway when it should be heard but is not.
 class SpotifyReceiver {
 public:
     virtual ~SpotifyReceiver() = default;
@@ -258,6 +259,10 @@ public:
     virtual bool isRegistered() const = 0;
     // Logs in (again) with the stored credentials; returns at once.
     virtual void registerDevice() = 0;
+    // Whether resume() can still go on with the paused Context. Otherwise,
+    // e.g. after the link to the Spotify Bridge was lost, it has to be started
+    // again.
+    virtual bool canResume() const { return true; }
     virtual void pause() = 0;
     virtual void resume() = 0;
     virtual void next() = 0;
