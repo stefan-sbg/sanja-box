@@ -95,6 +95,18 @@ TEST_F(BridgePairing, StateFollowsTheConnection) {
     }
 }
 
+TEST_F(BridgePairing, DaysSoloistHasLeftComeFromThePairedBridge) {
+    bridge.daysLeft = 5;
+    EXPECT_EQ(core->bridgeSoloistDaysLeft(), std::nullopt);
+    core->pairBridge("ABCD-EFGH-2345");
+    EXPECT_EQ(core->bridgeSoloistDaysLeft(), 5);
+    bridge.daysLeft = std::nullopt;
+    EXPECT_EQ(core->bridgeSoloistDaysLeft(), std::nullopt);
+    bridge.daysLeft = 0;
+    core->unpairBridge();
+    EXPECT_EQ(core->bridgeSoloistDaysLeft(), std::nullopt);
+}
+
 TEST_F(BridgePairing, PairingSurvivesARestart) {
     core->pairBridge("ABCD-EFGH-2345");
     reboot();
@@ -118,6 +130,7 @@ TEST_F(BridgePairing, BoxBuiltWithoutTheBridgeCannotBePaired) {
     BoxCore plain{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto}, {}};
     EXPECT_FALSE(plain.bridgeAvailable());
     EXPECT_FALSE(plain.pairBridge("ABCD-EFGH-2345"));
+    EXPECT_EQ(plain.bridgeSoloistDaysLeft(), std::nullopt);
     EXPECT_TRUE(core->bridgeAvailable());
 }
 

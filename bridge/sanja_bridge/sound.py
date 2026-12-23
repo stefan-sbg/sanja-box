@@ -3,7 +3,7 @@
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass
 
 from . import link
@@ -34,11 +34,13 @@ SoundSource = AsyncGenerator[bytes | Track, None]
 class Stream:
     """One stream to the box, from its start until it ends or is stopped."""
 
-    def __init__(self, number: int, source: SoundSource, writer: asyncio.StreamWriter, pace: Pace):
+    def __init__(self, number: int, source: SoundSource, writer: asyncio.StreamWriter, pace: Pace,
+                 sound_sent: Callable[[], None]):  # fmt: skip
         self.number = number
         self._source = source
         self._writer = writer
         self._pace = pace
+        self._sound_sent = sound_sent
         self._credit = 0
         self._more_credit = asyncio.Event()
         self._task = asyncio.create_task(self._run())
@@ -64,6 +66,7 @@ class Stream:
                         self._writer.write(link.track_marker(self.number, item.index, item.offset_ms, item.duration_ms))
                         continue
                     self._writer.write(link.frame(link.SOUND, item, self.number))
+                    self._sound_sent()
                     self._credit -= len(item)
                     self._pace.passed(len(item) // FRAME_BYTES)
                     await self._writer.drain()

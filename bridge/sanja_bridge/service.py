@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from . import link
 from .attempts import Attempts
 from .pace import Pace
+from .playing import Playing
 from .reports import Reports
 from .sound import SoundSource, Stream
 from .tone import tone
@@ -66,6 +67,8 @@ class Service:
         self._waiting: list[asyncio.StreamWriter] = []  # not authenticated yet, oldest first
         self._box: asyncio.StreamWriter | None = None  # the authenticated connection
         self._spotify_logged_in = False
+        self._soloist_days_left: int | None = None
+        self.playing = Playing()  # every stream to the box counts
         self._tone = tone
         self._pace = pace
         self._stream: Stream | None = None  # the box's latest; it may have ended
@@ -88,6 +91,12 @@ class Service:
         """Whether the bridge is logged in to the Child's Spotify Account."""
         self._spotify_logged_in = logged_in
         self._send_spotify_state()
+
+    def set_soloist_days_left(self, days: int | None) -> None:
+        """Until the installed build of Soloist expires: 0 once it has, None if unknown."""
+        if days != self._soloist_days_left:
+            self._soloist_days_left = days
+            self._send_spotify_state()
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")  # None if it is gone already
@@ -188,7 +197,7 @@ class Service:
         if number <= (self._stream.number if self._stream else 0):
             raise link.LinkError(f"stream number {number} is not a new one")
         self._stop_stream()
-        self._stream = Stream(number, source, writer, self._pace.restarted())
+        self._stream = Stream(number, source, writer, self._pace.restarted(), self.playing.sound_sent)
 
     def _stop_stream(self) -> None:
         if self._stream:
@@ -201,7 +210,10 @@ class Service:
             writer.write(link.frame(link.HEARTBEAT))
 
     def _send_spotify_state(self) -> None:
-        self._send_control({"type": "spotify", "loggedIn": self._spotify_logged_in})
+        message = {"type": "spotify", "loggedIn": self._spotify_logged_in}
+        if self._soloist_days_left is not None:
+            message["soloistDaysLeft"] = self._soloist_days_left
+        self._send_control(message)
 
     def _send_control(self, message: dict) -> None:
         if self._box:

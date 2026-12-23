@@ -18,7 +18,8 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
-docker run -d --name "$CONTAINER" --memory 2g --privileged --cgroupns private \
+# The tests play Spotify's download server; the real one stays out of reach.
+docker run -d --add-host soloist-builds.spotifycdn.com:127.0.0.1 --name "$CONTAINER" --memory 2g --privileged --cgroupns private \
     --tmpfs /run --tmpfs /tmp -v "$ROOT/bridge:/repo/bridge:ro" "$IMAGE" >/dev/null
 
 run_tests() {
@@ -30,6 +31,7 @@ run_tests() {
         python3 -m unittest --failfast "install_test.installation.$class" "$@"
 }
 run_tests Installation "$@"
+run_tests Update "$@"
 docker kill "$CONTAINER" >/dev/null  # a power cut
 docker start "$CONTAINER" >/dev/null
 run_tests AfterPowerCut "$@"

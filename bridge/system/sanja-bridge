@@ -15,6 +15,7 @@ Spotify Bridge der Sanja Box
   sudo sanja-bridge code        zeigt den Pairing-Code für die Web App
   sudo sanja-bridge spotify     verbindet die Bridge mit dem Spotify-Konto des Kindes
   sudo sanja-bridge key         speichert einen neuen Soloist-API-Schlüssel
+  sudo sanja-bridge update      holt die neueste Version von Soloist
   sudo sanja-bridge uninstall   entfernt die Bridge
 TEXT
 }
@@ -27,6 +28,13 @@ fail() {
 as_service() {
     (cd "$APP/service" && umask 077 && exec runuser -u sanja-bridge -- \
         env -i PATH=/usr/bin:/bin HOME="$STATE" PYTHONDONTWRITEBYTECODE=1 "$@")
+}
+
+# Both would get in each other's way.
+refuse_during_update() {
+    if [[ $(systemctl show -P ActiveState sanja-soloist-update.service) == *activating ]]; then
+        fail "Soloist wird gerade aktualisiert. Versucht es in ein paar Minuten noch einmal."
+    fi
 }
 
 show_code() {
@@ -67,9 +75,12 @@ status() {
         fi
     done
     if [[ $(systemctl show -P ExecMainStatus sanja-soloist.service) == 10 ]]; then
-        echo "Soloist ist abgelaufen. Startet das Installationsskript noch einmal, es holt die neue Version."
+        echo "Soloist ist abgelaufen. Die neue Version holt: sudo sanja-bridge update"
     fi
     echo "Version von Soloist: $(head -n 1 "$APP/soloist/current/VERSION" 2>/dev/null || echo unbekannt)"
+    if [[ -s $APP/soloist/last-update ]]; then
+        echo "Letzte Aktualisierung: $(<"$APP/soloist/last-update")"
+    fi
     if ((bad)); then
         echo "Meldungen zeigt: sudo journalctl -n 50 -u 'sanja-*'"
     fi
@@ -79,6 +90,7 @@ status() {
 save_key() {
     local key running=0
     [[ -t 0 ]] || fail "Bitte in einem Terminal starten."
+    refuse_during_update
     set +x # never let the key into a trace
     cat <<'TEXT'
 Soloist braucht einen API-Schlüssel von Spotify:
@@ -122,6 +134,7 @@ restore() {
 
 connect_spotify() {
     local since connected=0
+    refuse_during_update
     cat <<'TEXT'
 Bridge mit Spotify verbinden:
   1. Handy ins selbe WLAN bringen wie die Bridge.
@@ -147,6 +160,20 @@ TEXT
     wait_until_running || fail "Es läuft aber nicht alles. Mehr zeigt: sudo sanja-bridge status"
 }
 
+update() {
+    local result=$APP/soloist/last-update
+    refuse_during_update
+    echo "Ich hole die neueste Version von Soloist. Das dauert ein paar Minuten"
+    echo "und geht weiter, auch wenn ihr dieses Fenster schließt."
+    rm -f "$result"
+    systemctl start sanja-soloist-update.service 2>/dev/null || true
+    if [[ ! -s $result ]]; then
+        fail "Das hat nicht geklappt. Mehr zeigt: sudo journalctl -n 20 -u sanja-soloist-update"
+    fi
+    sed 's/^.* Uhr: //' "$result"
+    [[ $(systemctl show -P ExecMainStatus sanja-soloist-update.service) == 0 ]]
+}
+
 uninstall() {
     local answer=""
     [[ -t 0 ]] || fail "Bitte in einem Terminal starten."
@@ -159,8 +186,10 @@ uninstall() {
     systemctl disable -q sanja-bridge.target || true
     # Connecting first: its end would start the others again.
     systemctl stop sanja-soloist-pair.service || true
+    systemctl stop sanja-soloist-update.timer sanja-soloist-update.service || true
     systemctl stop sanja-bridge.target "${UNITS[@]}" || true
-    rm -f /etc/systemd/system/sanja-bridge.target /etc/systemd/system/sanja-{pulseaudio,bridge,soloist,soloist-pair}.service
+    rm -f /etc/systemd/system/sanja-{bridge.target,soloist-update.timer} \
+        /etc/systemd/system/sanja-{pulseaudio,bridge,soloist,soloist-pair,soloist-update,soloist-recover}.service
     systemctl daemon-reload
     systemctl reset-failed 'sanja-*' 2>/dev/null || true
     rm -rf "$APP" /usr/local/bin/sanja-bridge
@@ -176,7 +205,7 @@ uninstall() {
 
 main() {
     case "${1:-}" in
-        status | code | spotify | key | uninstall) ;;
+        status | code | spotify | key | update | uninstall) ;;
         "" | help | -h | --help)
             usage
             return
@@ -192,6 +221,7 @@ main() {
         code) show_code ;;
         spotify) connect_spotify ;;
         key) save_key ;;
+        update) update ;;
         uninstall) uninstall ;;
     esac
 }

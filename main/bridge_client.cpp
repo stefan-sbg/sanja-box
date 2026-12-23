@@ -143,6 +143,11 @@ sanja::BridgeConnection BridgeClient::status() const {
     return keeper_.status();
 }
 
+std::optional<int> BridgeClient::soloistDaysLeft() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return keeper_.soloistDaysLeft();
+}
+
 bool BridgeClient::isCurrent(std::uint32_t generation) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return generation == generation_;
@@ -240,7 +245,7 @@ sanja::LinkEnd BridgeClient::talkTo(const sockaddr_in& address, const std::strin
         if (received > 0) link.received(buffer.data(), received, nowMs());
         if (link.isOpen() && link.spotifyLoggedIn()) {
             std::lock_guard<std::mutex> lock(mutex_);
-            if (generation == generation_) keeper_.connected(*link.spotifyLoggedIn());
+            if (generation == generation_) keeper_.connected(*link.spotifyLoggedIn(), link.soloistDaysLeft());
         }
     }
     return sanja::LinkEnd::Lost;

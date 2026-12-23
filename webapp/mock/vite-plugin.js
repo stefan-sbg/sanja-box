@@ -16,7 +16,8 @@ const JOIN_DELAY_MS = 2000;
 const ACCESS_POINT_GRACE_MS = 60_000;
 const CARD_PLACED_AFTER_MS = 3000;
 const BRIDGE_ANSWERS_AFTER_MS = 3000;
-const BRIDGE_OUTCOMES = { 2: 'unreachable', 3: 'wrong-code', 4: 'incompatible', 5: 'not-logged-in' };
+const BRIDGE_OUTCOMES = { 2: 'unreachable', 3: 'wrong-code', 4: 'incompatible', 5: 'not-logged-in', 7: 'not-logged-in' };
+const SOLOIST_DAYS = { 2: null, 3: null, 4: null, 6: 10, 7: 0 }; // 6: expires soon, 7: has expired
 
 const DEMO_SD = {
   '/Bobo Siebenschläfer': ['01 Bobo geht schlafen.mp3', '02 Bobo im Zoo.mp3'],
@@ -99,7 +100,9 @@ export function mockBox() {
         if (req.method === 'PUT' && req.url === '/api/spotify/bridge' && response.status === 200) {
           const last = JSON.parse(body).code.replace(/[ -]/g, '').at(-1);
           const state = BRIDGE_OUTCOMES[last] ?? 'ready';
-          setTimeout(() => box.simulate('bridgeConnection', { state }), BRIDGE_ANSWERS_AFTER_MS);
+          const soloistDaysLeft = SOLOIST_DAYS[last] ?? 90;
+          const answer = () => box.simulate('bridgeConnection', { state, soloistDaysLeft });
+          setTimeout(answer, BRIDGE_ANSWERS_AFTER_MS);
         }
         if (req.method === 'POST' && req.url === '/api/cards/learning' && response.status === 200) {
           setTimeout(() => box.simulate('cardPlaced', { uid: randomUid() }), CARD_PLACED_AFTER_MS);

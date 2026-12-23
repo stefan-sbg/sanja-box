@@ -213,7 +213,8 @@ export function createMockBox({
   const settingsBody = () => ({ ...settings, maxVolume: MAX_VOLUME, batteryPercent });
   const spotify = { clientId: '', connected: false, pending: null }; // pending: { state }
 
-  const bridge = { code: null, state: 'not-paired' };
+  const bridge = { code: null, state: 'not-paired', soloistDaysLeft: null };
+  const bridgeStatus = () => json(200, { state: bridge.state, soloistDaysLeft: bridge.soloistDaysLeft });
 
   const spotifyStatus = () =>
     json(200, {
@@ -390,17 +391,19 @@ export function createMockBox({
     },
     'GET /api/spotify/token': () =>
       spotify.connected ? json(200, { accessToken: 'mock-access-token' }) : error(409, 'not-connected'),
-    'GET /api/spotify/bridge': () => json(200, { state: bridge.state }),
+    'GET /api/spotify/bridge': bridgeStatus,
     'PUT /api/spotify/bridge': ({ body }) => {
       const code = pairingCode(parseObject(body)?.code);
       if (!code) return error(400, 'invalid');
       bridge.code = code;
       bridge.state = 'connecting';
-      return json(200, { state: bridge.state });
+      bridge.soloistDaysLeft = null;
+      return bridgeStatus();
     },
     'DELETE /api/spotify/bridge': () => {
       bridge.code = null;
       bridge.state = 'not-paired';
+      bridge.soloistDaysLeft = null;
       return { status: 204 };
     },
     'GET /api/cards': () => json(200, { cards: cards.map(cardStatus) }),
@@ -685,7 +688,10 @@ export function createMockBox({
           if (networks.length > 0) accessPoint = false;
           break;
         case 'bridgeConnection':
-          if (bridge.code) bridge.state = details.state;
+          if (bridge.code) {
+            bridge.state = details.state;
+            bridge.soloistDaysLeft = details.soloistDaysLeft ?? null;
+          }
           break;
         case 'sdCardFull':
           sdFreeBytes = 0;

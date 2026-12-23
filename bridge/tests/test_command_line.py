@@ -7,12 +7,15 @@ simulated box learns the port the way a real one does: from the announcement.
 import asyncio
 import os
 import re
+import time
 import signal
 import stat
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from sanja_bridge import playing
 
 from .simulated_box import PATIENCE_S, SimulatedBox
 
@@ -51,8 +54,8 @@ class CommandLine(unittest.IsolatedAsyncioTestCase):
         output, _ = await (await self.run_bridge("code")).communicate()
         return output.decode().strip()
 
-    async def serve(self):
-        bridge = await self.run_bridge("serve", "--port", "0")
+    async def serve(self, *options: str):
+        bridge = await self.run_bridge("serve", "--port", "0", *options)
         self.addCleanup(lambda: bridge.returncode is None and bridge.kill())
         return bridge
 
@@ -93,6 +96,24 @@ class CommandLine(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await box.control(), {"type": "spotify", "loggedIn": False})
             box.close()
             await self.stop(bridge)
+
+    async def test_box_learns_the_days_soloist_has_left_from_the_installed_build(self):
+        build = self.home / "soloist" / "current"
+        build.mkdir(parents=True)
+        (build / "VERSION").write_text(f"soloist 2.0.0.5 build {int(time.time()) - 80 * 86400}\n")
+        bridge = await self.serve("--soloist", str(self.home / "soloist"))
+        box = await SimulatedBox(await self.port(), (await self.code()).replace("-", "")).connect()
+        self.assertEqual(await box.control(), {"type": "spotify", "loggedIn": False, "soloistDaysLeft": 10})
+        box.close()
+        await self.stop(bridge)
+
+    async def test_bridge_tells_the_update_whether_something_plays(self):
+        path = self.home / "playing"
+        bridge = await self.serve("--playing-socket", str(path))
+        await self.announcement()
+        self.assertIs(await asyncio.to_thread(playing.ask, path), False)
+        await self.stop(bridge)
+        self.assertIsNone(await asyncio.to_thread(playing.ask, path))
 
     async def test_bridge_announces_itself_until_it_stops(self):
         bridge = await self.serve()

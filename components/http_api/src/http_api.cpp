@@ -715,6 +715,11 @@ HttpResponse HttpApi::disconnectSpotify(const Call&) {
 HttpResponse HttpApi::getBridge(const Call&) {
     Json body(cJSON_CreateObject());
     cJSON_AddStringToObject(body.get(), "state", bridgeStateName(core_.bridgeState()));
+    if (const auto days = core_.bridgeSoloistDaysLeft()) {
+        cJSON_AddNumberToObject(body.get(), "soloistDaysLeft", *days);
+    } else {
+        cJSON_AddNullToObject(body.get(), "soloistDaysLeft");
+    }
     return json(200, body);
 }
 

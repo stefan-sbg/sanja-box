@@ -6,6 +6,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
 import { Field, useSubmit } from './app.jsx';
+import { soloistNotice } from './soloist-expiry.js';
 
 const REFRESH_MS = 3000;
 
@@ -24,11 +25,17 @@ const PROBLEMS = ['unreachable', 'wrong-code', 'incompatible'];
 
 export function Bridge({ onUnauthorized }) {
   const [state, setState] = useState(null);
+  const [soloistDaysLeft, setSoloistDaysLeft] = useState(null);
+
+  const show = (bridge) => {
+    setState(bridge.state);
+    setSoloistDaysLeft(bridge.soloistDaysLeft);
+  };
 
   const reload = () =>
     api
       .bridge()
-      .then((bridge) => setState(bridge.state))
+      .then(show)
       .catch((e) => {
         if (e instanceof ApiError && e.status === 401) onUnauthorized();
         if (e instanceof ApiError && e.status === 404) setState('unavailable');
@@ -43,11 +50,16 @@ export function Bridge({ onUnauthorized }) {
   }, [state]);
 
   if (state === null || state === 'unavailable') return null;
+  const notice = soloistNotice(soloistDaysLeft);
   return (
     <>
       <h3>Spotify-Bridge</h3>
-      <p class={PROBLEMS.includes(state) ? 'error' : state === 'ready' ? 'success' : ''}>{STATE_TEXT[state]}</p>
-      {(state === 'not-paired' || state === 'wrong-code') && <Pair onDone={setState} />}
+      {/* An expired Soloist is not logged in either, but that is not the problem. */}
+      {!notice?.expired && (
+        <p class={PROBLEMS.includes(state) ? 'error' : state === 'ready' ? 'success' : ''}>{STATE_TEXT[state]}</p>
+      )}
+      {notice && <p class="error">{notice.text}</p>}
+      {(state === 'not-paired' || state === 'wrong-code') && <Pair onDone={show} />}
       {state !== 'not-paired' && <Unpair onDone={reload} />}
     </>
   );
@@ -55,7 +67,7 @@ export function Bridge({ onUnauthorized }) {
 
 function Pair({ onDone }) {
   const [code, setCode] = useState('');
-  const form = useSubmit(async () => onDone((await api.pairBridge(code)).state), {
+  const form = useSubmit(async () => onDone(await api.pairBridge(code)), {
     invalid: 'Der Code besteht aus 12 Buchstaben und Ziffern, z. B. ABCD-EFGH-2345. I, O, 0 und 1 kommen nicht vor.',
   });
   return (
