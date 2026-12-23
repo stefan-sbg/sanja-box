@@ -251,6 +251,20 @@ TEST_F(BridgeConnectionLink, LearnsWhetherTheBridgeIsLoggedInToSpotify) {
     EXPECT_EQ(link.spotifyLoggedIn(), true);
 }
 
+TEST_F(BridgeConnectionLink, UnderstandsWhatTheBridgeSaysAboutItself) {
+    open();
+    const cJSON* vector = nullptr;
+    cJSON_ArrayForEach(vector, vectors("spotify")) {
+        receive(link, text(vector, "bytes"));
+        const cJSON* days = cJSON_GetObjectItemCaseSensitive(vector, "soloistDaysLeft");
+        const bool loggedIn = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(vector, "loggedIn"));
+        EXPECT_EQ(link.spotifyLoggedIn(), loggedIn) << text(vector, "name");
+        EXPECT_EQ(link.soloistDaysLeft(), cJSON_IsNull(days) ? std::nullopt : std::optional<int>(days->valueint))
+            << text(vector, "name");
+    }
+    EXPECT_EQ(cJSON_GetArraySize(vectors("spotify")), 3);
+}
+
 TEST_F(BridgeConnectionLink, LearnsHowManyDaysSoloistHasLeft) {
     open();
     EXPECT_EQ(link.soloistDaysLeft(), std::nullopt);
@@ -453,6 +467,23 @@ TEST_F(SoundOverTheLink, TakeoverThrowsAwayWhatIsBufferedAndIsToldOnce) {
         EXPECT_FALSE(sound.isPlaying());
     }
     EXPECT_TRUE(link.isOpen());
+}
+
+TEST_F(SoundOverTheLink, LostStreamSaysWhetherItWasATakeover) {
+    const cJSON* vector = nullptr;
+    cJSON_ArrayForEach(vector, vectors("lost")) {
+        SoundStream fresh{memory.data(), 99225};
+        link.setSoundReceiver(&fresh);
+        fresh.linkOpened();
+        fresh.start("{}", now);
+        EXPECT_TRUE(fresh.canResume());
+        receive(link, text(vector, "bytes"));
+        EXPECT_FALSE(fresh.canResume()) << text(vector, "name");
+        const auto told = fresh.nextHeard();
+        EXPECT_EQ(told && told->takenOver, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(vector, "takenOver")) != 0)
+            << text(vector, "name");
+    }
+    EXPECT_EQ(cJSON_GetArraySize(vectors("lost")), 2);
 }
 
 TEST_F(SoundOverTheLink, TakeoverIsForgottenOnceTheBoxStartsAnew) {

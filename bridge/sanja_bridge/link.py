@@ -99,6 +99,16 @@ def control(message: dict, stream: int = 0) -> bytes:
     return frame(CONTROL, _json(message), stream)
 
 
+def spotify_state(logged_in: bool, soloist_days_left: int | None) -> bytes:
+    """soloist_days_left: None while unknown."""
+    days = {} if soloist_days_left is None else {"soloistDaysLeft": soloist_days_left}
+    return control({"type": "spotify", "loggedIn": logged_in} | days)
+
+
+def lost(stream: int, taken_over: bool) -> bytes:
+    return control({"type": "lost"} | ({"reason": "takeover"} if taken_over else {}), stream)
+
+
 def track_marker(stream: int, index: int, offset_ms: int, duration_ms: int) -> bytes:
     message = {"type": "track", "index": index, "offsetMs": offset_ms, "durationMs": duration_ms}
     return frame(MARKER, _json(message), stream)

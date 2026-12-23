@@ -281,8 +281,7 @@ class Service:
 
         def lost(taken_over: bool) -> None:
             # In the stream of the last skip, if there was one.
-            message = {"type": "lost"} | ({"reason": "takeover"} if taken_over else {})
-            self._send_control(message, self._stream.number)
+            self._send(link.lost(self._stream.number, taken_over))
 
         self._context = ContextSound(start, self._soloist, self._pipe, lost, self._clock)
         self._start_stream(number, self._context.sound(), writer)
@@ -292,7 +291,7 @@ class Service:
         context = self._context
         if not context:
             self._make_way(number)
-            self._send_control({"type": "lost"}, number)
+            self._send(link.lost(number, taken_over=False))
             return
         self._check_new(number)
         self._stream.stop()
@@ -327,11 +326,8 @@ class Service:
             writer.write(link.frame(link.HEARTBEAT))
 
     def _send_spotify_state(self) -> None:
-        message = {"type": "spotify", "loggedIn": self._spotify_logged_in}
-        if self._soloist_days_left is not None:
-            message["soloistDaysLeft"] = self._soloist_days_left
-        self._send_control(message)
+        self._send(link.spotify_state(self._spotify_logged_in, self._soloist_days_left))
 
-    def _send_control(self, message: dict, stream: int = 0) -> None:
+    def _send(self, frame: bytes) -> None:
         if self._box:
-            self._box.write(link.control(message, stream))
+            self._box.write(frame)

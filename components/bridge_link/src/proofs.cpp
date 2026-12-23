@@ -9,13 +9,12 @@ namespace sanja {
 
 namespace {
 
-constexpr char kVersion = 1;
 constexpr std::size_t kProofBytes = 32;
 
 // The label differs per side, so neither can answer with the other's proof.
 std::string proof(const std::string& label, const std::string& code, const std::string& boxNonce,
                   const std::string& bridgeNonce) {
-    const std::string message = label + kVersion + boxNonce + bridgeNonce;
+    const std::string message = label + kLinkVersion + boxNonce + bridgeNonce;
     std::string mac(kProofBytes, '\0');
     const int result = mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
                                        reinterpret_cast<const unsigned char*>(code.data()), code.size(),

@@ -4,6 +4,8 @@
 
 namespace sanja {
 
+constexpr char kLinkVersion = 1;  // of the link; part of the proofs
+
 // The proofs that a side of the link knows the Pairing Code
 // (docs/bridge-link.md), as 32 raw bytes. message parts: the label of the
 // side, the version, both nonces. Empty if it could not be computed.
