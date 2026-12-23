@@ -137,11 +137,16 @@ class Download(unittest.TestCase):
                 if self.path == "/to-http":
                     self.send_response(302)
                     self.send_header("Location", f"{test.plain}/build")
+                    self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
+                body = b"the build"
                 self.send_response(200 if self.path == "/build" else 404)
+                # Without it, the end of the connection would be the end of the body, and newer
+                # versions of OpenSSL take that for a broken download: this server just hangs up.
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(b"the build")
+                self.wfile.write(body)
 
             def log_message(self, *_):
                 pass
