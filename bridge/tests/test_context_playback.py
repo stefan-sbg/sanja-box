@@ -146,6 +146,42 @@ class Beginning(ContextPlaybackTest):
         self.sound(100)
         self.assertEqual(self.out(), [Track(2, 7000, 10_000), 100])
 
+    def test_context_on_another_device_does_not_count(self):
+        self.ask()
+        self.state("playing", "a", active=False)
+        self.sound(100)
+        self.assertEqual(self.out(), [])
+
+    def test_context_that_begins_while_the_box_is_paused_is_paused(self):
+        self.ask()
+        self.playback.pause()
+        self.assertEqual(self.soloist.commands, [])
+        self.state("playing", "a")
+        self.assertEqual(self.soloist.commands[-1], "pause")
+
+    def test_nobody_else_can_resume_while_the_box_is_paused(self):
+        self.play()
+        self.playback.pause()
+        self.state("paused", "a")
+        self.soloist.commands.clear()
+        self.state("playing", "a")
+        self.assertEqual(self.soloist.commands, ["pause"])
+
+    def test_context_the_box_is_done_with_is_paused(self):
+        self.play()
+        self.soloist.commands.clear()
+        self.playback.close()
+        self.assertEqual(self.soloist.commands, ["pause"])
+
+    def test_silence_while_soloist_loads_is_left_out(self):
+        self.play()
+        self.sound(100)
+        self.state("buffering", "a", position_ms=100)
+        self.silence(200)
+        self.state("playing", "a", position_ms=100)
+        self.sound(100)
+        self.assertEqual(self.out(), [Track(0, 0, 10_000), 200])
+
     def test_silence_before_the_first_sound_is_left_out(self):
         self.play(position_ms=9000)
         self.silence(200)
@@ -222,6 +258,13 @@ class End(ContextPlaybackTest):
         self.event("track_changed", item=item("x"))
         self.sound(300)
         self.assertEqual(self.out(), [Track(0, 9000, 10_000), 800])
+
+    def test_sound_flows_on_once_the_duration_has_proved_wrong(self):
+        self.play(position_ms=9900)
+        self.queue(("x", "autoplay"))
+        self.sound(1200)
+        self.sound(50)
+        self.assertEqual(self.out(), [Track(0, 9900, 10_000), 1250])
 
     def test_last_track_that_is_longer_than_it_should_be_goes_on(self):
         self.play(position_ms=9000)

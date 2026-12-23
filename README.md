@@ -473,8 +473,8 @@ episode order of shows, and that cspot reports a takeover by another device
 Only in the `bridge` build variant, and not finished
 ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)): the box
 and the bridge pair and stay connected, and Spotify Cards play. Next/Previous
-and going on after a fault are still missing. There is also a test
-tone.
+and going on after a fault are still missing. There is also a
+test tone.
 
 ### Installing the bridge
 
