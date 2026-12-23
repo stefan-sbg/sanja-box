@@ -16,6 +16,9 @@ enum LinkFrameType : std::uint8_t {
     kLinkRefused = 0x05,
     kLinkHeartbeat = 0x10,
     kLinkControl = 0x11,
+    kLinkSound = 0x20,
+    kLinkMarker = 0x21,
+    kLinkCredit = 0x22,
 };
 
 constexpr std::size_t kLinkMaxHandshakePayload = 256;  // from a peer that has not proved anything yet

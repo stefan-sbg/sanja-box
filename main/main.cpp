@@ -42,6 +42,7 @@
 #ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
 #include "bridge_client.hpp"
 #include "bridge_receiver.hpp"
+#include "bridge_sound.hpp"
 #else
 #include "cspot_receiver.hpp"
 #endif
@@ -77,13 +78,16 @@ EspCrypto crypto;
 EspSpotifyAccounts spotifyAccounts;
 #ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
 BridgeReceiver spotifyReceiver;
-BridgeClient bridgeClient;
 #else
 CspotReceiver spotifyReceiver{audioPlayer};
 #endif
 EspSpotifyWebApi spotifyWebApi{spotifyReceiver};
 #endif
 Wifi wifi;
+#ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
+BridgeSound bridgeSound{audioPlayer, wifi};
+BridgeClient bridgeClient{bridgeSound};
+#endif
 WebServer webServer;
 std::mutex coreMutex;
 BatteryGauge batteryGauge;
@@ -110,6 +114,42 @@ void postEvent(const sanja::Event& event) {
         ESP_LOGW(kTag, "event queue full, dropping event");
     }
 }
+
+#ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
+#ifdef CONFIG_SANJA_BRIDGE_TEST_TONE
+constexpr bool kTestTone = true;
+#else
+constexpr bool kTestTone = false;
+#endif
+
+void playTestTone() { bridgeSound.play(R"({"type":"tone"})"); }
+
+void startBridge() {
+    ESP_LOGI(kTag, "built for the Spotify Bridge");
+    const auto heard = [](const sanja::SoundMarker& marker) {
+        if (marker.end) {
+            ESP_LOGI(kTag, "the sound has ended");
+            if (kTestTone) playTestTone();  // again
+        } else {
+            ESP_LOGI(kTag, "Track %lu", static_cast<unsigned long>(marker.track.index + 1));
+        }
+    };
+    if (bridgeSound.start(heard, [] { bridgeClient.wake(); }) != ESP_OK) {
+        ESP_LOGE(kTag, "the sound of the Spotify Bridge did not start");
+    }
+    const auto opened = [] {
+        if (kTestTone) playTestTone();
+    };
+    if (bridgeClient.start(opened) != ESP_OK) ESP_LOGE(kTag, "the link to the Spotify Bridge did not start");
+}
+
+// In the test mode there is no Card that Play/Pause could belong to.
+void testModeEvent(const sanja::Event& event) {
+    const auto* pressed = std::get_if<sanja::ButtonPressed>(&event);
+    if (!kTestTone || pressed == nullptr || pressed->button != sanja::Button::PlayPause) return;
+    bridgeSound.isPaused() ? bridgeSound.resume() : bridgeSound.pause();
+}
+#endif
 
 }  // namespace
 
@@ -178,8 +218,13 @@ extern "C" void app_main(void) {
     std::vector<httpd_uri_t> extraHandlers;  // beyond the HTTP API and the Web App
 #ifdef CONFIG_SANJA_SPOTIFY
 #ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
-    ESP_LOGI(kTag, "built for the Spotify Bridge");
-    if (bridgeClient.start() != ESP_OK) ESP_LOGE(kTag, "the link to the Spotify Bridge did not start");
+    std::optional<sanja::KeepAwake> testKeepsAwake;  // app_main never returns
+    if (kTestTone) {
+        ESP_LOGW(kTag, "test mode: playing the bridge's test tone, no auto-off");
+        std::lock_guard<std::mutex> lock(coreMutex);
+        testKeepsAwake.emplace(core.keepAwake());
+    }
+    startBridge();
 #else
     // The Spotify Connect receiver on the box itself.
     {
@@ -256,6 +301,9 @@ extern "C" void app_main(void) {
             if (received) core.handle(event);
             core.handle(sanja::TimeTick{});
         }
+#ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
+        if (received) testModeEvent(event);
+#endif
         ledRing.render(systemClock.nowMs());
         bootConfirmation.tick(systemClock.nowMs());
     }

@@ -2,6 +2,7 @@ build/
 build-mp3/
 build-cspot/
 build-bridge/
+build-bridge-tone/
 build-host/
 build-pydeps/
 managed_components/
