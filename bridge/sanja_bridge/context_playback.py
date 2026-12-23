@@ -21,6 +21,8 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .captured_track import CapturedTrack, bytes_of
+from .hang_watch import HangWatch
 from .old_sound import OldSound
 from .pace import SAMPLE_RATE
 from .skipping import NEAR_END_MS, Place, Skip
@@ -38,10 +40,6 @@ AHEAD_MS = 500
 STARTS_ELSEWHERE_MS = 5000
 # Events after which what was reported fits together again.
 FOLLOWED = ("playback_state", "track_changed", "device_changed", "auth_state")
-HANGS_AFTER_S = 5
-# Silence counts while it is being read. In a longer time between two looks at
-# the pipe the box had no room, or could not be reached.
-LONGEST_LOOK_S = 1
 EARLY_BYTES = SAMPLE_RATE * FRAME_BYTES  # sound kept before it is clear whether it is wanted
 
 
@@ -81,15 +79,9 @@ class ContextPlayback:
         # PulseAudio until Soloist delivers, or part of the Track.
         self._begun = False  # the first sound has come
         self._skipped = 0  # bytes of silence before it
-        self._left_out = 0  # bytes, of the Track being captured
         self._was_playing = False
 
-        # Soloist claims to play, but there is nothing to hear.
-        self._clock = clock
-        self._looked_at = clock()  # at the pipe
-        self._silent_s = 0.0
-        self._sent_back = False  # since something was last heard
-        self._seeking = False  # what comes now is still from before that
+        self._hang = HangWatch(clock)
 
         # Next and Prev, see skipping.py.
         self._skip: Skip | None = None  # while SKIPPING
@@ -102,13 +94,10 @@ class ContextPlayback:
         # that the box keeps the Position it has.
         self._place_known = True
 
-        # The Track being captured, from its last marker on.
+        # The Track being captured.
         self._item = ""
         self._index = start.index
-        self._offset_ms = 0
-        self._duration_ms = 0  # 0 while unknown
-        self._captured = 0  # bytes since then
-        self._sounded = 0  # of these, up to the last one that is not silent
+        self._track = CapturedTrack(Track(start.index, 0, 0))
         # The next Track (None: the end) comes after that many more bytes.
         self._next: tuple[int, Track | None] | None = None
         self._waited_for_next = False  # at the end of the last Track, in vain
@@ -131,7 +120,7 @@ class ContextPlayback:
 
     def resume(self) -> None:
         self._box_paused = False
-        self._look_anew()
+        self._hang.look_anew()
         if self.phase is Phase.PLAYING:
             self._soloist.play()
 
@@ -156,8 +145,8 @@ class ContextPlayback:
             return
         if not self._skip:
             if not self._place_known:
-                self._place = Place(self._index, self._offset_ms + _ms(self._captured))
-            ends_soon = self._duration_ms > 0 and self._left_ms() <= NEAR_END_MS
+                self._place = Place(self._index, self._track.place_ms)
+            ends_soon = self._track.duration_ms > 0 and self._track.left_ms <= NEAR_END_MS
             self._skip = Skip(self._soloist, self._start.context, self._index, self._item, self._place, ends_soon,
                               self._is_through)  # fmt: skip
         self.phase = Phase.SKIPPING
@@ -196,7 +185,7 @@ class ContextPlayback:
             self._skipped = 0
         self._was_playing = now.status == PLAYING
         if event in ("position_sync", "error") or (event == "command_result" and now.done == "seek"):
-            self._seeking = False  # Soloist's answer: sound from after it follows
+            self._hang.seek_answered()
         if event == "disconnected":
             if self.phase in (Phase.WAITING, Phase.PLAYING, Phase.SKIPPING):
                 self._lose(taken_over=False)
@@ -247,8 +236,8 @@ class ContextPlayback:
         self._index = index
         self._item = now.item
         self._place = Place(index, now.position_ms)
-        self._look_anew()
-        self._seeking = False
+        self._hang.look_anew()
+        self._hang.seek_answered()
         self._is_through = False
         self._mark(Track(index, now.position_ms, now.duration_ms))
         if self._early:
@@ -303,8 +292,8 @@ class ContextPlayback:
             self._index = max(0, self._index + steps)
             self._place_next(Track(self._index, 0, now.duration_ms))
             self._soloist.send("get_queue")
-        elif now.duration_ms and not self._duration_ms and not self._next:
-            self._mark(Track(self._index, self._offset_ms + _ms(self._captured), now.duration_ms))
+        elif now.duration_ms and not self._track.duration_ms and not self._next:
+            self._mark(Track(self._index, self._track.place_ms, now.duration_ms))
         if event != "playback_state":
             return
         if now.status in STOPPED and self._is_near_end() and (not self._box_paused or self._ran_out_when_paused()):
@@ -315,16 +304,16 @@ class ContextPlayback:
 
     def _is_repeated(self) -> bool:
         """The same Track twice in a row, not just reported twice."""
-        return bool(self._captured and self._duration_ms) and self._left_ms() <= NEAR_END_MS
+        return self._track.has_sound and self._track.duration_ms > 0 and self._track.left_ms <= NEAR_END_MS
 
     def _is_near_end(self) -> bool:
         """At the end of the last Track."""
         upcoming = self._soloist.reported.upcoming
-        return upcoming is not None and "context" not in upcoming and self._left_ms() <= NEAR_END_MS
+        return upcoming is not None and "context" not in upcoming and self._track.left_ms <= NEAR_END_MS
 
     def _ran_out_when_paused(self) -> bool:
         position_ms = self._soloist.reported.position_ms
-        return position_ms == 0 or position_ms >= self._duration_ms
+        return position_ms == 0 or position_ms >= self._track.duration_ms
 
     def _end(self) -> None:
         """Something else follows the last Track, which nobody is to hear."""
@@ -364,14 +353,14 @@ class ContextPlayback:
         elif self.phase in (Phase.PLAYING, Phase.DRAINING):
             if self.phase is Phase.PLAYING:
                 self._look(silent)
-            if self._seeking or self.phase is Phase.OVER:
+            if self._hang.is_seeking or self.phase is Phase.OVER:
                 return False
-            if silent and self._sent_back:
-                self._left_out += len(sound)
+            if silent and self._hang.was_sent_back:
+                self._track.leave_out(sound)
                 return False
             if silent and not self._begun and self._skipped < EARLY_BYTES:
                 self._skipped += len(sound)
-                self._left_out += len(sound)
+                self._track.leave_out(sound)
                 return False
             self._begun = True
             self._pass_on(sound)
@@ -421,22 +410,8 @@ class ContextPlayback:
         )
 
     def _look(self, silent: bool) -> None:
-        """Notices when Soloist hangs."""
-        now = self._clock()
-        since_s = min(now - self._looked_at, LONGEST_LOOK_S)
-        self._looked_at = now
-        if not silent:
-            self._silent_s = 0
-            self._sent_back = self._sent_back and self._seeking
-        elif not self._box_paused:
-            self._silent_s += since_s
-            if self._silent_s >= HANGS_AFTER_S and not self._sent_back:
-                self._send_back()
-
-    def _look_anew(self) -> None:
-        self._looked_at = self._clock()
-        self._silent_s = 0.0
-        self._sent_back = False
+        if self._hang.look(silent, self._box_paused):
+            self._send_back()
 
     def _send_back(self) -> None:
         """To where something was last heard, so that nothing is lost or heard twice."""
@@ -447,11 +422,11 @@ class ContextPlayback:
         if self._early:
             self._put(self._early)
             self._early = b""
-        place_ms = self._offset_ms + _ms(self._sounded)
+        place_ms = self._track.last_heard_ms
         log.warning("Soloist is silent although it says that it plays: again from %d ms", place_ms)
-        self._sent_back = self._seeking = True
+        self._hang.sent_back()
         self._soloist.send("seek", position_ms=place_ms)
-        self._mark(Track(self._index, place_ms, self._duration_ms))
+        self._mark(Track(self._index, place_ms, self._track.duration_ms))
 
     @property
     def _is_there(self) -> bool:
@@ -470,7 +445,7 @@ class ContextPlayback:
             if track is None:
                 return
         if self._something_else_follows():
-            left = max(0, _bytes(self._left_at_least_ms()))
+            left = max(0, bytes_of(self._track.left_at_least_ms))
             self._put(sound[:left])
             self._early += sound[left:]
             if len(self._early) < EARLY_BYTES:
@@ -487,7 +462,7 @@ class ContextPlayback:
             bool(upcoming)
             and upcoming[0] in ("autoplay", "queue")
             and not self._waited_for_next
-            and self._duration_ms > 0
+            and self._track.duration_ms > 0
         )
 
     def _place_next(self, track: Track | None) -> None:
@@ -497,9 +472,9 @@ class ContextPlayback:
             self._put(self._early)
             self._early = b""
         left_ms = 0
-        if self._duration_ms:
-            left_ms = self._left_ms() if track else self._left_at_least_ms()
-        left = _bytes(left_ms) if 0 < left_ms <= AHEAD_MS else 0
+        if self._track.duration_ms:
+            left_ms = self._track.left_ms if track else self._track.left_at_least_ms
+        left = bytes_of(left_ms) if 0 < left_ms <= AHEAD_MS else 0
         if left:
             self._next = (left, track)
         else:
@@ -514,35 +489,12 @@ class ContextPlayback:
             self._mark(track)
 
     def _mark(self, track: Track) -> None:
-        self._offset_ms = track.offset_ms
-        self._duration_ms = track.duration_ms
-        self._captured = 0
-        self._sounded = 0
-        self._left_out = 0
+        self._track = CapturedTrack(track)
         self._waited_for_next = False
         if self._place_known:
             self._out.append(track)
 
     def _put(self, sound: bytes) -> None:
-        if sounding := len(sound.rstrip(b"\0")):
-            self._sounded = self._captured + sounding + -sounding % FRAME_BYTES
-        self._captured += len(sound)
+        self._track.add(sound)
         for at in range(0, len(sound), CHUNK_BYTES):
             self._out.append(sound[at : at + CHUNK_BYTES])
-
-    def _left_ms(self) -> int:
-        """Of the current Track, by its duration; not positive if that is unknown."""
-        return self._duration_ms - self._offset_ms - _ms(self._captured)
-
-    def _left_at_least_ms(self) -> int:
-        """If the silence that was left out belonged to the Track. For the end: rather lose a bit of the last
-        Track than hear Autoplay."""
-        return self._left_ms() - _ms(self._left_out)
-
-
-def _ms(bytes: int) -> int:
-    return bytes // FRAME_BYTES * 1000 // SAMPLE_RATE
-
-
-def _bytes(ms: int) -> int:
-    return ms * SAMPLE_RATE // 1000 * FRAME_BYTES
