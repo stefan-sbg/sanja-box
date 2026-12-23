@@ -37,6 +37,14 @@ jobs:
           python-version: "3.13"  # as in Raspberry Pi OS (Trixie)
       - run: scripts/test-bridge.sh
 
+  soloist-test:
+    name: Soloist test script (Test 1) against the simulated Soloist
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bridge/test1/run-tests.sh
+
   host-tests:
     name: Box Core host tests and API contract tests
     runs-on: ubuntu-latest

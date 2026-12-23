@@ -113,7 +113,7 @@ bridge/test1/run-tests.sh
 
 Rehearses [Test 1](bridge/test1/README.md), the guided check of Soloist on the
 Raspberry Pi, with a simulated Soloist and real PulseAudio in a container
-(about 10 minutes).
+(about 3.5 minutes).
 
 ```sh
 cd webapp && npm ci && npm test
