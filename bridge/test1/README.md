@@ -58,8 +58,10 @@ the places the report names if in doubt.
 ## Development
 
 `run-tests.sh` runs all tests in a Debian Trixie container with real PulseAudio
-and the simulated Soloist (about 10 minutes); arguments go to `unittest`, for
-example `run-tests.sh tests.test_judging`.
+and the simulated Soloist, in three parts at the same time (about 3.5 minutes,
+up to 1 GB of memory each; `tests/part.py` says what runs where). CI runs the
+same. Arguments go to `unittest` in a single container, for example
+`run-tests.sh tests.test_judging`.
 
 `simulated_soloist/` stands in for Soloist and for Spotify's login, Web API and
 download. It does not depend on the script. `SANJA_TEST1_SPOTIFY=<address>` makes
