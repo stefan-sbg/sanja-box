@@ -159,6 +159,12 @@ Soloist has reported the effect, so a late report never counts for another
 skip. Before going back it seeks to 0, as Soloist restarts a Track that has
 played for 3 s.
 
+What PulseAudio still held of the old Track comes out of the pipe first, also
+after Soloist has gone on. The gap while Soloist loads the new Track shows where
+it ends. If Soloist loads so fast that there is none (under 50 ms), the bridge
+leaves out as much as could be old: rather up to 46 ms of the new Track are
+lost than the old one is heard.
+
 As soon as it is certain where the skip goes, before Soloist is there, the
 bridge sends a `track` marker (`durationMs` 0 if unknown) as the first thing in
 the stream. **The first markers in the answer to a `skip` count at once**, not

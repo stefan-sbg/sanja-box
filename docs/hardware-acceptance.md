@@ -70,7 +70,8 @@ Die Zahlen in Klammern sind die Tickets mit den Abnahmekriterien.
 - [ ] Karte B auflegen: Inhalt wechselt. Danach Karte A: A macht dort weiter,
       wo sie war.
 - [ ] Ordner bis zum Ende laufen lassen (Next drücken bis zum letzten Track):
-      Wiedergabe stoppt; Karte neu auflegen startet von vorn.
+      Der letzte Ton ist ganz zu hören, die Wiedergabe stoppt; Karte neu
+      auflegen startet von vorn.
 - [ ] Box mit aufgelegter Karte ausschalten und wieder einschalten: Die Karte
       spielt direkt los, an der gemerkten Stelle.
 - [ ] „Jetzt“ in der App zeigt Karte und Track.
