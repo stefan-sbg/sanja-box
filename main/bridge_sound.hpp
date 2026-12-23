@@ -22,8 +22,8 @@
 // waits while one plays. May be used from any task.
 class BridgeSound : public sanja::SoundReceiver {
 public:
-    // Something was heard: a Track change or the end. Called on the playback
-    // task without any lock.
+    // Something was heard: a Track change, another half second of the Track,
+    // or the end. Called on the playback task without any lock.
     using HeardListener = std::function<void(const sanja::SoundMarker& marker)>;
 
     BridgeSound(AudioPlayer& audio, Wifi& wifi) : audio_(audio), wifi_(wifi) {}

@@ -37,6 +37,7 @@ private:
 
     static void taskEntry(void* arg);
     void run();
+    // Reports SpotifyStarted itself; false if the Context did not start.
     bool play(const Request& request);
     std::optional<std::string> deviceId(const std::string& token);
 

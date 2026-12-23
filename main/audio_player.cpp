@@ -159,6 +159,7 @@ void AudioPlayer::apply(const Command& command) {
             break;
         case Command::Type::Stop:
             closeTrack();
+            silence();  // other Content may follow at once
             xSemaphoreGive(stopped_);
             break;
     }

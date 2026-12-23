@@ -134,6 +134,41 @@ TEST_F(SpotifyPlayback, WhenSpotifyCannotStartTheContextTheCardFlashesRed) {
     EXPECT_EQ(led.current(), LedPattern::Idle);
 }
 
+TEST_F(SpotifyPlayback, AfterAFailedStartTheReceiverPlaysNothingAnyMore) {
+    // Spotify may have got the request although its answer never came.
+    handle(CardPlaced{kSpotifyUid});
+
+    handle(SpotifyStartFailed{webApi.lastPlayId});
+
+    EXPECT_EQ(receiver.commands, (Commands{"stop"}));
+}
+
+TEST_F(SpotifyPlayback, AContextThatEndsBeforeSpotifysAnswerHasEnded) {
+    // Its Position was just before the end of the last Track.
+    storage.positions[FakeStorage::key(kSpotifyUid)] = Position{11, 179900};
+    handle(CardPlaced{kSpotifyUid});
+
+    handle(SpotifyContextEnded{});
+    handle(SpotifyStarted{webApi.lastPlayId});
+
+    EXPECT_EQ(core->nowPlaying().state, NowPlaying::State::Stopped);
+    handle(CardRemoved{});
+    handle(CardPlaced{kSpotifyUid});
+    EXPECT_EQ(webApi.starts.back(), std::string("start ") + kPlaylist + " #0 @0");
+}
+
+TEST_F(SpotifyPlayback, AnEndBeforeAnswerCountsForThatStartOnly) {
+    handle(CardPlaced{kSpotifyUid});
+    handle(SpotifyContextEnded{});
+    handle(SpotifyStartFailed{webApi.lastPlayId});
+    handle(CardRemoved{});
+
+    handle(CardPlaced{kSpotifyUid});
+    handle(SpotifyStarted{webApi.lastPlayId});
+
+    EXPECT_EQ(core->nowPlaying().state, NowPlaying::State::Playing);
+}
+
 TEST_F(SpotifyPlayback, RemovingTheCardPausesAndKeepsThePosition) {
     handle(CardPlaced{kSpotifyUid});
     handle(SpotifyStarted{webApi.lastPlayId});

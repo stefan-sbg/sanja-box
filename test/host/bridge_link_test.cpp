@@ -353,6 +353,21 @@ TEST_F(SoundOverTheLink, StreamIsAskedForPlayedReportedAndStopped) {
     EXPECT_TRUE(link.isOpen());
 }
 
+TEST_F(SoundOverTheLink, ContextIsAskedForPausedAndResumed) {
+    sound.start(playRequest("spotify:album:4aawyAB9vmqN3uQ7FjRGTy", 4, 30000), now);
+    EXPECT_EQ(sent(), text(messages, "play") + text(messages, "credit"));
+
+    sound.pause(now);
+    EXPECT_EQ(sent(), text(messages, "pause"));
+    sound.pause(now);
+    EXPECT_EQ(sent(), "");  // paused already
+
+    sound.resume();
+    EXPECT_EQ(sent(), text(messages, "resume"));
+    sound.resume();
+    EXPECT_EQ(sent(), "");
+}
+
 TEST_F(SoundOverTheLink, EndArrivesInLineWithTheSound) {
     sound.start("{}", now);
     sent();

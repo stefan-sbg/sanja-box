@@ -154,6 +154,7 @@ private:
     std::uint32_t playId_ = 0;   // of the track the Player was last told to play, or the last Spotify start
     bool trackFinished_ = false;  // the current track ended while paused
     bool removedWhileStarting_ = false;  // the Card came off before Spotify answered
+    bool endedWhileStarting_ = false;  // the Context ran out before Spotify answered
     bool takenOver_ = false;  // the paused Context plays on another device now
     TrackTime time_;  // of the current track, as last reported
 };

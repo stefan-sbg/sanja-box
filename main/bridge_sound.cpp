@@ -147,6 +147,7 @@ void BridgeSound::run() {
             std::lock_guard<std::mutex> lock(mutex_);
             playing = stream_->isPlaying();
             while (const auto marker = stream_->nextHeard()) reached.push_back(*marker);
+            if (const auto track = stream_->nextProgress()) reached.push_back(sanja::SoundMarker{false, *track});
         }
         for (const sanja::SoundMarker& marker : reached) {
             if (onHeard_) onHeard_(marker);

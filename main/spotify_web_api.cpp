@@ -87,6 +87,7 @@ esp_err_t EspSpotifyWebApi::start(EventSink sink, TokenSource tokens) {
 void EspSpotifyWebApi::startContext(const sanja::SpotifyStart& start) {
     Request request{start.playId, {}, start.from};
     std::strncpy(request.contextUri, start.contextUri.c_str(), kMaxUri);
+    receiver_.startRequested(start.playId);
     if (requests_ == nullptr || xQueueSend(requests_, &request, 0) != pdTRUE) {
         ESP_LOGW(kTag, "busy, cannot start %s", request.contextUri);
         if (sink_ != nullptr) sink_(sanja::SpotifyStartFailed{start.playId});
@@ -105,13 +106,7 @@ void EspSpotifyWebApi::run() {
             if (sink_ != nullptr) sink_(sanja::SpotifyStartFailed{request.playId});
             request = newer;
         }
-        const bool started = play(request);
-        if (sink_ == nullptr) continue;
-        if (started) {
-            sink_(sanja::SpotifyStarted{request.playId});
-        } else {
-            sink_(sanja::SpotifyStartFailed{request.playId});
-        }
+        if (!play(request) && sink_ != nullptr) sink_(sanja::SpotifyStartFailed{request.playId});
     }
 }
 
@@ -136,13 +131,19 @@ bool EspSpotifyWebApi::play(const Request& request) {
     const std::string json = text != nullptr ? text : "{}";
     cJSON_free(text);
 
-    receiver_.startingContext(sanja::SpotifyStart{request.playId, request.contextUri, request.from});
+    if (!receiver_.startingContext(sanja::SpotifyStart{request.playId, request.contextUri, request.from})) {
+        ESP_LOGI(kTag, "%s is no longer wanted", request.contextUri);
+        return false;
+    }
     const std::string deviceQuery = "device_id=" + *device;
     const Response played = call(HTTP_METHOD_PUT, std::string(kApi) + "/me/player/play?" + deviceQuery, *token, json);
     if (!ok(played)) {
         ESP_LOGW(kTag, "Spotify did not start %s (%d): %s", request.contextUri, played.status, played.body.c_str());
         return false;
     }
+    // Before the requests below, which take another second or two: until it
+    // is told, the core cannot pause.
+    if (sink_ != nullptr) sink_(sanja::SpotifyStarted{request.playId});
     // The Context's original order: no shuffle, no repeat. Failing that is
     // not worth a red flash; the Context plays.
     if (!ok(call(HTTP_METHOD_PUT, std::string(kApi) + "/me/player/shuffle?state=false&" + deviceQuery, *token))) {
