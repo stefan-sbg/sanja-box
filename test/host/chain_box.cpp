@@ -4,7 +4,7 @@
 //
 // Usage: chain_box PORT CODE FILE. Every sample frame that is heard goes into
 // FILE. Commands come on standard input, one per line: "play URI INDEX
-// OFFSET_MS", "pause", "resume", "stop"; what the BridgeReceiver would tell the
+// OFFSET_MS", "pause", "resume", "stop", "next", "previous", "restart"; what the BridgeReceiver would tell the
 // Box Core goes to standard output.
 
 #include <arpa/inet.h>
@@ -130,6 +130,8 @@ int main(int argc, char** argv) {
                 stream.stop(nowMs());
                 output.silence();
                 if (command == "play") stream.start(sanja::playRequest(uri, index, offsetMs), nowMs());
+            } else if (command == "next" || command == "previous" || command == "restart") {
+                if (stream.skip(command, nowMs())) output.silence();
             } else if (command == "pause" && stream.isPlaying()) {
                 stream.pause(nowMs());
                 stream.silenced(output.silence());

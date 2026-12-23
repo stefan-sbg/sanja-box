@@ -388,6 +388,21 @@ TEST_F(SoundOverTheLink, ContextIsAskedForPausedAndResumed) {
     EXPECT_EQ(sent(), "");
 }
 
+TEST_F(SoundOverTheLink, SkipTellsWhatWasHeardAndDoesNotStopTheContext) {
+    sound.start(playRequest("spotify:album:4aawyAB9vmqN3uQ7FjRGTy", 4, 30000), now);
+    sent();
+    receive(link, text(messages, "track"));
+    for (int i = 0; i < 22; ++i) receiveSound(1, 1024);
+    EXPECT_EQ(sound.read(pcm, 22050, 0, now), 22050u);
+    sound.read(pcm, 1, 0, now);
+    sound.nextHeard();
+    sent();
+
+    EXPECT_TRUE(sound.skip("next", now));
+    EXPECT_EQ(sent(), text(messages, "skip") + hexOf(encodeLinkFrame(LinkFrame{
+                                                   kLinkCredit, 2, std::string("\x00\x06\x0e\x64", 4)})));
+}
+
 TEST_F(SoundOverTheLink, ContextThatIsLostWhilePausedIsNotAskedForAnyMore) {
     const auto lost = [this](std::uint32_t stream) {
         receive(link, hexOf(encodeLinkFrame(LinkFrame{kLinkControl, stream, R"({"type":"lost"})"})));

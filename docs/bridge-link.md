@@ -93,6 +93,7 @@ and blocking heartbeats and control messages behind it.
 | `spotify` | bridge | `loggedIn` (boolean): whether the bridge is logged in to the Child's Spotify Account; `soloistDaysLeft` (whole number, optional): days until its build of Soloist expires, 0 once it has, missing while unknown. Sent right after WELCOME and on every change. |
 | `tone` | box | Starts a stream with the bridge's test tone: 30 Tracks of a minute, then the end. |
 | `play` | box | Starts a stream with a Spotify Context: `context` (its URI), `index` (the Track to start with, 0 = first) and `offsetMs`, see [Contexts](#contexts). |
+| `skip` | box | Goes on elsewhere in the Context of the current stream, in a new one: `to` is `next`, `previous` or `restart`; `heardIndex` and `heardMs` say what was heard last, see [Skipping](#skipping). |
 | `pause`, `resume` | box | The box is paused, or goes on, in this stream. |
 | `lost` | bridge | The bridge cannot go on with this stream: `reason` is `takeover` if somebody plays something else on the Child's Spotify Account, and missing otherwise. See [Contexts](#contexts). |
 | `stop` | box | The box wants nothing more of this stream. |
@@ -140,6 +141,40 @@ with a new start through the Web API, brings more. There are two cases:
 
 What follows the last Track by itself is the end and not a takeover.
 
+### Skipping
+
+With `skip` the box starts a new stream, so the old Track is silent at once,
+and the Context stays as it is: there is no start through the Web API and no
+`stop` before. The new stream plays, also if the old one was paused.
+
+The box decides between `previous` and `restart` by what was heard; Soloist is
+up to 2.5 s ahead, sometimes in the next Track already. `heardIndex` and
+`heardMs` are where the skip counts from. They are missing if nothing of the
+current stream was heard and the bridge has not said yet where it goes; then
+the skip counts from where the one before goes. So quick presses add up.
+
+The bridge gives Soloist one command at a time and sends the next only once
+Soloist has reported the effect, so a late report never counts for another
+skip. Before going back it seeks to 0, as Soloist restarts a Track that has
+played for 3 s.
+
+As soon as it is certain where the skip goes, before Soloist is there, the
+bridge sends a `track` marker (`durationMs` 0 if unknown) as the first thing in
+the stream. **The first markers in the answer to a `skip` count at once**, not
+with their first sound: the box then has the right Position whatever happens
+next. Until then it keeps the one from before the skip. Another marker comes with
+the sound.
+
+`next` on the last Track of the Context goes on where it was heard. The bridge
+knows the last Track from Soloist's queue: no Track of the Context is left in
+it. While Soloist has not said what follows the current Track, the bridge asks
+and waits; after 3 s it takes the Track for the last one, as Autoplay must never
+be heard.
+
+If Soloist shows no effect for 3 s, the bridge tries once more. After another
+3 s it sends `lost`. It also answers a `skip` with `lost` if there is no Context
+to go on with. After `lost` the box does not send `skip`.
+
 ### Spotify apps
 
 Only a Card starts something. Whatever else Soloist plays, with or without a box
@@ -174,7 +209,7 @@ resuming continues with exactly the next sound.
 ### Markers
 
 They stand between the SOUND frames they belong between and count when the
-sound before them has been heard.
+sound before them has been heard (for a skip see [Skipping](#skipping)).
 
 | `type` | Fields |
 | --- | --- |

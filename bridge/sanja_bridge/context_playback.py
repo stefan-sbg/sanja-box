@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .pace import SAMPLE_RATE
+from .skipping import Place, Skip
 from .soloist import BUFFERING, PLAYING, STOPPED, Soloist
 from .sound import CHUNK_BYTES, FRAME_BYTES, Track
 from .sound_pipe import PIPE_BYTES
@@ -48,6 +49,7 @@ class Start:
 class Phase(enum.Enum):
     WAITING = enum.auto()  # for Soloist to play the Context
     PLAYING = enum.auto()  # also while paused
+    SKIPPING = enum.auto()  # until Soloist plays where the box's Next or Prev goes
     DRAINING = enum.auto()  # Soloist is through, its last sound is still coming
     OVER = enum.auto()  # the end is placed behind the last sound
     LOST = enum.auto()  # Soloist plays something else, another device plays, or Soloist was restarted
@@ -73,6 +75,13 @@ class ContextPlayback:
         self._skipped = 0  # bytes of silence before it
         self._left_out = 0  # bytes, of the Track being captured
         self._was_playing = False
+
+        # Next and Prev, see skipping.py.
+        self._skip: Skip | None = None  # while SKIPPING
+        self._early_presses: list[int] = []  # before the Context has begun
+        self._place = Place(start.index, start.offset_ms)  # where it began, or was to
+        self._lost_untold = False
+        self._taken_over = False
 
         # Whether the box's index can be right. If not, no Track is claimed, so
         # that the box keeps the Position it has.
@@ -110,9 +119,52 @@ class ContextPlayback:
 
     def close(self) -> None:
         """The box wants nothing more of it."""
-        if self.phase is Phase.PLAYING and self._soloist.may_play:
+        if self.phase is Phase.SKIPPING or (self.phase is Phase.PLAYING and self._soloist.may_play):
             self._soloist.pause()
         self.phase = Phase.OVER
+
+    def skip(self, step: int, heard: Place | None) -> None:
+        """Next or Prev, for a new stream: what the old one has not taken yet is not heard any more. heard: what the
+        box heard last of the old one, if anything."""
+        self._out.clear()
+        self._early = b""
+        self._next = None
+        self._box_paused = False
+        if self.phase is Phase.WAITING:
+            self._early_presses.append(step)
+            return
+        if self.phase is Phase.LOST:
+            self._lost_untold = True  # the box did not know it yet
+            return
+        if not self._skip:
+            if not self._place_known:
+                self._place = Place(self._index, self._offset_ms + _ms(self._captured))
+            ends_soon = self._duration_ms > 0 and self._left_ms() <= NEAR_END_MS
+            self._skip = Skip(self._soloist, self._index, self._item, self._place, ends_soon)
+        self.phase = Phase.SKIPPING
+        self._skip.press(step, heard)
+        self._skipped_on(taken_over=False)  # Soloist may have gone on by itself after the last Track
+
+    def skip_is_overdue(self) -> None:
+        """Nothing has changed about the skip for too long."""
+        if self._skip:
+            self._skip.overdue()
+            self._skipped_on(taken_over=False)
+
+    @property
+    def skip_progress(self) -> tuple[Skip, int] | None:
+        """Changes whenever a skip gets on; None if there is none."""
+        return (self._skip, self._skip.steps) if self.phase is Phase.SKIPPING else None
+
+    def _skipped_on(self, taken_over: bool) -> None:
+        """taken_over: what it is if Soloist does not play the Context any more."""
+        skip = self._skip
+        if (goal := skip.new_goal()) and self._place_known:
+            # At once, so that the box has the right Position whatever comes now.
+            duration_ms = self._soloist.reported.duration_ms if goal.index == skip.index else 0
+            self._out.append(Track(goal.index, goal.offset_ms, duration_ms))
+        if skip.failed or not self._is_wanted():
+            self._lose(taken_over and not skip.failed)
 
     # --- Soloist ------------------------------------------------------------
 
@@ -124,12 +176,14 @@ class ContextPlayback:
             self._skipped = 0
         self._was_playing = now.status == PLAYING
         if event == "disconnected":
-            if self.phase in (Phase.WAITING, Phase.PLAYING):
+            if self.phase in (Phase.WAITING, Phase.PLAYING, Phase.SKIPPING):
                 self._lose(taken_over=False)
         elif self.phase is Phase.WAITING:
             self._check_stale(event)
             if event == "playback_state" and not self._stale and self._is_wanted() and now.status == PLAYING:
                 self._begin()
+        elif self.phase is Phase.SKIPPING:
+            self._follow_skip(event)
         elif self.phase is Phase.PLAYING and event in FOLLOWED:
             self._follow(event)
         elif self.phase is Phase.DRAINING and now.status not in STOPPED:
@@ -151,13 +205,27 @@ class ContextPlayback:
 
     def _begin(self) -> None:
         now = self._soloist.reported
-        self.phase = Phase.PLAYING
-        log.info("playing from Track %d at %d s", self._start.index + 1, now.position_ms // 1000)
         self._place_known = now.position_ms > self._start.offset_ms - STARTS_ELSEWHERE_MS
         if not self._place_known:
             log.warning("the Context starts at %d s, not where it was asked to", now.position_ms // 1000)
+        self._old_sound = 0
         self._item = now.item
-        self._mark(Track(self._start.index, now.position_ms, now.duration_ms))
+        if self._early_presses:
+            self.phase = Phase.PLAYING
+            for step in self._early_presses:
+                self.skip(step, None)
+            return
+        self._play_from(self._start.index)
+
+    def _play_from(self, index: int) -> None:
+        """Soloist plays where it was to, and the box hears it from here on."""
+        now = self._soloist.reported
+        self.phase = Phase.PLAYING
+        log.info("playing from Track %d at %d s", index + 1, now.position_ms // 1000)
+        self._index = index
+        self._item = now.item
+        self._place = Place(index, now.position_ms)
+        self._mark(Track(index, now.position_ms, now.duration_ms))
         if self._early:
             early, self._early = self._early, b""
             self._begun = True
@@ -165,6 +233,22 @@ class ContextPlayback:
         self._soloist.send("get_queue")
         if self._box_paused:
             self._soloist.pause()
+
+    def _follow_skip(self, event: str) -> None:
+        skip, was_there = self._skip, self._skip.arrived
+        skip.reported(event)
+        self._skipped_on(taken_over=self._soloist.reported.logged_in)
+        if self.phase is not Phase.SKIPPING:
+            return
+        if not (was_there and skip.arrived):
+            # Only sound from now on can be from there, but for what is in the pipe.
+            self._early = b""
+            self._old_sound = PIPE_BYTES
+            self._begun = False
+            self._skipped = 0
+        elif event == "playback_state" and self._soloist.reported.status == PLAYING:
+            self._skip = None
+            self._play_from(skip.index)
 
     def _follow(self, event: str) -> None:
         now = self._soloist.reported
@@ -186,6 +270,7 @@ class ContextPlayback:
             steps = now.steps_from(self._item) if now.item != self._item else 1
             self._item = now.item
             if now.item_source == "autoplay" or (now.item_source == "queue" and at_end):
+                self._index += 1  # should the box go back
                 self._end()
                 return
             if now.item_source == "queue":  # put there in a Spotify app, not from the Card
@@ -224,14 +309,18 @@ class ContextPlayback:
 
     def _lose(self, taken_over: bool) -> None:
         log.warning("Soloist does not play the Context any more%s", ": taken over" if taken_over else "")
-        self.phase = Phase.LOST
-        self._on_lost(taken_over)
+        skipping, self.phase = self.phase is Phase.SKIPPING, Phase.LOST
+        self._taken_over = taken_over
+        if skipping:
+            self._lost_untold = True  # the box has to know first where it was going
+        else:
+            self._on_lost(taken_over)
 
     # --- the sound ----------------------------------------------------------
 
     def captured(self, sound: bytes) -> bool:
         """This came out of the pipe next. False if it is of no use."""
-        if self.phase is Phase.WAITING and not self._stale and self._is_wanted():
+        if self._old_sound and not self._stale and self._is_wanted() and self._is_there:
             old = min(self._old_sound, len(sound))
             self._old_sound -= old
             sound = sound[old:]
@@ -242,6 +331,10 @@ class ContextPlayback:
         if self.phase is Phase.WAITING:
             # Soloist may deliver a little before it says that it plays.
             if sound and not self._stale and self._is_wanted() and status == BUFFERING:
+                self._early = (self._early + sound)[:EARLY_BYTES]
+                return True
+        elif self.phase is Phase.SKIPPING:
+            if self._is_there and sound and not silent:
                 self._early = (self._early + sound)[:EARLY_BYTES]
                 return True
         elif self.phase in (Phase.PLAYING, Phase.DRAINING):
@@ -256,7 +349,7 @@ class ContextPlayback:
 
     def pipe_is_empty(self) -> None:
         """All sound so far has been captured."""
-        if not self._stale and self._is_wanted():
+        if not self._stale and self._is_wanted() and self._is_there:
             self._old_sound = 0
 
     def nothing_captured(self) -> None:
@@ -266,7 +359,12 @@ class ContextPlayback:
 
     def take(self) -> bytes | Track | None:
         """What the box is to hear next; None if there is nothing now."""
-        return self._out.popleft() if self._out else None
+        if self._out:
+            return self._out.popleft()
+        if self._lost_untold:
+            self._lost_untold = False
+            self._on_lost(self._taken_over)
+        return None
 
     @property
     def waiting_bytes(self) -> int:
@@ -277,14 +375,19 @@ class ContextPlayback:
     def wants_soloist(self) -> bool:
         """Whether Soloist may play. While WAITING whatever it plays: the wanted Context may be starting already,
         and a pause would hit that."""
-        return self.phase in (Phase.WAITING, Phase.PLAYING)
+        return self.phase in (Phase.WAITING, Phase.PLAYING, Phase.SKIPPING)
 
     @property
     def must_capture(self) -> bool:
         """Whether sound has to be taken although the box has no room: Soloist only starts once it is."""
-        return self.phase is Phase.WAITING or (
+        return self.phase in (Phase.WAITING, Phase.SKIPPING) or (
             self.phase is Phase.PLAYING and self._soloist.reported.status == BUFFERING
         )
+
+    @property
+    def _is_there(self) -> bool:
+        """Soloist is not on its way to another Track."""
+        return not self._skip or self._skip.arrived
 
     def _pass_on(self, sound: bytes) -> None:
         if self._next:

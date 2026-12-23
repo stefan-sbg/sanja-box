@@ -60,6 +60,11 @@ public:
     // away everything of the one before. Returns the stream's number.
     std::uint32_t start(const std::string& request, std::uint32_t nowMs);
     void stop(std::uint32_t nowMs);
+    // Goes on in the Context of the current stream, in a new one that plays:
+    // to is "next", "previous" or "restart". The bridge adds up skips that
+    // follow each other before anything was heard. False, and nothing
+    // changes, if the current stream brings nothing more.
+    bool skip(const std::string& to, std::uint32_t nowMs);
 
     // Sound is only asked for and expected while there is a link. A stream
     // does not survive the loss of its link: what is buffered plays on, but
@@ -87,7 +92,8 @@ public:
 
     // The next marker the playback has reached, each one once.
     std::optional<SoundMarker> nextHeard();
-    // The Track being heard and how far; nothing before the first one.
+    // The Track being heard and how far; nothing before the first one. After
+    // a skip where it goes, as soon as the bridge has said it.
     std::optional<SoundTrack> heardTrack() const;
 
     // The Track being heard and how far, each time another half second of it has
@@ -124,6 +130,7 @@ private:
     // heard_ <= read_ <= received_ <= granted_ <= heard_ + capacity_.
     std::uint32_t number_ = 0;  // 0: none
     bool fed_ = false;          // the link it was asked for on is still there, and so is Soloist
+    bool skipped_ = false;      // it is the answer to a skip
     std::uint64_t granted_ = 0;
     std::uint64_t received_ = 0;
     std::uint64_t read_ = 0;

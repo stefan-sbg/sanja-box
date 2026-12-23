@@ -315,6 +315,71 @@ TEST_F(BridgeSoundStream, TracksWithoutAnySoundStillComeInOrder) {
     EXPECT_TRUE(stream.nextHeard()->end);
 }
 
+// --- Skipping ---
+
+TEST_F(BridgeSoundStream, SkipSilencesTheTrackAndForgetsIt) {
+    start();
+    track(3);
+    send(2 * kHalfASecond);
+    play(kHalfASecond);
+    play(1);
+    stream.nextHeard();
+    takeFrames();
+
+    ASSERT_TRUE(stream.skip("next", now));
+    EXPECT_FALSE(stream.heardTrack());
+    EXPECT_TRUE(play(512).empty());
+    EXPECT_TRUE(sound(current, frames(1, 512)));  // was still under way
+    EXPECT_TRUE(play(512).empty());
+    EXPECT_TRUE(stream.isPlaying());
+    EXPECT_EQ(takeFrames()[0].payload, R"({"type":"skip","to":"next","heardIndex":3,"heardMs":500})");
+}
+
+TEST_F(BridgeSoundStream, SecondPressHasHeardNothingNew) {
+    start();
+    ASSERT_TRUE(stream.skip("next", now));
+    ASSERT_TRUE(stream.skip("previous", now));
+    const auto sent = takeFrames();
+    EXPECT_EQ(sent[1].payload, R"({"type":"skip","to":"previous"})");
+}
+
+TEST_F(BridgeSoundStream, WhereASkipGoesCountsBeforeItsSound) {
+    start();
+    stream.skip("next", now);
+    takeFrames();
+    ++current;
+    track(4);
+    ASSERT_TRUE(stream.nextHeard());
+    ASSERT_TRUE(stream.heardTrack());
+    EXPECT_EQ(stream.heardTrack()->index, 4u);
+    EXPECT_EQ(stream.heardTrack()->offsetMs, 0u);
+    track(4, 20);  // now with its sound
+    EXPECT_EQ(stream.nextHeard()->track.offsetMs, 20u);
+    send(kHalfASecond);
+    track(5);
+    EXPECT_FALSE(stream.nextHeard());
+}
+
+TEST_F(BridgeSoundStream, SkipDuringAPausePlays) {
+    start();
+    stream.pause(now);
+    ASSERT_TRUE(stream.skip("restart", now));
+    ++current;
+    takeFrames();
+    send(kHalfASecond);
+    EXPECT_EQ(play(1).size(), 1u);
+}
+
+TEST_F(BridgeSoundStream, SkipDoesNothingOnceNothingMoreComes) {
+    EXPECT_FALSE(stream.skip("next", now));  // no stream
+    start();
+    track(3);
+    send(kHalfASecond);
+    stream.lost(current, false);
+    EXPECT_FALSE(stream.skip("next", now));
+    EXPECT_EQ(play(512).size(), 512u);  // it plays out
+}
+
 TEST_F(BridgeSoundStream, NewStreamForgetsTheMarkersOfTheOldOne) {
     start();
     track(3);

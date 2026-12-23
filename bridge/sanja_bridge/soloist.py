@@ -37,6 +37,9 @@ class Reported:
     # Where what comes next is from ("context", "queue" or "autoplay"), next
     # first; None while unknown.
     upcoming: list[str] | None = None
+    upcoming_is_current: bool = False  # reported since the Track last changed
+    next_item: str = ""
+    done: str = ""  # the last command it says it has carried out
     volume: int = FULL_VOLUME  # as the Spotify apps show it
     # The Context's Tracks around the current one, nearest first, as the queue
     # was last reported: before or after the current Track was.
@@ -49,6 +52,7 @@ class Reported:
         self.logged_in = _get(event, bool, self.logged_in, "logged_in")
         self.is_active = _get(event, bool, self.is_active, "is_active")
         self.status = _get(event, str, self.status, "status")
+        before = (self.context, self.item)
         self.context = _get(event, str, self.context, "context", "uri")
         self.position_ms = _get(event, int, self.position_ms, "position", "position_ms")
         self.volume = _get(event, int, self.volume, "volume")
@@ -56,9 +60,15 @@ class Reported:
             known = self.duration_ms if item == self.item else 0
             self.item = item
             self.duration_ms = _get(event, int, known, "item", "decorations", "playback", "duration_ms")
+        if (self.context, self.item) != before:
+            self.upcoming_is_current = False
+        if event.get("type") == "command_result":
+            self.done = _get(event, str, "", "command")
         if event.get("type") == "queue_changed":
             entries = [entry for entry in _get(event, list, [], "upcoming") if isinstance(entry, dict)]
             self.upcoming = [_get(entry, str, "", "source") for entry in entries]
+            self.upcoming_is_current = True
+            self.next_item = _get(entries[0], str, "", "item", "uri") if entries else ""
             self._next = _tracks_of_context(entries)
             self._previous = _tracks_of_context(_get(event, list, [], "previous"))
             # The queue may be reported before or after the Track that leaves it.
