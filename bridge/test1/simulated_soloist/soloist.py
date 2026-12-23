@@ -18,6 +18,7 @@ from .library import AUTOPLAY, LIBRARY, Track
 from .sound import RATE
 
 CHUNK_FRAMES = 1024
+AUTOPLAY_CONTEXT = "spotify:station:autoplay"
 
 
 @dataclass
@@ -38,6 +39,8 @@ class Behaviour:
     stalls: list[list[float]] = field(default_factory=list)
     # Context kinds for which the Track and offset of a start are ignored
     ignores_offset: list[str] = field(default_factory=list)
+    # Autoplay is reported as a Context of its own
+    autoplay_is_a_context: bool = False
     # Reports another URI than the one that was started
     renames_context: bool = False
 
@@ -127,6 +130,11 @@ class SimulatedSoloist:
     def current(self) -> Track | None:
         """What it plays or has paused."""
         return self._queue[self._index][0] if self._queue else None
+
+    @property
+    def _current_context(self) -> str:
+        in_autoplay = self._queue and self._queue[self._index][1] == "autoplay"
+        return AUTOPLAY_CONTEXT if in_autoplay and self.behaviour.autoplay_is_a_context else self._context
 
     @property
     def status(self) -> str:
@@ -358,7 +366,7 @@ class SimulatedSoloist:
             "status": self._status,
             "audio_quality": {"tier": "very_high", "source_bit_depth": None},
             "item": self._item(),
-            "context": self._entity(self._context, ""),
+            "context": self._entity(self._current_context, ""),
             "position": self._position(),
             "volume": self._volume,
             "is_active": self.is_active,

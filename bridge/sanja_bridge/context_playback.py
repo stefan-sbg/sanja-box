@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .pace import SAMPLE_RATE
-from .skipping import Place, Skip
+from .skipping import NEAR_END_MS, Place, Skip
 from .soloist import BUFFERING, PLAYING, STOPPED, Soloist
 from .sound import CHUNK_BYTES, FRAME_BYTES, Track
 from .sound_pipe import PIPE_BYTES
@@ -32,8 +32,6 @@ log = logging.getLogger(__name__)
 # At most this much is still to come of a Track when Soloist reports the next
 # one. If the duration says more, somebody has skipped, or it is wrong.
 AHEAD_MS = 500
-# Soloist has stopped this close to the end of the last Track: it is through.
-NEAR_END_MS = 3000
 # If it starts that much before the offset the box asked for, Spotify has
 # ignored where to start, which its Web API only promises for albums and
 # playlists.
@@ -115,6 +113,7 @@ class ContextPlayback:
         # The next Track (None: the end) comes after that many more bytes.
         self._next: tuple[int, Track | None] | None = None
         self._waited_for_next = False  # at the end of the last Track, in vain
+        self._is_through = False  # Soloist has come to the end of the last Track
 
         # What Soloist plays now is not what the box is about to start, even if
         # it is the same Context: its reports count from when it has stopped.
@@ -160,10 +159,11 @@ class ContextPlayback:
             if not self._place_known:
                 self._place = Place(self._index, self._offset_ms + _ms(self._captured))
             ends_soon = self._duration_ms > 0 and self._left_ms() <= NEAR_END_MS
-            self._skip = Skip(self._soloist, self._index, self._item, self._place, ends_soon)
+            self._skip = Skip(self._soloist, self._start.context, self._index, self._item, self._place, ends_soon,
+                              self._is_through)  # fmt: skip
         self.phase = Phase.SKIPPING
         self._skip.press(step, heard)
-        self._skipped_on(taken_over=False)  # Soloist may have gone on by itself after the last Track
+        self._skipped_on(taken_over=False)
 
     def skip_is_overdue(self) -> None:
         """Nothing has changed about the skip for too long."""
@@ -183,7 +183,8 @@ class ContextPlayback:
             # At once, so that the box has the right Position whatever comes now.
             duration_ms = self._soloist.reported.duration_ms if goal.index == skip.index else 0
             self._out.append(Track(goal.index, goal.offset_ms, duration_ms))
-        if skip.failed or not self._is_wanted():
+        now = self._soloist.reported
+        if skip.failed or not now.is_active or not (skip.is_outside or now.is_in(self._start.context)):
             self._lose(taken_over and not skip.failed)
 
     # --- Soloist ------------------------------------------------------------
@@ -217,13 +218,13 @@ class ContextPlayback:
             now.status in STOPPED
             or (now.status == BUFFERING and self._status_before != BUFFERING)
             or (event == "track_changed" and self._status_before == BUFFERING)
-            or not _same(now.context, self._context_before)
+            or not now.is_in(self._context_before)
         ):
             self._stale = False
 
     def _is_wanted(self) -> bool:
         now = self._soloist.reported
-        return now.is_active and _same(now.context, self._start.context)
+        return now.is_active and now.is_in(self._start.context)
 
     def _begin(self) -> None:
         now = self._soloist.reported
@@ -249,6 +250,7 @@ class ContextPlayback:
         self._place = Place(index, now.position_ms)
         self._look_anew()
         self._seeking = False
+        self._is_through = False
         self._mark(Track(index, now.position_ms, now.duration_ms))
         if self._early:
             early, self._early = self._early, b""
@@ -283,7 +285,7 @@ class ContextPlayback:
             return
         # Nothing follows by itself while the box is paused.
         at_end = self._is_near_end() and not self._box_paused
-        if not now.is_active or (now.context and not _same(now.context, self._start.context)):
+        if not now.is_active or (now.context and not now.is_in(self._start.context)):
             if now.is_active and (now.item_source == "autoplay" or at_end):
                 self._end()
             elif now.status not in STOPPED or not now.is_active:
@@ -292,11 +294,10 @@ class ContextPlayback:
         if now.item and (now.item != self._item or (event == "track_changed" and self._is_repeated())):
             # Somebody may have gone to any Track in a Spotify app.
             steps = now.steps_from(self._item) if now.item != self._item else 1
-            self._item = now.item
-            if now.item_source == "autoplay" or (now.item_source == "queue" and at_end):
-                self._index += 1  # should the box go back
+            if now.item_source == "autoplay" or (now.item_source != "context" and at_end):
                 self._end()
                 return
+            self._item = now.item
             if now.item_source == "queue":  # put there in a Spotify app, not from the Card
                 self._lose(taken_over=True)
                 return
@@ -309,6 +310,7 @@ class ContextPlayback:
             return
         if now.status in STOPPED and self._is_near_end() and (not self._box_paused or self._ran_out_when_paused()):
             self.phase = Phase.DRAINING
+            self._is_through = True
         elif now.status == PLAYING and self._box_paused:
             self._soloist.pause()
 
@@ -328,6 +330,7 @@ class ContextPlayback:
     def _end(self) -> None:
         """Something else follows the last Track, which nobody is to hear."""
         log.info("the Context is over")
+        self._is_through = True
         self._early = b""
         self._place_next(None)
 
@@ -538,11 +541,6 @@ class ContextPlayback:
         """If the silence that was left out belonged to the Track. For the end: rather lose a bit of the last
         Track than hear Autoplay."""
         return self._left_ms() - _ms(self._left_out)
-
-
-def _same(context: str, other: str) -> bool:
-    """Whether two URIs mean the same Context; a playlist's may name its owner too."""
-    return context.split(":")[-2:] == other.split(":")[-2:]
 
 
 def _ms(bytes: int) -> int:

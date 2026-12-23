@@ -172,6 +172,12 @@ it. While Soloist has not said what follows the current Track, the bridge asks
 and waits; after 3 s it takes the Track for the last one, as Autoplay must never
 be heard.
 
+Soloist may have left the Context already when the box still hears the end of
+the last Track: for Autoplay, which it may report as a Context of its own. Then
+the bridge takes it back to the last Track first. This is no takeover, even if
+Soloist cannot go back: then the skip ends in a `lost` without a reason, and the
+box starts the Context anew where the skip went.
+
 If Soloist shows no effect for 3 s, the bridge tries once more. After another
 3 s it sends `lost`. It also answers a `skip` with `lost` if there is no Context
 to go on with. After `lost` the box does not send `skip`.

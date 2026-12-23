@@ -359,6 +359,17 @@ class End(ContextPlaybackTest):
         self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000])
         self.assertEqual(self.playback.phase, Phase.OVER)
 
+    def test_track_of_another_context_that_is_reported_before_the_context_is_the_end(self):
+        """No Track after the last one is claimed."""
+        self.play(position_ms=9000)
+        self.queue()
+        self.sound(900)
+        self.event("track_changed", item=item("x"))
+        self.state("playing", "x", context=OTHER)
+        self.sound(300)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000])
+        self.assertEqual((self.playback.phase, self.lost), (Phase.OVER, 0))
+
     def test_paused_just_before_the_end_goes_on_there(self):
         self.play(position_ms=9000)
         self.queue(("x", "autoplay"))

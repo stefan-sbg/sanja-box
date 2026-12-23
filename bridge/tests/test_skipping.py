@@ -284,6 +284,137 @@ class LastTrack(SkippingTest):
         self.assertEqual(self.out()[-1], Track(1, 700, 0))
 
 
+class Autoplay(SkippingTest):
+    """The box still hears the end of the last Track when Soloist has gone on."""
+
+    def goes_on(self, how: str) -> None:
+        """After the last Track, c."""
+        if how == "queue first":
+            self.queue(("y", "autoplay"), previous="c")
+            self.event("track_changed", item=item("x"))
+            self.state("playing", "x")
+        elif how == "another Context":
+            self.state("playing", "x", context=OTHER)
+        elif how == "another Context, unannounced":
+            self.queue(previous="b")
+            self.state("playing", "z", context=OTHER)
+        elif how == "Track first, then the Context":
+            self.queue(previous="b")
+            self.event("track_changed", item=item("z"))
+            self.state("playing", "z", context=OTHER)
+        elif how == "Context first, then the Track":
+            self.event("context_changed", context={"uri": OTHER})
+            self.state("playing", "x", context=OTHER)
+        elif how == "from the queue":
+            self.queue(("q", "queue"), previous="b")
+            self.event("track_changed", item=item("q"))
+            self.state("playing", "q")
+
+    WAYS = ("queue first", "another Context", "another Context, unannounced", "Track first, then the Context",
+            "Context first, then the Track", "from the queue")  # fmt: skip
+
+    def comes_back(self) -> None:
+        """What Soloist does for skip_prev at the start of a Track after the last one."""
+        self.event("track_changed", item=item("c"))
+        self.queue(*LAST, previous="ba")
+        self.state("buffering", "c")
+
+    def test_next_after_it_has_begun_stays_on_the_last_track(self):
+        for how in self.WAYS:
+            for end_heard in (False, True):
+                with self.subTest(how, end_heard=end_heard):
+                    self.setUp()
+                    self.at("c", 2, *LAST, position_ms=8700)
+                    self.goes_on(how)
+                    self.sound(400 if end_heard else 0)
+                    self.out()
+                    self.commands()
+                    self.playback.skip(NEXT, Place(2, 9500))
+                    self.assertEqual([(track.index, track.offset_ms) for track in self.out()], [(2, 9500)])
+                    self.sound(300)
+                    self.seeks()
+                    self.comes_back()
+                    self.seeks()
+                    self.assertEqual(self.commands()[:4], ["seek", "skip_prev", "seek"])
+                    self.assertEqual(self.soloist.seeks, [0, 9500])
+                    self.state("playing", "c", position_ms=9500)
+                    self.assertEqual(self.out(), [Track(2, 9500, 10_000)])
+                    self.assertEqual(self.lost, 0)
+
+    def test_prev_after_it_has_begun_goes_to_the_track_before(self):
+        for how in self.WAYS:
+            with self.subTest(how):
+                self.setUp()
+                self.at("c", 2, *LAST, position_ms=8900)
+                self.goes_on(how)
+                self.sound(300)
+                self.commands()
+                self.playback.skip(PREVIOUS, Place(2, 2000))
+                self.seeks()
+                self.comes_back()
+                self.assertEqual(self.commands(), ["seek", "skip_prev", "skip_prev"])
+                self.moves_to("b", ("c", "context"))
+                self.loads("b")
+                self.assertEqual(self.out()[-1], Track(1, 0, 10_000))
+                self.assertEqual(self.lost, 0)
+
+    def test_it_may_begin_during_the_skip(self):
+        for how in self.WAYS:
+            for step, goal in ((NEXT, Place(2, 9500)), (RESTART, Place(2)), (PREVIOUS, Place(1))):
+                with self.subTest(how, step=step):
+                    self.setUp()
+                    self.at("c", 2, *LAST, position_ms=8700)
+                    self.playback.skip(step, Place(2, 9500))
+                    self.goes_on(how)
+                    self.seeks()  # carried out in what follows, too late
+                    if step == NEXT:
+                        self.seeks()  # to its beginning
+                    self.comes_back()
+                    if step == NEXT:
+                        self.seeks()
+                    elif step == PREVIOUS:
+                        self.moves_to("b", ("c", "context"))
+                    self.loads("cb"[step == PREVIOUS], position_ms=goal.offset_ms)
+                    places = [(track.index, track.offset_ms) for track in self.out()]
+                    self.assertEqual(set(places), {(goal.index, goal.offset_ms)})
+                    self.assertEqual((self.lost, self.playback.phase), (0, Phase.PLAYING))
+
+    def test_soloist_that_cannot_go_back_is_a_plain_interruption_where_the_skip_went(self):
+        for how in self.WAYS:
+            for step, goal in ((NEXT, Place(2, 9500)), (PREVIOUS, Place(1))):
+                with self.subTest(how, step=step):
+                    self.setUp()
+                    self.at("c", 2, *LAST, position_ms=8700)
+                    self.goes_on(how)
+                    self.playback.skip(step, Place(2, 9500))
+                    for _ in range(2):
+                        self.seeks()  # but skip_prev shows no effect
+                        self.playback.skip_is_overdue()
+                    places = [(track.index, track.offset_ms) for track in self.out()]
+                    self.assertEqual(places, [(goal.index, goal.offset_ms)])
+                    self.assertEqual((self.lost, self.takeovers), (1, 0))
+
+    def test_same_track_in_another_context_is_not_the_way_back(self):
+        self.at("c", 2, *LAST, position_ms=8700)
+        self.goes_on("another Context")
+        self.playback.skip(NEXT, Place(2, 9500))
+        self.seeks()
+        self.state("playing", "c", context=OTHER)
+        self.sound(300)
+        self.playback.skip_is_overdue()
+        self.playback.skip_is_overdue()
+        self.assertEqual(self.out(), [Track(2, 9500, 0)])
+        self.assertEqual((self.lost, self.takeovers), (1, 0))
+
+    def test_another_device_is_a_takeover_all_the_same(self):
+        self.at("c", 2, *LAST, position_ms=8700)
+        self.playback.skip(PREVIOUS, Place(2, 2000))
+        self.goes_on("another Context")
+        self.state("playing", "x", context=OTHER, active=False)
+        self.out()
+        self.assertEqual(self.takeovers, 1)
+
+
 class NotCarriedOut(SkippingTest):
     def test_skip_without_any_report_is_tried_again_and_then_given_up(self):
         self.at("a", 0, ("b", "context"))
@@ -294,6 +425,17 @@ class NotCarriedOut(SkippingTest):
         self.assertEqual(self.playback.phase, Phase.LOST)
         self.assertEqual(self.lost, 0)
         self.assertEqual(self.out(), [Track(1, 0, 0)])  # the box knows the Track first
+        self.assertEqual(self.lost, 1)
+
+    def test_prev_without_any_effect_is_given_up_too(self):
+        self.at("b", 1, ("c", "context"))
+        self.playback.skip(PREVIOUS, Place(1, 700))
+        self.seeks()
+        self.playback.skip_is_overdue()
+        self.seeks()  # done again before the second attempt, which is no progress
+        self.assertEqual(self.commands(), ["seek", "skip_prev", "seek", "skip_prev"])
+        self.playback.skip_is_overdue()
+        self.assertEqual(self.out(), [Track(0, 0, 0)])
         self.assertEqual(self.lost, 1)
 
     def test_skip_that_is_carried_out_twice_in_the_end_is_corrected(self):

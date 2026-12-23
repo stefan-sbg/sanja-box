@@ -311,6 +311,19 @@ class Skipping(ContextTest):
         self.assertEqual({index for index, _ in tracks}, {1})
         self.assertEqual({uri for uri, *_ in heard}, {"spotify:track:album1"})
 
+    async def test_skips_after_soloist_has_gone_on_to_autoplay_stay_in_the_context(self):
+        """The box still hears the last Track then."""
+        for is_a_context in (False, True):
+            for to, index in (("next", 2), ("previous", 1)):
+                with self.subTest(is_a_context=is_a_context, to=to):
+                    await self.start(Behaviour(loading_s=0.05, autoplay_is_a_context=is_a_context), song_ms=1500)
+                    await self.play(index=2)
+                    await self.box.hear()
+                    self.skip(2, to, (2, 700))
+                    tracks, heard = await self.hear_stream(2, SECOND // 2)
+                    self.assertEqual({index for index, _ in tracks}, {index})
+                    self.assertEqual({uri for uri, *_ in heard}, {f"spotify:track:album{index}"})
+
     async def test_skip_during_a_pause_plays(self):
         await self.start()
         await self.play()

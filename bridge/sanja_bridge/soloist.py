@@ -77,6 +77,10 @@ class Reported:
                 _get(entry, str, "", "item", "uri"): source for entry, source in zip(entries, self.upcoming)
             }
 
+    def is_in(self, context: str) -> bool:
+        """Whether it plays this Context; a playlist's URI may name its owner too."""
+        return self.context.split(":")[-2:] == context.split(":")[-2:]
+
     @property
     def item_source(self) -> str:
         """Where the current Track is from, as the queue had it; empty if unknown."""
