@@ -6,6 +6,7 @@ import ipaddress
 import logging
 import math
 import os
+import re
 import socket
 import time
 from collections.abc import Callable
@@ -13,10 +14,14 @@ from dataclasses import dataclass
 
 from . import link
 from .attempts import Attempts
+from .context_playback import Start
+from .context_sound import ContextSound
 from .pace import Pace
 from .playing import Playing
 from .reports import Reports
+from .soloist import Soloist
 from .sound import SoundSource, Stream
+from .sound_pipe import SoundPipe
 from .tone import tone
 
 log = logging.getLogger(__name__)
@@ -25,6 +30,8 @@ log = logging.getLogger(__name__)
 # to wait until the old one has gone through. About 0.4 s, far more than the
 # box's TCP window.
 SEND_BUFFER_BYTES = 64 * 1024
+
+CONTEXT_URI = re.compile(r"spotify:(playlist|album|show):[A-Za-z0-9]{22}")
 
 
 @dataclass(frozen=True)
@@ -49,6 +56,15 @@ def is_home_address(address: str) -> bool:
     return ip.is_private or ip.is_link_local or ip.is_loopback
 
 
+def _start_of(message: dict) -> Start:
+    context, index, offset_ms = (message.get(name) for name in ("context", "index", "offsetMs"))
+    if not isinstance(context, str) or not CONTEXT_URI.fullmatch(context):
+        raise link.LinkError("no Spotify Context to play")
+    if not all(type(number) is int and number >= 0 for number in (index, offset_ms)):
+        raise link.LinkError("no Position to play from")
+    return Start(context, index, offset_ms)
+
+
 class Service:
     """Serves exactly one box: a new authenticated connection replaces the old one."""
 
@@ -59,7 +75,10 @@ class Service:
         clock: Callable[[], float] = time.monotonic,
         tone: Callable[[], SoundSource] = tone,
         pace: Pace = Pace(),
+        soloist: Soloist | None = None,
+        pipe: SoundPipe | None = None,
     ):
+        """Without Soloist and the pipe with its sound there is only the test tone."""
         self._code = code
         self._limits = limits
         self._clock = clock
@@ -72,9 +91,16 @@ class Service:
         self._tone = tone
         self._pace = pace
         self._stream: Stream | None = None  # the box's latest; it may have ended
+        self._context: ContextSound | None = None  # what the stream carries, unless it is the tone
+        self._soloist = soloist
+        self._pipe = pipe
+        self._running: list[asyncio.Task] = []
         self._reports = Reports()
 
     async def start(self, host: str, port: int) -> None:
+        if self._soloist and self._pipe:
+            self._soloist.on_report = self._soloist_reported
+            self._running = [asyncio.create_task(self._pipe.keep_open()), asyncio.create_task(self._soloist.run())]
         self._server = await asyncio.start_server(self._serve, host, port)
 
     @property
@@ -83,6 +109,9 @@ class Service:
 
     async def stop(self) -> None:
         self._server.close()
+        for task in self._running:
+            task.cancel()
+        await asyncio.gather(*self._running, return_exceptions=True)
         for writer in [*self._waiting, self._box]:
             if writer:
                 writer.transport.abort()
@@ -91,6 +120,13 @@ class Service:
         """Whether the bridge is logged in to the Child's Spotify Account."""
         self._spotify_logged_in = logged_in
         self._send_spotify_state()
+
+    def _soloist_reported(self, event: str) -> None:
+        logged_in = self._soloist.reported.logged_in
+        if logged_in != self._spotify_logged_in:
+            self.set_spotify_logged_in(logged_in)
+        if self._context:
+            self._context.reported(event)
 
     def set_soloist_days_left(self, days: int | None) -> None:
         """Until the installed build of Soloist expires: 0 once it has, None if unknown."""
@@ -186,23 +222,49 @@ class Service:
     def _handle(self, message: dict, number: int, writer: asyncio.StreamWriter) -> None:
         match message.get("type"):
             case "tone":
+                self._make_way(number)
                 self._start_stream(number, self._tone(), writer)
+            case "play":
+                self._play_context(message, number, writer)
+            case "pause" if self._context and self._stream.number == number:
+                self._context.pause()
+            case "resume" if self._context and self._stream.number == number:
+                self._context.resume()
             case "stop":
                 if self._stream and self._stream.number == number:
+                    if self._context:
+                        self._context.close()
                     self._stream.stop()
             case "stats":
                 self._reports.log(message)
 
-    def _start_stream(self, number: int, source: SoundSource, writer: asyncio.StreamWriter) -> None:
+    def _play_context(self, message: dict, number: int, writer: asyncio.StreamWriter) -> None:
+        start = _start_of(message)
+        if not self._soloist or not self._pipe:
+            log.error("the box wants a Spotify Context, but the service runs without Soloist")
+            return
+        self._make_way(number)
+        self._context = ContextSound(
+            start, self._soloist, self._pipe, lambda: self._send_control({"type": "lost"}, number)
+        )
+        self._start_stream(number, self._context.sound(), writer)
+
+    def _make_way(self, number: int) -> None:
+        """Ends the stream so far, for a new one with this number."""
         if number <= (self._stream.number if self._stream else 0):
             raise link.LinkError(f"stream number {number} is not a new one")
         self._stop_stream()
+
+    def _start_stream(self, number: int, source: SoundSource, writer: asyncio.StreamWriter) -> None:
         self._stream = Stream(number, source, writer, self._pace.restarted(), self.playing.sound_sent)
 
     def _stop_stream(self) -> None:
         if self._stream:
             self._stream.stop()
+        if self._context:
+            self._context.close()
         self._stream = None
+        self._context = None
 
     async def _send_heartbeats(self, writer: asyncio.StreamWriter) -> None:
         while True:
@@ -215,6 +277,6 @@ class Service:
             message["soloistDaysLeft"] = self._soloist_days_left
         self._send_control(message)
 
-    def _send_control(self, message: dict) -> None:
+    def _send_control(self, message: dict, stream: int = 0) -> None:
         if self._box:
-            self._box.write(link.control(message))
+            self._box.write(link.control(message, stream))

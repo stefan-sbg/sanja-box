@@ -62,7 +62,7 @@ private:
     void answerChallenge(const std::string& payload);
     void checkWelcome(const std::string& payload);
     void refused(const std::string& payload);
-    void control(const std::string& payload);
+    void control(std::uint32_t stream, const std::string& payload);
     void marker(std::uint32_t stream, const std::string& payload);
     void put(std::uint8_t type, const std::string& payload);
 

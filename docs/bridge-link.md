@@ -92,6 +92,9 @@ and blocking heartbeats and control messages behind it.
 | --- | --- | --- |
 | `spotify` | bridge | `loggedIn` (boolean): whether the bridge is logged in to the Child's Spotify Account; `soloistDaysLeft` (whole number, optional): days until its build of Soloist expires, 0 once it has, missing while unknown. Sent right after WELCOME and on every change. |
 | `tone` | box | Starts a stream with the bridge's test tone: 30 Tracks of a minute, then the end. |
+| `play` | box | Starts a stream with a Spotify Context: `context` (its URI), `index` (the Track to start with, 0 = first) and `offsetMs`, see [Contexts](#contexts). |
+| `pause`, `resume` | box | The box is paused, or goes on, in this stream. |
+| `lost` | bridge | The bridge cannot go on with this stream, see [Contexts](#contexts). |
 | `stop` | box | The box wants nothing more of this stream. |
 | `stats` | box | How playback goes, for the bridge's log, see [Reports](#reports). |
 
@@ -105,6 +108,30 @@ replaces the one before. The box throws away sound and markers with another
 number than the current one, so nothing of the old stream is heard however much
 of it is still under way. A stream ends with its connection; the box asks anew
 on the next one.
+
+### Contexts
+
+For a Spotify Card the box first sends `play` and CREDIT and then starts the
+Context on Soloist through Spotify's Web API, so the bridge knows what to
+expect. It sends sound only once Soloist reports after the `play` that it plays
+this Context; whatever Soloist played before is paused and never sent. If the
+Web API refuses, the box sends `stop`.
+
+`index` is the box's: Soloist does not say which Track of a Context it plays, so
+the bridge counts Track changes from there. Offset and duration are Soloist's.
+If Soloist starts well before `offsetMs`, Spotify has ignored where to start
+(its Web API only promises that for albums and playlists). The Context is
+sent all the same, but without `track` markers, so the box keeps its Position.
+
+With `pause` the bridge pauses Soloist; sound that Soloist had delivered by then
+still belongs to the stream and is sent when there is credit. `resume` goes on
+from exactly there. The end comes after the last Track, also if Autoplay
+follows, of which nothing is sent.
+
+`lost` says that Soloist plays something else, that another device plays, or
+that Soloist was restarted or logged out, also while paused. The box plays what
+it has and asks for nothing more in this stream: only a new `play`, with a new
+start through the Web API, brings more.
 
 ### Credit
 
@@ -126,7 +153,7 @@ sound before them has been heard.
 
 | `type` | Fields |
 | --- | --- |
-| `track` | `index` (0 = first in the Content), `offsetMs` and `durationMs` (both 0 if missing): the sound from here on belongs to this Track, from this offset. Every stream starts with one. |
+| `track` | `index` (0 = first in the Content), `offsetMs` and `durationMs` (both 0 if missing): the sound from here on belongs to this Track, from this offset. A stream starts with one, unless the Track is not known (see [Contexts](#contexts)). |
 | `end` | The Content is over; nothing follows. |
 
 Unknown types are ignored; markers that are not JSON, or lack a number, close

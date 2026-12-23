@@ -53,7 +53,7 @@ public:
     // Spotify app calls it). Also announces the receiver over mDNS.
     std::vector<httpd_uri_t> zeroconfHandlers();
 
-    void startingContext(const sanja::SpotifyStart& start) override;
+    bool startingContext(const sanja::SpotifyStart& start) override;
 
     // Always worth trying: the Web API adapter waits for it to log in.
     bool isReady() const override { return true; }

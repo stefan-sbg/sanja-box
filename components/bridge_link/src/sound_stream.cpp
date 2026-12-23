@@ -11,6 +11,7 @@ constexpr std::uint64_t kStartFrames = SoundStream::kSampleRate / 2;
 // About 93 ms: often enough to keep the buffer full, rarely enough to not
 // load the Wi-Fi with small packets.
 constexpr std::uint64_t kCreditStep = 4096;
+constexpr std::uint64_t kProgressFrames = SoundStream::kSampleRate / 2;
 constexpr std::uint32_t kReportEveryMs = 10000;
 constexpr std::size_t kMaxMarkers = 64;  // within the buffer's two seconds
 
@@ -25,6 +26,12 @@ std::uint32_t msOf(std::uint64_t frames) {
 }
 
 }  // namespace
+
+std::string playRequest(const std::string& contextUri, std::uint32_t trackIndex, std::uint32_t offsetMs) {
+    // The core only knows URIs of letters, digits and colons.
+    return R"({"type":"play","context":")" + contextUri + R"(","index":)" + std::to_string(trackIndex) +
+           R"(,"offsetMs":)" + std::to_string(offsetMs) + "}";
+}
 
 std::uint32_t SoundStream::start(const std::string& request, std::uint32_t nowMs) {
     endDropout(nowMs);
@@ -45,7 +52,7 @@ void SoundStream::stop(std::uint32_t nowMs) {
 void SoundStream::discard() {
     number_ = 0;
     fed_ = false;
-    granted_ = received_ = read_ = heard_ = 0;
+    granted_ = received_ = read_ = heard_ = progressAt_ = 0;
     endAt_.reset();
     markers_.clear();
     track_.reset();
@@ -79,6 +86,12 @@ bool SoundStream::marker(std::uint32_t stream, const SoundMarker& marker) {
     if (marker.end) endAt_ = received_;
     markers_.push_back(Placed{received_, marker});
     return true;
+}
+
+void SoundStream::lost(std::uint32_t stream) {
+    if (stream != number_ || !fed_) return;
+    fed_ = false;
+    requests_.clear();
 }
 
 std::size_t SoundStream::read(std::int16_t* pcm, std::size_t maxFrames, std::size_t inOutput, std::uint32_t nowMs) {
@@ -118,9 +131,16 @@ void SoundStream::heard(std::size_t inOutput) {
 }
 
 void SoundStream::pause(std::uint32_t nowMs) {
-    if (number_ == 0) return;
+    if (number_ == 0 || paused_) return;
     endDropout(nowMs);
     paused_ = true;
+    if (fed_) requests_.push_back(LinkFrame{kLinkControl, number_, R"({"type":"pause"})"});
+}
+
+void SoundStream::resume() {
+    if (!paused_) return;
+    paused_ = false;
+    if (fed_) requests_.push_back(LinkFrame{kLinkControl, number_, R"({"type":"resume"})"});
 }
 
 void SoundStream::silenced(std::size_t inOutput) {
@@ -143,6 +163,7 @@ std::optional<SoundMarker> SoundStream::nextHeard() {
     if (heard_ < next.at || (heard_ == next.at && next.at != endAt_)) return std::nullopt;
     markers_.pop_front();
     if (!next.marker.end) track_ = next;
+    progressAt_ = next.at;
     return next.marker;
 }
 
@@ -151,6 +172,12 @@ std::optional<SoundTrack> SoundStream::heardTrack() const {
     SoundTrack track = track_->marker.track;
     track.offsetMs += msOf(heard_ - track_->at);
     return track;
+}
+
+std::optional<SoundTrack> SoundStream::nextProgress() {
+    if (!track_ || heard_ < progressAt_ + kProgressFrames) return std::nullopt;
+    progressAt_ = heard_;
+    return heardTrack();
 }
 
 bool SoundStream::isPlaying() const {

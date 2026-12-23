@@ -90,7 +90,7 @@ std::string BoxLink::takeOutput() {
 void BoxLink::handle(const LinkFrame& frame) {
     if (open_) {
         if (frame.type == kLinkControl) {
-            control(frame.payload);
+            control(frame.stream, frame.payload);
         } else if (frame.type == kLinkSound && sound_ != nullptr) {
             const auto* data = reinterpret_cast<const std::uint8_t*>(frame.payload.data());
             if (!sound_->sound(frame.stream, data, frame.payload.size())) end_ = LinkEnd::Lost;
@@ -151,13 +151,15 @@ void BoxLink::refused(const std::string& payload) {
     }
 }
 
-void BoxLink::control(const std::string& payload) {
+void BoxLink::control(std::uint32_t stream, const std::string& payload) {
     const Json message = parse(payload);
     if (!message) {
         end_ = LinkEnd::Lost;
         return;
     }
-    if (typeOf(message) != "spotify") return;
+    const std::string type = typeOf(message);
+    if (type == "lost" && sound_ != nullptr) sound_->lost(stream);
+    if (type != "spotify") return;
     const cJSON* loggedIn = cJSON_GetObjectItemCaseSensitive(message.get(), "loggedIn");
     if (cJSON_IsBool(loggedIn)) spotifyLoggedIn_ = cJSON_IsTrue(loggedIn);
     // Every message says all there is to know, so a missing number is unknown.

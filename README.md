@@ -55,7 +55,7 @@ playlist, album or show on the box itself (see [Spotify Cards](#spotify-cards)).
 | `components/box_core/include/box_core/firmware_update.hpp` | **Firmware update**: streams an uploaded image into the inactive OTA slot (`FirmwareUpdate`) and decides whether a new image stays (`BootConfirmation`). Apart from the Box Core, so an upload never holds up playback. |
 | `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Parent Accounts, Wi-Fi, Cards, settings, status, SD Folders) and the firmware update. No ESP-IDF dependencies. |
 | `components/bridge_link/` | **Bridge link**: the box's end of the link to the Spotify Bridge ([format](docs/bridge-link.md)): frames, handshake, heartbeats, when to try again, and the buffer for the sound (`SoundStream`). No ESP-IDF dependencies. |
-| `bridge/` | **Spotify Bridge service** (Python, standard library only) and its tests with a simulated box, and the installation on a Raspberry Pi (`install.sh`, `system/`, tested by `install_test/`), see [Spotify Bridge](#spotify-bridge). |
+| `bridge/` | **Spotify Bridge service** (Python with the package websockets) and its tests with a simulated box and a simulated Soloist, and the installation on a Raspberry Pi (`install.sh`, `system/`, tested by `install_test/`), see [Spotify Bridge](#spotify-bridge). |
 | `components/web_app/` | The built Web App (`webapp/dist`), embedded in the app image, with a table from URL path to gzipped file. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
 | `api/bridge-link.json` | Test vectors of the bridge link, checked by the host tests and the bridge service's tests. |
@@ -94,8 +94,18 @@ box's end of the link to the Spotify Bridge.
 scripts/test-bridge.sh
 ```
 
-Runs the Spotify Bridge's service against a simulated box. Needs only
-Python 3.12 or newer.
+Runs the Spotify Bridge's service against a simulated box and a simulated
+Soloist. Needs Python 3.12 or newer with the package websockets
+(`python3-websockets` in Debian); without it, the script puts one into
+`build-bridge-venv/`.
+
+```sh
+scripts/test-bridge-chain.sh
+```
+
+Plays Contexts from the simulated Soloist through real PulseAudio, the bridge
+service and the box's own link and buffer code, and compares what is heard
+sample by sample (needs Docker; not in CI).
 
 ```sh
 bridge/test1/run-tests.sh
@@ -152,7 +162,7 @@ defaults up.
 | --- | --- | --- | --- |
 | `mp3` (default) | none, SD Folders only ([ADR 0004](docs/adr/0004-spotify-off-by-default.md)) | | about 1.2 MB |
 | `cspot` | on the box itself through cspot | the cspot submodule and the receiver's client secret ([ADR 0003](docs/adr/0003-spotify-receiver-client-secret.md)) | about 1.9 MB |
-| `bridge` | through the Spotify Bridge ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)); not finished: Spotify Cards flash red | | about 1.4 MB |
+| `bridge` | through the Spotify Bridge ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)); not finished: Spotify Cards play and pause, but Next/Previous and recovery from faults are missing | | about 1.4 MB |
 | `bridge-tone` | as `bridge`, but it only plays a test tone, see [Testing the Wi-Fi](#testing-the-wi-fi) | | about 1.4 MB |
 
 ```sh
@@ -415,8 +425,9 @@ four levels below the root, e.g. `/Bobo` or `/Hörspiele/Sams`.
 
 Only in the build variants with Spotify. In the MP3-only one, a Card cannot be
 assigned a Spotify Context; Spotify Cards from an import are kept and flash
-red. What follows describes the cspot variant; in the bridge variant Spotify
-Cards can be assigned but flash red until the Spotify Bridge is supported.
+red. How it works, further down, describes the cspot variant; for the other one
+see [Spotify Bridge](#spotify-bridge). There Next and Previous do nothing yet,
+and the box does not notice yet that another device has started playing.
 
 A Card plays a Spotify playlist, album or show (a Spotify Context) on the box
 itself, with the Child's Spotify Account (Premium). In the Web App, pick
@@ -461,8 +472,9 @@ episode order of shows, and that cspot reports a takeover by another device
 
 Only in the `bridge` build variant, and not finished
 ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)): the box
-and the bridge pair and stay connected, but the only sound so far is a test
-tone.
+and the bridge pair and stay connected, and Spotify Cards play. Next/Previous
+and going on after a fault are still missing. There is also a
+test tone.
 
 ### Installing the bridge
 
@@ -532,6 +544,11 @@ it in the home network (`avahi-daemon` and `avahi-utils`):
 cd bridge
 python3 -m sanja_bridge serve
 ```
+
+Like this it only has the test tone. For Spotify it also needs the package
+websockets, Soloist's WebSocket API and the pipe that PulseAudio puts Soloist's
+sound into (`bridge/system/bridge.pa`): `--soloist-api ws://127.0.0.1:24726
+--sound PIPE`.
 
 The first start makes up the Pairing Code and shows it if it runs in a
 terminal; `python3 -m sanja_bridge code` shows it again. A Parent enters it in

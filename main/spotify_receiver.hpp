@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "box_core/ports.hpp"
 
 // What the firmware's Spotify receivers have in common beyond the core's
@@ -12,8 +14,12 @@ public:
     // the Web API adapter finds it by this name.
     static constexpr const char* kDeviceName = "Sanja Box";
 
+    // The core asked the Web API for this start; stop() calls it off again.
+    virtual void startRequested(std::uint32_t playId) { (void)playId; }
+
     // The Web API is about to start this Context on the receiver. Called
     // from the Web API task right before the request to Spotify, and not
-    // when the start fails earlier (no token, receiver not found).
-    virtual void startingContext(const sanja::SpotifyStart& start) = 0;
+    // when the start fails earlier (no token, receiver not found). False:
+    // the start is no longer wanted.
+    virtual bool startingContext(const sanja::SpotifyStart& start) = 0;
 };

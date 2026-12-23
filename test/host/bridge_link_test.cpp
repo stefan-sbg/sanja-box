@@ -373,6 +373,47 @@ TEST_F(SoundOverTheLink, StreamIsAskedForPlayedReportedAndStopped) {
     EXPECT_TRUE(link.isOpen());
 }
 
+TEST_F(SoundOverTheLink, ContextIsAskedForPausedAndResumed) {
+    sound.start(playRequest("spotify:album:4aawyAB9vmqN3uQ7FjRGTy", 4, 30000), now);
+    EXPECT_EQ(sent(), text(messages, "play") + text(messages, "credit"));
+
+    sound.pause(now);
+    EXPECT_EQ(sent(), text(messages, "pause"));
+    sound.pause(now);
+    EXPECT_EQ(sent(), "");  // paused already
+
+    sound.resume();
+    EXPECT_EQ(sent(), text(messages, "resume"));
+    sound.resume();
+    EXPECT_EQ(sent(), "");
+}
+
+TEST_F(SoundOverTheLink, ContextThatIsLostWhilePausedIsNotAskedForAnyMore) {
+    const auto lost = [this](std::uint32_t stream) {
+        receive(link, hexOf(encodeLinkFrame(LinkFrame{kLinkControl, stream, R"({"type":"lost"})"})));
+    };
+    sound.start("{}", now);
+    sound.stop(now);
+    sound.start("{}", now);
+    sent();
+    receiveSound(2, 100);
+    lost(1);  // about the stream before
+    EXPECT_TRUE(sound.isPlaying());
+
+    sound.pause(now);
+    sent();
+    lost(2);
+    sound.resume();
+    EXPECT_EQ(sent(), "");
+    EXPECT_TRUE(sound.isPlaying());  // what is there already
+    EXPECT_TRUE(link.isOpen());
+
+    sound.start("{}", now);
+    EXPECT_NE(sent(), "");
+    lost(3);
+    EXPECT_FALSE(sound.isPlaying());
+}
+
 TEST_F(SoundOverTheLink, EndArrivesInLineWithTheSound) {
     sound.start("{}", now);
     sent();

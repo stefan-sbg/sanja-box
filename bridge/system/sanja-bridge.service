@@ -7,6 +7,8 @@ After=avahi-daemon.service sanja-pulseaudio.service
 StartLimitIntervalSec=0
 
 [Service]
+# Ready once it reads the pipe: only then may Soloist start.
+Type=notify
 User=sanja-bridge
 Group=sanja-bridge
 StateDirectory=sanja-bridge
@@ -16,8 +18,9 @@ RuntimeDirectory=sanja-bridge-service
 RuntimeDirectoryMode=0700
 WorkingDirectory=/opt/sanja-bridge/service
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 -m sanja_bridge serve --soloist /opt/sanja-bridge/soloist \
-    --playing-socket %t/sanja-bridge-service/playing
+ExecStart=/usr/bin/python3 -m sanja_bridge serve \
+    --soloist-api ws://127.0.0.1:24726 --sound %t/sanja-bridge/soloist.pcm \
+    --soloist /opt/sanja-bridge/soloist --playing-socket %t/sanja-bridge-service/playing
 Restart=always
 RestartSec=5
 

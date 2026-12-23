@@ -5,6 +5,7 @@ build-bridge/
 build-bridge-tone/
 build-host/
 build-pydeps/
+build-bridge-venv/
 managed_components/
 sdkconfig
 sdkconfig.old

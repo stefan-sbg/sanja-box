@@ -107,6 +107,46 @@ protected:
     }
 };
 
+// --- Progress ---
+
+TEST_F(BridgeSoundStream, ProgressIsReportedEveryHalfSecondHeard) {
+    start();
+    ASSERT_TRUE(track(4, 30000));
+    send(3 * kHalfASecond);
+    play(kHalfASecond);
+    play(1, kInDma);
+    stream.nextHeard();
+    EXPECT_FALSE(stream.nextProgress());  // taken, but not heard yet
+
+    play(1, 1);
+    const auto progress = stream.nextProgress();
+    ASSERT_TRUE(progress);
+    EXPECT_EQ(progress->index, 4u);
+    EXPECT_EQ(progress->offsetMs, 30500u);
+    EXPECT_EQ(progress->durationMs, 60000u);
+    EXPECT_FALSE(stream.nextProgress());  // once
+
+    play(kHalfASecond, 0);
+    play(1, 0);
+    EXPECT_EQ(stream.nextProgress()->offsetMs, 31000u);
+}
+
+TEST_F(BridgeSoundStream, ProgressCountsFromTheTrackThatIsHeard) {
+    start();
+    ASSERT_TRUE(track(0));
+    send(1000);
+    ASSERT_TRUE(track(1));
+    send(2 * kHalfASecond);
+    play(1000 + kHalfASecond - 100);
+    play(1);
+    while (stream.nextHeard()) {
+    }
+    EXPECT_FALSE(stream.nextProgress());  // the change itself has just told where playback is
+    play(200);
+    play(1);
+    EXPECT_EQ(stream.nextProgress()->index, 1u);
+}
+
 // --- Streams ---
 
 TEST_F(BridgeSoundStream, PlaysWhatTheBridgeSendsOnceHalfASecondIsBuffered) {

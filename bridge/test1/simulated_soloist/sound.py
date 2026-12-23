@@ -1,7 +1,9 @@
 """Where the simulated Soloist's sound goes. Whoever takes it sets the pace.
 
 A sink has write(frames, silent), flush() and close(); all three may block and
-are called from one worker thread.
+are called from one worker thread. It may have pause(), which is called from
+elsewhere: it keeps what is not played yet until the next write() and lets a
+write() that waits return.
 """
 
 import array
