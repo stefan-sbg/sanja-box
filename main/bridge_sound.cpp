@@ -2,7 +2,8 @@
 
 #include <esp_heap_caps.h>
 #include <esp_log.h>
-#include <esp_timer.h>
+
+#include "clock.hpp"
 
 namespace {
 
@@ -13,8 +14,6 @@ constexpr const char* kTag = "bridge_sound";
 constexpr std::size_t kBufferFrames = sanja::SoundStream::kSampleRate * 9 / 4;
 constexpr TickType_t kIdleWait = pdMS_TO_TICKS(200);
 constexpr TickType_t kPlayingWait = pdMS_TO_TICKS(10);  // the output holds 93 ms
-
-std::uint32_t nowMs() { return static_cast<std::uint32_t>(esp_timer_get_time() / 1000); }
 
 }  // namespace
 
