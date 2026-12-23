@@ -1,0 +1,50 @@
+# Connects Soloist to the Child's Spotify Account; run by "sanja-bridge spotify".
+#
+# Soloist may stay invisible in the Spotify app while another program holds the
+# mDNS port (UDP 5353, spotify/soloist#1). So Avahi has to stop, and the bridge
+# service too, because its announcement would start Avahi again. However this
+# ends, systemd starts everything again.
+[Unit]
+Description=Connecting Soloist to Spotify (Spotify Bridge)
+Requires=sanja-pulseaudio.service
+Conflicts=avahi-daemon.socket avahi-daemon.service sanja-bridge.service sanja-soloist.service
+After=avahi-daemon.socket avahi-daemon.service sanja-bridge.service sanja-soloist.service
+After=sanja-pulseaudio.service
+OnSuccess=sanja-bridge.target
+OnFailure=sanja-bridge.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+TimeoutStartSec=10min
+User=sanja-bridge
+Group=sanja-bridge
+StateDirectory=sanja-bridge/soloist
+StateDirectoryMode=0700
+RuntimeDirectory=sanja-soloist
+RuntimeDirectoryMode=0700
+Environment=HOME=%S/sanja-bridge/soloist
+Environment=PULSE_SERVER=unix:%t/sanja-bridge/native PULSE_SINK=soloist
+# Soloist prefers PipeWire; it finds none here.
+Environment=PIPEWIRE_RUNTIME_DIR=%t/sanja-bridge
+ExecStart=/opt/sanja-bridge/soloist/current/soloist --device-name "Sanja Box" --pair \
+    --data-dir %S/sanja-bridge/soloist --cache-dir %t/sanja-soloist --cache-size 100
+ExecStartPost=/usr/bin/touch %S/sanja-bridge/soloist/spotify-connected
+
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

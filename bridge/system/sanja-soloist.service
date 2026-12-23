@@ -1,0 +1,53 @@
+# Spotify's Soloist. The box sets the volume, so Soloist stays at full volume;
+# its API has no authentication and must stay on the loopback address.
+[Unit]
+Description=Soloist (Spotify Bridge)
+PartOf=sanja-bridge.target
+# Restarts with PulseAudio, whose pipe is a new one then.
+Requires=sanja-pulseaudio.service
+Wants=network-online.target
+After=sanja-pulseaudio.service sanja-bridge.service network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=sanja-bridge
+Group=sanja-bridge
+StateDirectory=sanja-bridge/soloist
+StateDirectoryMode=0700
+# In memory: what Spotify sends is not stored.
+RuntimeDirectory=sanja-soloist
+RuntimeDirectoryMode=0700
+Environment=HOME=%S/sanja-bridge/soloist
+Environment=PULSE_SERVER=unix:%t/sanja-bridge/native PULSE_SINK=soloist
+# Soloist prefers PipeWire; it finds none here.
+Environment=PIPEWIRE_RUNTIME_DIR=%t/sanja-bridge
+ExecStart=/opt/sanja-bridge/soloist/current/soloist --device-name "Sanja Box" \
+    --initial-volume 100 --volume-passthrough --ws 127.0.0.1:24726 \
+    --data-dir %S/sanja-bridge/soloist --cache-dir %t/sanja-soloist --cache-size 100
+Restart=always
+RestartSec=5
+# Less and less often while it keeps failing, for example without internet. Not
+# much longer, though: systemd also counts crashes that are months apart.
+RestartSteps=5
+RestartMaxDelaySec=1min
+# The build has expired: only a newer one helps.
+RestartPreventExitStatus=10
+
+# Without a system call filter: nobody outside Spotify knows what it needs.
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

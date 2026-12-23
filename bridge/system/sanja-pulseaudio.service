@@ -1,0 +1,40 @@
+# The sound output for Soloist: a pipe that the bridge service reads, so that
+# the box sets the pace. Nothing else uses this PulseAudio.
+[Unit]
+Description=Sound output for Soloist (Spotify Bridge)
+PartOf=sanja-bridge.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=sanja-bridge
+Group=sanja-bridge
+RuntimeDirectory=sanja-bridge
+RuntimeDirectoryMode=0700
+Environment=HOME=%t/sanja-bridge XDG_RUNTIME_DIR=%t/sanja-bridge
+Environment=PULSE_RUNTIME_PATH=%t/sanja-bridge PULSE_STATE_PATH=%t/sanja-bridge
+ExecStart=/usr/bin/pulseaudio --daemonize=no -n --exit-idle-time=-1 --file=/opt/sanja-bridge/bridge.pa
+Restart=always
+RestartSec=2
+
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ProtectProc=invisible
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_UNIX

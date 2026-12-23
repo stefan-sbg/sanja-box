@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# The Parent's command for the Spotify Bridge, installed by bridge/install.sh.
+set -euo pipefail
+
+APP=/opt/sanja-bridge
+STATE=/var/lib/sanja-bridge
+SOLOIST=$APP/soloist/current/soloist
+UNITS=(sanja-pulseaudio.service sanja-bridge.service sanja-soloist.service)
+
+usage() {
+    cat <<'TEXT'
+Spotify Bridge der Sanja Box
+
+  sudo sanja-bridge status      zeigt, ob alles läuft
+  sudo sanja-bridge code        zeigt den Pairing-Code für die Web App
+  sudo sanja-bridge spotify     verbindet die Bridge mit dem Spotify-Konto des Kindes
+  sudo sanja-bridge key         speichert einen neuen Soloist-API-Schlüssel
+  sudo sanja-bridge uninstall   entfernt die Bridge
+TEXT
+}
+
+fail() {
+    echo "$*" >&2
+    exit 1
+}
+
+as_service() {
+    (cd "$APP/service" && umask 077 && exec runuser -u sanja-bridge -- \
+        env -i PATH=/usr/bin:/bin HOME="$STATE" PYTHONDONTWRITEBYTECODE=1 "$@")
+}
+
+show_code() {
+    local code
+    code=$(as_service python3 -m sanja_bridge --state-dir "$STATE" code) || exit 1
+    echo "Pairing-Code: $code"
+    echo "Gebt ihn in der Web App unter Einstellungen → Spotify ein."
+}
+
+wait_until_running() {
+    local unit
+    for unit in "${UNITS[@]}"; do
+        for _ in {1..20}; do
+            systemctl -q is-active "$unit" && continue 2
+            sleep 0.5
+        done
+        return 1
+    done
+}
+
+status() {
+    local unit name bad=0
+    if [[ -e $APP/soloist/TEST-STAND-IN ]]; then
+        echo "ACHTUNG: TESTINSTALLATION, KEIN ECHTES SOLOIST"
+    fi
+    for unit in "${UNITS[@]}" avahi-daemon.service; do
+        case $unit in
+            sanja-pulseaudio.service) name="Tonausgabe" ;;
+            sanja-bridge.service) name="Bridge-Dienst" ;;
+            sanja-soloist.service) name="Soloist" ;;
+            *) name="Suche im Heimnetz" ;;
+        esac
+        if systemctl -q is-active "$unit"; then
+            echo "$name: läuft"
+        else
+            echo "$name: läuft NICHT"
+            bad=1
+        fi
+    done
+    if [[ $(systemctl show -P ExecMainStatus sanja-soloist.service) == 10 ]]; then
+        echo "Soloist ist abgelaufen. Startet das Installationsskript noch einmal, es holt die neue Version."
+    fi
+    echo "Version von Soloist: $(head -n 1 "$APP/soloist/current/VERSION" 2>/dev/null || echo unbekannt)"
+    if ((bad)); then
+        echo "Meldungen zeigt: sudo journalctl -n 50 -u 'sanja-*'"
+    fi
+    return "$bad"
+}
+
+save_key() {
+    local key running=0
+    [[ -t 0 ]] || fail "Bitte in einem Terminal starten."
+    set +x # never let the key into a trace
+    cat <<'TEXT'
+Soloist braucht einen API-Schlüssel von Spotify:
+  1. Öffnet https://developer.spotify.com/dashboard/soloist
+  2. Meldet euch mit dem Spotify-Konto des Kindes an (Premium).
+  3. Erzeugt dort einen Schlüssel und kopiert ihn.
+TEXT
+    while true; do
+        IFS= read -rsp "Schlüssel hier einfügen und Enter drücken (er bleibt unsichtbar): " key || fail "Abgebrochen."
+        echo
+        key="${key#"${key%%[![:space:]]*}"}"
+        key="${key%"${key##*[![:space:]]}"}"
+        if ((${#key} >= 1 && ${#key} <= 4096)) && [[ $key != *[^[:graph:]]* ]]; then
+            break
+        fi
+        echo "Das ist kein Schlüssel. Bitte noch einmal kopieren."
+    done
+    # Soloist must not run while the key is saved.
+    if systemctl -q is-active sanja-soloist.service; then
+        running=1
+        systemctl stop sanja-soloist.service
+    fi
+    # printf is part of the shell, so the key is in no process listing.
+    if printf '%s\n' "$key" | as_service "$SOLOIST" setup-api-key --data-dir "$STATE/soloist" >/dev/null; then
+        as_service touch "$STATE/key-saved"
+        echo "Der Schlüssel ist gespeichert."
+    else
+        ((running)) && systemctl start sanja-soloist.service
+        fail "Der Schlüssel konnte nicht gespeichert werden."
+    fi
+    if ((running)); then systemctl start sanja-soloist.service; fi
+}
+
+# However connecting ends. systemd starts everything again too, for the case
+# that this script is not there any more to do it.
+restore() {
+    trap '' INT TERM HUP
+    systemctl stop sanja-soloist-pair.service || true
+    systemctl start sanja-bridge.target || true
+}
+
+connect_spotify() {
+    local since connected=0
+    cat <<'TEXT'
+Bridge mit Spotify verbinden:
+  1. Handy ins selbe WLAN bringen wie die Bridge.
+  2. Dort die Spotify-App mit dem Konto des Kindes öffnen.
+  3. Ein Lied starten, auf das Geräte-Symbol tippen und „Sanja Box“ wählen.
+Ich warte bis zu 10 Minuten. Abbrechen mit Strg+C.
+TEXT
+    since=$(date +%s)
+    trap restore EXIT
+    trap 'echo; echo "Abgebrochen."; exit 130' INT TERM HUP
+    # In the background, so that a signal is handled at once.
+    systemctl start sanja-soloist-pair.service 2>/dev/null &
+    wait $! && connected=1
+    restore
+    trap - EXIT INT TERM HUP
+    if ((!connected)); then
+        echo "Das hat nicht geklappt. Meldungen von Soloist:"
+        journalctl --no-pager -o cat -n 5 -u sanja-soloist-pair.service -t soloist --since "@$since" || true
+        echo "Noch einmal versuchen: sudo sanja-bridge spotify"
+        return 1
+    fi
+    echo "Verbunden. Das bleibt auch nach einem Neustart so."
+    wait_until_running || fail "Es läuft aber nicht alles. Mehr zeigt: sudo sanja-bridge status"
+}
+
+uninstall() {
+    local answer=""
+    [[ -t 0 ]] || fail "Bitte in einem Terminal starten."
+    read -rp "Die Spotify Bridge von diesem Gerät entfernen? [j/N] " answer || true
+    [[ $answer == [jJ]* ]] || fail "Nichts geändert."
+    answer=""
+    echo "Pairing-Code, API-Schlüssel und Spotify-Anmeldung können für später bleiben."
+    read -rp "Auch sie löschen? [j/N] " answer || true
+
+    systemctl disable -q sanja-bridge.target || true
+    # Connecting first: its end would start the others again.
+    systemctl stop sanja-soloist-pair.service || true
+    systemctl stop sanja-bridge.target "${UNITS[@]}" || true
+    rm -f /etc/systemd/system/sanja-bridge.target /etc/systemd/system/sanja-{pulseaudio,bridge,soloist,soloist-pair}.service
+    systemctl daemon-reload
+    systemctl reset-failed 'sanja-*' 2>/dev/null || true
+    rm -rf "$APP" /usr/local/bin/sanja-bridge
+    if [[ $answer == [jJ]* ]]; then
+        rm -rf "$STATE"
+        userdel sanja-bridge
+        echo "Alles ist gelöscht."
+    else
+        echo "Entfernt. Pairing-Code, Schlüssel und Anmeldung liegen noch in $STATE."
+    fi
+    echo "Die Pakete pulseaudio und avahi-daemon bleiben installiert."
+}
+
+main() {
+    case "${1:-}" in
+        status | code | spotify | key | uninstall) ;;
+        "" | help | -h | --help)
+            usage
+            return
+            ;;
+        *)
+            usage >&2
+            return 2
+            ;;
+    esac
+    ((EUID == 0)) || fail "Bitte mit sudo starten: sudo sanja-bridge $1"
+    case "$1" in
+        status) status ;;
+        code) show_code ;;
+        spotify) connect_spotify ;;
+        key) save_key ;;
+        uninstall) uninstall ;;
+    esac
+}
+
+main "$@"
+exit
