@@ -97,7 +97,18 @@ class Builds:
             if former and (self._root / "builds" / former).is_dir():
                 self._link("previous", former)
             self._link("current", build)
-        needed = {build, self._linked("previous")}
+        self._keep_only({build, self._linked("previous")})
+
+    def use_only(self, build: str) -> None:
+        """Goes back to a build for good: nothing else is worth falling back to."""
+        self._link("current", build)
+        (self._root / "previous").unlink(missing_ok=True)
+        self._keep_only({build})
+
+    def current(self) -> str | None:
+        return self._linked("current")
+
+    def _keep_only(self, needed: set[str | None]) -> None:
         for path in (self._root / "builds").iterdir():
             if path.name not in needed:
                 shutil.rmtree(path)

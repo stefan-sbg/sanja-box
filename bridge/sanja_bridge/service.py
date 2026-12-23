@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from . import link
 from .attempts import Attempts
+from .playing import Playing
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +51,8 @@ class Service:
         self._waiting: list[asyncio.StreamWriter] = []  # not authenticated yet, oldest first
         self._box: asyncio.StreamWriter | None = None  # the authenticated connection
         self._spotify_logged_in = False
+        self._soloist_days_left: int | None = None
+        self.playing = Playing()  # whoever sends a Context's sound to the box says so here
 
     async def start(self, host: str, port: int) -> None:
         self._server = await asyncio.start_server(self._serve, host, port)
@@ -68,6 +71,12 @@ class Service:
         """Whether the bridge is logged in to the Child's Spotify Account."""
         self._spotify_logged_in = logged_in
         self._send_spotify_state()
+
+    def set_soloist_days_left(self, days: int | None) -> None:
+        """Until the installed build of Soloist expires: 0 once it has, None if unknown."""
+        if days != self._soloist_days_left:
+            self._soloist_days_left = days
+            self._send_spotify_state()
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")  # None if it is gone already
@@ -150,7 +159,10 @@ class Service:
             writer.write(link.frame(link.HEARTBEAT))
 
     def _send_spotify_state(self) -> None:
-        self._send_control({"type": "spotify", "loggedIn": self._spotify_logged_in})
+        message = {"type": "spotify", "loggedIn": self._spotify_logged_in}
+        if self._soloist_days_left is not None:
+            message["soloistDaysLeft"] = self._soloist_days_left
+        self._send_control(message)
 
     def _send_control(self, message: dict) -> None:
         if self._box:
