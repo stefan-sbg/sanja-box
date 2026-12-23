@@ -427,6 +427,18 @@ class SomethingElse(ContextPlaybackTest):
         self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000])
         self.assertEqual((self.playback.phase, self.lost), (Phase.OVER, 0))
 
+    def test_what_follows_stays_the_end_when_the_box_pauses_then(self):
+        self.play(position_ms=9000)
+        self.queue()
+        self.sound(800)
+        self.state("playing", "x", context=OTHER)
+        self.playback.pause()
+        self.state("playing", "x", context=OTHER, position_ms=100)
+        self.assertEqual(self.lost, 0)
+        self.sound(300)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000])
+        self.assertEqual(self.playback.phase, Phase.OVER)
+
     def test_what_somebody_starts_after_the_last_track_is_not_heard(self):
         self.play(position_ms=9000)
         self.queue()

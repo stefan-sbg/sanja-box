@@ -426,8 +426,7 @@ four levels below the root, e.g. `/Bobo` or `/Hörspiele/Sams`.
 Only in the build variants with Spotify. In the MP3-only one, a Card cannot be
 assigned a Spotify Context; Spotify Cards from an import are kept and flash
 red. How it works, further down, describes the cspot variant; for the other one
-see [Spotify Bridge](#spotify-bridge). There Next and Previous do nothing yet,
-and the box does not notice yet that another device has started playing.
+see [Spotify Bridge](#spotify-bridge). There Next and Previous do nothing yet.
 
 A Card plays a Spotify playlist, album or show (a Spotify Context) on the box
 itself, with the Child's Spotify Account (Premium). In the Web App, pick

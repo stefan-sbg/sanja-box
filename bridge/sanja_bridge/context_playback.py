@@ -168,6 +168,11 @@ class ContextPlayback:
 
     def _follow(self, event: str) -> None:
         now = self._soloist.reported
+        if self._next and self._next[1] is None and now.is_active:
+            # The end is certain, only its place in the sound has yet to come.
+            if now.status == PLAYING and self._box_paused:
+                self._soloist.pause()
+            return
         # Nothing follows by itself while the box is paused.
         at_end = self._is_near_end() and not self._box_paused
         if not now.is_active or (now.context and not _same(now.context, self._start.context)):
