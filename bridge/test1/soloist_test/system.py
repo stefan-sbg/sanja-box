@@ -38,6 +38,11 @@ def check(rehearsal: bool) -> str | None:
     return unsupported(_read("/etc/os-release"), platform.machine(), architecture, model())
 
 
+def is_active(unit: str) -> bool:
+    asked = subprocess.run(["systemctl", "is-active", "--quiet", unit], stderr=subprocess.DEVNULL)
+    return asked.returncode == 0
+
+
 def description() -> str:
     name = re.search(r'^PRETTY_NAME="?([^"\n]*)', _read("/etc/os-release"), re.MULTILINE)
     return f"{model() or platform.machine()}, {name[1] if name else 'unbekanntes System'}"
