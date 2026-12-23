@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <mutex>
+#include <optional>
 
 #include <esp_err.h>
 
@@ -40,13 +41,16 @@ public:
     bool canResume() const override { return sound_.canResume(); }
     void pause() override { sound_.pause(); }
     void resume() override { sound_.resume(); }
-    // Skipping is not supported yet.
-    void next() override {}
-    void previous() override {}
-    void restartTrack() override {}
+    std::optional<sanja::HeardTrack> heardTrack() const override;
+    bool skipsByItself() const override { return true; }
+    void next() override { skip("next"); }
+    void previous() override { skip("previous"); }
+    void restartTrack() override { skip("restart"); }
     void stop() override;
 
 private:
+    void skip(const char* to);
+
     BridgeClient& client_;
     BridgeSound& sound_;
     std::mutex mutex_;  // from the check of wantedPlayId_ until the stream has started

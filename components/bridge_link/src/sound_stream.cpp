@@ -50,9 +50,24 @@ void SoundStream::stop(std::uint32_t nowMs) {
     discard();
 }
 
+bool SoundStream::skip(const std::string& to, std::uint32_t nowMs) {
+    if (number_ == 0 || !fed_) return false;
+    std::string request = R"({"type":"skip","to":")" + to + "\"";
+    if (const auto heard = heardTrack()) {
+        request += R"(,"heardIndex":)" + std::to_string(heard->index) + R"(,"heardMs":)" +
+                   std::to_string(heard->offsetMs);
+    }
+    const bool expected = expected_;
+    start(request + "}", nowMs);
+    skipped_ = true;
+    if (expected) expectSound(nowMs);
+    return true;
+}
+
 void SoundStream::discard() {
     number_ = 0;
     fed_ = false;
+    skipped_ = false;
     granted_ = received_ = read_ = heard_ = progressAt_ = 0;
     endAt_.reset();
     markers_.clear();
@@ -192,8 +207,9 @@ std::optional<SoundMarker> SoundStream::nextHeard() {
     if (markers_.empty()) return std::nullopt;
     const Placed next = markers_.front();
     // A Track is heard with its first sound; at the end of the stream there
-    // may be none.
-    if (heard_ < next.at || (heard_ == next.at && next.at != endAt_ && !away_)) return std::nullopt;
+    // may be none. Where a skip goes is known before.
+    const bool announced = skipped_ && next.at == 0;
+    if (heard_ < next.at || (heard_ == next.at && next.at != endAt_ && !announced && !away_)) return std::nullopt;
     markers_.pop_front();
     if (!next.marker.end) track_ = next;
     progressAt_ = next.at;

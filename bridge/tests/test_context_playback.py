@@ -511,6 +511,37 @@ class Hanging(ContextPlaybackTest):
         self.assertEqual(self.soloist.seeks, [0])
         self.assertTrue(self.playback.wants_soloist)
 
+    def test_skip_has_a_rule_of_its_own(self):
+        """See test_skipping.py; and silence from before it does not count after it."""
+        self.play()
+        self.queue(("b", "context"), ("c", "context"))
+        self.sound(1000)
+        self.silence(4500)
+        self.playback.skip(1, None)
+        self.silence(20_000)
+        self.no_data(20_000)
+        self.assertEqual(self.soloist.seeks, [])
+        self.event("track_changed", item=item("b"))
+        self.state("playing", "b")
+        self.out()
+        self.silence(4500)
+        self.assertEqual(self.soloist.seeks, [])
+        self.silence(600)
+        self.assertEqual(self.soloist.seeks, [0])
+
+    def test_skip_out_of_a_hang(self):
+        self.play()
+        self.queue(("b", "context"), ("c", "context"))
+        self.sound(1000)
+        self.silence(5100)  # and Soloist has not answered yet
+        self.playback.skip(1, None)
+        self.out()
+        self.event("track_changed", item=item("b"))
+        self.state("playing", "b")
+        self.playback.pipe_is_empty()
+        self.sound(200)
+        self.assertEqual(self.out()[-2:], [Track(1, 0, 10_000), 200])
+
     def test_silence_before_a_pause_does_not_count_after_it(self):
         self.play()
         self.sound(1000)

@@ -577,30 +577,36 @@ TEST_F(SpotifyInterruption, WhileTheReceiverIsNotReadyPlayFlashesRedAtOnceAndKee
     handle(TimeTick{});
     receiver.ready = false;
 
-    for (const Button button : {Button::PlayPause, Button::Next, Button::Prev}) {
-        press(button);
+    press(Button::PlayPause);
 
-        EXPECT_EQ(led.current(), LedPattern::CannotPlay);
-        EXPECT_EQ(webApi.starts.size(), 1u);
-        expectPausedAtThePosition();
-        clock.now += 1000;
-        handle(TimeTick{});
-    }
+    EXPECT_EQ(led.current(), LedPattern::CannotPlay);
+    EXPECT_EQ(webApi.starts.size(), 1u);
+    expectPausedAtThePosition();
 }
 
-TEST_F(SpotifyInterruption, NextAndPrevStartTheContextAtThePositionToo) {
-    // There is nothing to skip in yet.
-    for (const Button button : {Button::Next, Button::Prev}) {
-        handle(SpotifySoundStayedAway{});
-        receiver.commands.clear();
+TEST_F(SpotifyInterruption, OnlyPlayOrTheCardStartsItAgainNotNextOrPrev) {
+    handle(SpotifySoundStayedAway{});
+    receiver.commands.clear();
 
-        press(button);
+    press(Button::Next);
+    press(Button::Prev);
 
-        EXPECT_EQ(webApi.starts.back(), kStartAtThePosition);
-        EXPECT_TRUE(receiver.commands.empty());
-        handle(SpotifyStarted{webApi.lastPlayId});
-    }
-    EXPECT_EQ(webApi.starts.size(), 3u);
+    EXPECT_EQ(webApi.starts.size(), 1u);
+    EXPECT_TRUE(receiver.commands.empty());
+    expectPausedAtThePosition();
+    press(Button::PlayPause);
+    EXPECT_EQ(webApi.starts.back(), kStartAtThePosition);
+}
+
+TEST_F(SpotifyInterruption, NextAndPrevDoNothingEitherIfTheContextWasLostWhilePaused) {
+    press(Button::PlayPause);
+    receiver.resumable = false;
+
+    press(Button::Next);
+    press(Button::Prev);
+
+    EXPECT_EQ(receiver.commands, (Commands{"pause"}));
+    expectPausedAtThePosition();
 }
 
 TEST_F(SpotifyInterruption, AContextLostWhilePausedStartsAtThePositionWithPlayOrTheCard) {

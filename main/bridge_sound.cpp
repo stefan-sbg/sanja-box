@@ -46,6 +46,22 @@ void BridgeSound::play(const std::string& request) {
     changed();
 }
 
+bool BridgeSound::skip(const std::string& to) {
+    bool wasPlaying;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!stream_) return false;
+        wasPlaying = stream_->isPlaying();
+        if (!stream_->skip(to, nowMs())) return false;
+        paused_ = false;
+    }
+    // The new stream cannot have reached the output yet: the bridge has not
+    // even been asked for it.
+    if (wasPlaying) silenceOutput();
+    changed();
+    return true;
+}
+
 void BridgeSound::pause() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -80,11 +96,13 @@ void BridgeSound::stop() {
         stream_->stop(nowMs());
         paused_ = false;
     }
-    if (wasPlaying) {
-        std::lock_guard<std::mutex> output(output_);
-        if (!audio_.isPlayingTrack()) audio_.silence();
-    }
+    if (wasPlaying) silenceOutput();
     changed();
+}
+
+void BridgeSound::silenceOutput() {
+    std::lock_guard<std::mutex> output(output_);
+    if (!audio_.isPlayingTrack()) audio_.silence();
 }
 
 bool BridgeSound::isPaused() const {
@@ -137,10 +155,7 @@ void BridgeSound::lost(std::uint32_t stream, bool takenOver) {
         silenced = wasPlaying && !stream_->isPlaying();
     }
     if (!takenOver) return;
-    if (silenced) {
-        std::lock_guard<std::mutex> output(output_);
-        if (!audio_.isPlayingTrack()) audio_.silence();
-    }
+    if (silenced) silenceOutput();
     if (task_ != nullptr) xTaskNotifyGive(task_);  // to tell it
 }
 

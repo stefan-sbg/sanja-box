@@ -3,6 +3,7 @@
 // Fakes for the Spotify playback ports: the box's Spotify Connect receiver
 // (cspot) and the Spotify Web API, shared by the host tests.
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,15 +20,31 @@ public:
     void registerDevice() override { commands.push_back("register"); }
     void pause() override { commands.push_back("pause"); }
     void resume() override { commands.push_back("resume"); }
-    void next() override { commands.push_back("next"); }
-    void previous() override { commands.push_back("previous"); }
-    void restartTrack() override { commands.push_back("restart"); }
-    void stop() override { commands.push_back("stop"); }
+    void next() override { skip("next"); }
+    void previous() override { skip("previous"); }
+    void restartTrack() override { skip("restart"); }
+    void stop() override {
+        commands.push_back("stop");
+        if (isBridge) heard.reset();
+    }
 
+    std::optional<HeardTrack> heardTrack() const override { return heard; }
+    bool skipsByItself() const override { return isBridge; }
+
+    // As the Spotify Bridge's: heard is what heardTrack() says; a skip has
+    // to be answered by the test, see goesTo() in spotify_skip_test.cpp.
+    bool isBridge = false;
+    std::optional<HeardTrack> heard;
     bool ready = true;
     bool registered = true;
     bool resumable = true;
     std::vector<std::string> commands;
+
+private:
+    void skip(const char* to) {
+        commands.push_back(to);
+        if (isBridge) heard.reset();
+    }
 };
 
 // The Web API: records each start as "start <uri> #<track> @<ms>".

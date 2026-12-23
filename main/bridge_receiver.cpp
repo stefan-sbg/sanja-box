@@ -37,6 +37,18 @@ void BridgeReceiver::contextStarted(std::uint32_t playId) {
     if (playId == wantedPlayId_) sound_.expectSound();
 }
 
+std::optional<sanja::HeardTrack> BridgeReceiver::heardTrack() const {
+    const auto heard = sound_.heardTrack();
+    if (!heard) return std::nullopt;
+    return sanja::HeardTrack{heard->index, sanja::TrackTime{heard->offsetMs, heard->durationMs}};
+}
+
+void BridgeReceiver::skip(const char* to) {
+    // Nothing more comes, e.g. because the link is gone: what is there plays
+    // out, also if it was paused, as the core expects after a skip.
+    if (!sound_.skip(to)) sound_.resume();
+}
+
 void BridgeReceiver::stop() {
     std::lock_guard<std::mutex> lock(mutex_);
     wantedPlayId_ = 0;

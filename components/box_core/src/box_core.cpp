@@ -146,7 +146,7 @@ struct BoxCore::Impl {
     }
     void on(const ButtonPressed& e) {
         if (!controlMapping.pressed(e.button, now())) return;
-        if (playback.mustStartAgain() && !readyForSpotify()) {
+        if (e.button == Button::PlayPause && playback.mustStartAgain() && !readyForSpotify()) {
             ledPresenter.overlay(LedPattern::CannotPlay, now(), kCardFlashMs);
             return;
         }
