@@ -209,7 +209,14 @@ class TracksAndEnd(ContextTest):
         await self.play(index=2)
         heard = await self.box.hear()
         self.assertEqual(heard.markers[-1], (len(heard.sound), {"type": "end"}))
-        self.assertAlmostEqual(len(heard.sound) / SECOND, 1.2, delta=0.2)
+        # On a busy computer the sink runs dry and fills up with silence, so only the Track itself is measured.
+        runs = self.songs_in(heard.sound)
+        track = [(first, length) for uri, first, length in runs if uri]
+        self.assertEqual({uri for uri, *_ in runs if uri}, {"spotify:track:album2"})
+        self.assertEqual([first for first, _ in track], [sum(n for _, n in track[:at]) for at in range(len(track))])
+        self.assertAlmostEqual(sum(length for _, length in track) / 44100, 1.2, delta=0.05)
+        silence_at_end = runs[-1][2] / 44100 if not runs[-1][0] else 0
+        self.assertLess(silence_at_end, 0.2)
         await self.box.silence(0.2)
 
     async def test_whole_context_is_heard_in_order(self):
