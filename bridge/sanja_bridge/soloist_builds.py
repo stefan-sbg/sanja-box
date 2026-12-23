@@ -47,6 +47,11 @@ def download(url: str, path: Path) -> None:
         raise BuildError(f"cannot download Soloist: {result.stderr.strip()}")
 
 
+def account_of(user: str | None) -> dict:
+    """For subprocess.run: as this user, or as the caller."""
+    return {"user": user, "group": user, "extra_groups": []} if user else {}
+
+
 class Builds:
     def __init__(self, root: Path, user: str | None = None):
         """user: who runs the builds, if not the caller."""
@@ -125,12 +130,11 @@ class Builds:
 
     def _check(self, directory: Path) -> str:
         """What the build says about its version."""
-        account = {"user": self._user, "group": self._user, "extra_groups": []} if self._user else {}
         try:
             result = subprocess.run(
                 [directory / "soloist", "--version"],
                 stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=START_S,
-                cwd="/", env={"PATH": "/usr/bin:/bin"}, **account,
+                cwd="/", env={"PATH": "/usr/bin:/bin"}, **account_of(self._user),
             )  # fmt: skip
         except (OSError, subprocess.TimeoutExpired) as error:
             raise BuildError(f"Soloist does not start: {error}") from error

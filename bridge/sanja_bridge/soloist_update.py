@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Protocol
 
 from . import playing, soloist_api, soloist_expiry
-from .soloist_builds import EXPIRED, BuildError, Builds, download, official_url
+from .soloist_builds import EXPIRED, BuildError, Builds, account_of, download, official_url
 
 log = logging.getLogger(__name__)
 
@@ -278,9 +278,8 @@ class Updater:
 
     def _as_user(self, script: str) -> None:
         """$1: Soloist's data, $2: the kept copy. Its owner could put links there to mislead root."""
-        account = {"user": self._user, "group": self._user, "extra_groups": []} if self._user else {}
         subprocess.run(["sh", "-c", script, "sh", self._data, self._kept_data], check=True, cwd="/", umask=0o077,
-                       **account)  # fmt: skip
+                       **account_of(self._user))  # fmt: skip
 
 
 def main() -> None:
