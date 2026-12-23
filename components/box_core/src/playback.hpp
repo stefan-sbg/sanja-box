@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -137,7 +138,12 @@ private:
     void playTrack(std::size_t index, std::uint32_t offsetMs = 0);
     void playNextTrack();  // or stop when the Content has ended
     void contentEnded();
-    Position position() const;
+    Position position();  // to keep
+    // Takes over what the receiver hears at this moment; false if it does
+    // not know.
+    bool hear();
+    // The receiver skips by itself and this is where it should go.
+    void skipTo(std::size_t trackIndex);
 
     SdFiles& sdFiles_;
     Player& player_;
@@ -158,6 +164,9 @@ private:
     bool endedWhileStarting_ = false;  // the Context ran out before Spotify answered
     bool takenOverWhileStarting_ = false;  // before Spotify answered
     bool takenOver_ = false;  // the paused Context plays on another device now
+    // During a skip in a Spotify Context: the Position until it is known where
+    // it goes. There may be no next track, and nothing could start there.
+    std::optional<Position> beforeSkip_;
     TrackTime time_;  // of the current track, as last reported
 };
 

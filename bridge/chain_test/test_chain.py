@@ -152,6 +152,35 @@ class Chain(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stats[-1]["dropouts"], 0, stats)
         self.assertEqual(self.soloist.status, "paused")
 
+    async def test_skips(self):
+        await self.play()
+        await self.heard_for(1)
+        for commands, track, offset_ms in (
+            (["next"], 1, 0),
+            (["restart"], 1, 0),
+            (["next", "previous", "previous"], 0, 0),
+            (["pause", "next", "next"], 2, 0),
+            (["next"], 2, 1500),  # the last one
+        ):
+            with self.subTest(commands):
+                said = len(self.said)
+                started = asyncio.get_running_loop().time()
+                for command in commands:
+                    self.tell_box(command)
+                await asyncio.sleep(0.05)
+                size = HEARD.stat().st_size  # silent from here until the new sound
+                await self.heard_for(0.01)
+                print(f"{' '.join(commands)}: sound after {asyncio.get_running_loop().time() - started:.2f} s")
+                await self.heard_for(1.5)
+                runs = self.heard(since=size)
+                # On a busy computer the simulated Soloist leaves gaps, which are not the point here.
+                self.assertEqual({uri for uri, *_ in runs if uri}, {f"spotify:track:album{track}"}, runs)
+                index, offset, _ = [line[2] for line in self.said[said:] if line[1] == "track"][-1].split()
+                self.assertEqual(int(index), track)
+                self.assertAlmostEqual(int(offset), offset_ms, delta=600 if offset_ms else 300)
+        await self.box_says("ended")
+        self.assertEqual({uri for uri, *_ in self.heard()} - {""}, {f"spotify:track:album{n}" for n in range(3)})
+
     async def test_other_context_and_a_restart_of_pulseaudio(self):
         await self.play(index=1, offset_ms=2000)
         await self.heard_for(1)

@@ -1,6 +1,7 @@
 """A Spotify Context through the whole bridge service, between a simulated Soloist and a simulated box."""
 
 import asyncio
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,7 +15,7 @@ from sanja_bridge.soloist import Soloist
 from sanja_bridge.sound_pipe import SoundPipe
 
 from .numbered_sound import NumberedPipe
-from .simulated_box import PATIENCE_S, SOUND, SimulatedBox
+from .simulated_box import MARKER, PATIENCE_S, SOUND, SimulatedBox
 
 CODE = "ABCDEFGH2345"
 SECOND = 44100 * 4  # bytes
@@ -226,6 +227,121 @@ class TracksAndEnd(ContextTest):
         self.assertEqual([marker.get("index") for _, marker in heard.markers], [0, 1, 2, None])
         self.assertEqual([uri[-1] for uri, *_ in self.songs_in(heard.sound)], ["0", "1", "2"])
         self.assertAlmostEqual(len(heard.sound) / SECOND, 3, delta=0.1)
+
+
+class Skipping(ContextTest):
+    def skip(self, stream: int, to: str, heard: tuple[int, int] | None = None) -> None:
+        """What the box does for Next and Prev."""
+        place = {"heardIndex": heard[0], "heardMs": heard[1]} if heard else {}
+        self.box.ask(stream, type="skip", to=to, **place)
+        self.box.credit(stream, PLENTY)
+
+    async def hear_stream(self, stream: int, bytes: int) -> tuple[list[tuple], list[tuple[str, int, int]]]:
+        """The Track markers (index, offset) of this stream up to that much of its sound, and the songs in it."""
+        sound, tracks = b"", []
+        while len(sound) < bytes:
+            type, number, payload = await self.box.receive_in_stream()
+            if number != stream or type not in (SOUND, MARKER):
+                continue
+            if type == SOUND:
+                sound += payload
+            else:
+                marker = json.loads(payload)
+                tracks.append((marker.get("index"), marker.get("offsetMs")))
+        return tracks, self.songs_in(sound)
+
+    async def test_next_is_heard_from_its_beginning(self):
+        await self.start()
+        await self.play()
+        await self.box.hear(SECOND)
+        self.skip(2, "next", (0, 900))
+        tracks, heard = await self.hear_stream(2, SECOND)
+        self.assertEqual([index for index, _ in tracks], [1, 1])
+        self.assertLess(tracks[-1][1], 300)
+        self.assertEqual([(uri, first) for uri, first, _ in heard], [("spotify:track:album1", 0)])
+
+    async def test_prev_goes_back_or_restarts_although_soloist_is_ahead(self):
+        await self.start()
+        await self.play(index=1)
+        await self.box.hear(5 * SECOND)
+        self.skip(2, "restart", (1, 3100))
+        tracks, heard = await self.hear_stream(2, 5 * SECOND)
+        self.assertEqual([index for index, _ in tracks], [1, 1])
+        self.assertEqual({uri for uri, *_ in heard}, {"spotify:track:album1"})
+        self.skip(3, "previous", (1, 2900))
+        tracks, heard = await self.hear_stream(3, SECOND)
+        self.assertEqual([index for index, _ in tracks], [0, 0])
+        self.assertEqual({uri for uri, *_ in heard}, {"spotify:track:album0"})
+
+    async def test_quick_presses_add_up(self):
+        await self.start()
+        await self.play()
+        await self.box.hear(SECOND)
+        self.skip(2, "next", (0, 900))
+        self.skip(3, "next")
+        self.skip(4, "next")  # beyond the last one
+        self.skip(5, "previous")
+        self.skip(6, "next")
+        tracks, heard = await self.hear_stream(6, SECOND)
+        self.assertEqual({index for index, _ in tracks}, {2})
+        self.assertEqual({uri for uri, *_ in heard}, {"spotify:track:album2"})
+
+    async def test_next_on_the_last_track_goes_on_and_autoplay_is_not_heard(self):
+        await self.start(song_ms=6000)
+        await self.play(index=2)
+        await self.box.hear(SECOND)
+        self.skip(2, "next", (2, 4000))
+        heard = await self.box.hear()
+        tracks = [marker["index"] for _, marker in heard.markers if marker["type"] == "track"]
+        self.assertEqual(set(tracks), {2})
+        self.assertEqual({uri for uri, *_ in self.songs_in(heard.sound)}, {"spotify:track:album2"})
+        self.assertAlmostEqual(len(heard.sound) / SECOND, 2, delta=0.3)
+
+    async def test_prev_after_soloist_is_through_with_the_context(self):
+        """The box still hears the last two seconds."""
+        await self.start(song_ms=1500)
+        await self.play(index=2)
+        await self.box.hear()
+        await self.soloist_becomes("paused")
+        self.skip(2, "previous", (2, 1000))
+        tracks, heard = await self.hear_stream(2, SECOND)
+        self.assertEqual({index for index, _ in tracks}, {1})
+        self.assertEqual({uri for uri, *_ in heard}, {"spotify:track:album1"})
+
+    async def test_skip_during_a_pause_plays(self):
+        await self.start()
+        await self.play()
+        await self.box.hear(SECOND)
+        self.box.ask(1, type="pause")
+        await self.soloist_becomes("paused")
+        self.skip(2, "next", (0, 900))
+        _, heard = await self.hear_stream(2, SECOND)
+        self.assertEqual([(uri, first) for uri, first, _ in heard], [("spotify:track:album1", 0)])
+
+    async def test_skip_that_gets_stuck_is_noticed_and_plays_after_all(self):
+        await self.start(Behaviour(loading_s=0.05, stuck_skips=[1]))
+        await self.play()
+        await self.box.hear(SECOND)
+        started = asyncio.get_running_loop().time()
+        self.skip(2, "next", (0, 900))
+        tracks, heard = await self.hear_stream(2, SECOND)
+        self.assertLess(asyncio.get_running_loop().time() - started, 4.5)
+        self.assertEqual({index for index, _ in tracks}, {1})
+        self.assertEqual({uri for uri, *_ in heard}, {"spotify:track:album1"})
+
+    async def test_malformed_skip_closes_the_connection(self):
+        await self.start()
+        for wrong in ({"to": "there"}, {"to": "next", "heardIndex": 1}, {"to": "next", "heardIndex": -1, "heardMs": 0}):
+            with self.subTest(wrong):
+                box = await SimulatedBox(self.service.port, CODE).connect()
+                self.addCleanup(box.close)
+                box.ask(1, type="skip", **wrong)
+                await box.closed()
+
+    async def test_skip_of_nothing_is_answered_with_lost(self):
+        await self.start()
+        self.skip(1, "next")
+        self.assertEqual(await self.box.control_in_stream(), (1, {"type": "lost"}))
 
 
 class Switching(ContextTest):

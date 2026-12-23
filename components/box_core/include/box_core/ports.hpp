@@ -10,6 +10,7 @@
 #include "box_core/configuration.hpp"
 #include "box_core/card.hpp"
 #include "box_core/settings.hpp"
+#include "box_core/track_time.hpp"
 
 namespace sanja {
 
@@ -242,6 +243,12 @@ public:
     virtual SpotifyTokenGrant refresh(const std::string& clientId, const std::string& refreshToken) = 0;
 };
 
+// The track of a Spotify Context being heard, and how far.
+struct HeardTrack {
+    std::uint32_t index = 0;  // within the Context, 0 = first
+    TrackTime time;
+};
+
 // The Spotify Connect receiver, which plays a Spotify Context the Web API
 // started on it: cspot on the box itself, or the Spotify Bridge. Commands
 // return at once. It reports back through events: SpotifyTrackPlaying while
@@ -260,6 +267,13 @@ public:
     virtual void registerDevice() = 0;
     virtual void pause() = 0;
     virtual void resume() = 0;
+    // What is heard at this moment, or where a skip goes once that is known.
+    // nullopt: unknown, or the receiver only tells it through events.
+    virtual std::optional<HeardTrack> heardTrack() const { return std::nullopt; }
+    // Whether a skip silences the old track at once and plays, also from a
+    // pause; heardTrack() is then unknown until the receiver knows where the
+    // skip goes. Otherwise a paused track is resumed before the skip.
+    virtual bool skipsByItself() const { return false; }
     virtual void next() = 0;
     virtual void previous() = 0;      // the track before the current one
     virtual void restartTrack() = 0;  // the current track from its beginning

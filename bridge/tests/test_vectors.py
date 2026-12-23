@@ -6,6 +6,8 @@ from pathlib import Path
 
 from sanja_bridge import link
 from sanja_bridge.reports import Reports
+from sanja_bridge.service import _skip_of
+from sanja_bridge.skipping import NEXT, Place
 
 VECTORS = json.loads((Path(__file__).parents[2] / "api" / "bridge-link.json").read_text())
 
@@ -44,6 +46,7 @@ class SharedVectors(unittest.TestCase):
         self.assertEqual(link.credit_bytes(payload["credit"]), 396900)
         self.assertEqual(link.control_message(payload["tone"]), {"type": "tone"})
         self.assertEqual(link.control_message(payload["stop"]), {"type": "stop"})
+        self.assertEqual(_skip_of(link.control_message(payload["skip"])), (NEXT, Place(4, 30500)))
         with self.assertLogs("sanja_bridge.reports", "INFO") as logs:
             Reports().log(link.control_message(payload["stats"]))
         self.assertIn("signal -60 dBm", logs.output[0])

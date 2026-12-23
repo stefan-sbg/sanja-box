@@ -63,6 +63,7 @@ add_executable(box_core_tests
     cards_test.cpp
     power_test.cpp
     spotify_playback_test.cpp
+    spotify_skip_test.cpp
     firmware_update_test.cpp
     boot_confirmation_test.cpp
     settings_test.cpp

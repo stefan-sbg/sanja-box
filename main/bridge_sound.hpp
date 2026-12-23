@@ -36,11 +36,15 @@ public:
     // silent then.
     // Asks the bridge for a new stream with this control message.
     void play(const std::string& request);
+    // Goes on elsewhere in the Context: "next", "previous" or "restart", see
+    // SoundStream::skip().
+    bool skip(const std::string& to);
     void pause();
     void resume();
     void stop();
     bool isPaused() const;
-    // The Track being heard and how far; nothing before the first one.
+    // The Track being heard and how far, or where a skip goes; nothing while
+    // that is unknown.
     std::optional<sanja::SoundTrack> heardTrack() const;
 
     // For the BridgeClient, which moves the frames.
@@ -58,6 +62,8 @@ private:
     void run();
     // Moves one block to the output; false if there is nothing to play now.
     bool playBlock();
+    // What the output still holds, once the stream gives it nothing more.
+    void silenceOutput();
     void changed();
 
     AudioPlayer& audio_;

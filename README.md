@@ -162,7 +162,7 @@ defaults up.
 | --- | --- | --- | --- |
 | `mp3` (default) | none, SD Folders only ([ADR 0004](docs/adr/0004-spotify-off-by-default.md)) | | about 1.2 MB |
 | `cspot` | on the box itself through cspot | the cspot submodule and the receiver's client secret ([ADR 0003](docs/adr/0003-spotify-receiver-client-secret.md)) | about 1.9 MB |
-| `bridge` | through the Spotify Bridge ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)); not finished: Spotify Cards play and pause, but Next/Previous and recovery from faults are missing | | about 1.4 MB |
+| `bridge` | through the Spotify Bridge ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)); not finished: Spotify Cards play, pause and skip, but recovery from faults is missing | | about 1.4 MB |
 | `bridge-tone` | as `bridge`, but it only plays a test tone, see [Testing the Wi-Fi](#testing-the-wi-fi) | | about 1.4 MB |
 
 ```sh
@@ -426,7 +426,7 @@ four levels below the root, e.g. `/Bobo` or `/Hörspiele/Sams`.
 Only in the build variants with Spotify. In the MP3-only one, a Card cannot be
 assigned a Spotify Context; Spotify Cards from an import are kept and flash
 red. How it works, further down, describes the cspot variant; for the other one
-see [Spotify Bridge](#spotify-bridge). There Next and Previous do nothing yet.
+see [Spotify Bridge](#spotify-bridge).
 
 A Card plays a Spotify playlist, album or show (a Spotify Context) on the box
 itself, with the Child's Spotify Account (Premium). In the Web App, pick
@@ -471,9 +471,8 @@ episode order of shows, and that cspot reports a takeover by another device
 
 Only in the `bridge` build variant, and not finished
 ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)): the box
-and the bridge pair and stay connected, and Spotify Cards play. Next/Previous
-and going on after a fault are still missing. There is also a
-test tone.
+and the bridge pair and stay connected, and Spotify Cards play, with Next and
+Previous. Going on after a fault is still missing. There is also a test tone.
 
 ### Installing the bridge
 

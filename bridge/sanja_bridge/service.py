@@ -19,6 +19,7 @@ from .context_sound import ContextSound
 from .pace import Pace
 from .playing import Playing
 from .reports import Reports
+from .skipping import NEXT, PREVIOUS, RESTART, Place
 from .soloist import FULL_VOLUME, Soloist
 from .sound import SoundSource, Stream
 from .sound_pipe import SoundPipe
@@ -32,6 +33,7 @@ log = logging.getLogger(__name__)
 # box's TCP window.
 SEND_BUFFER_BYTES = 64 * 1024
 
+SKIPS = {"next": NEXT, "previous": PREVIOUS, "restart": RESTART}
 CONTEXT_URI = re.compile(r"spotify:(playlist|album|show):[A-Za-z0-9]{22}")
 
 
@@ -64,6 +66,17 @@ def _start_of(message: dict) -> Start:
     if not all(type(number) is int and number >= 0 for number in (index, offset_ms)):
         raise link.LinkError("no Position to play from")
     return Start(context, index, offset_ms)
+
+
+def _skip_of(message: dict) -> tuple[int, Place | None]:
+    step, index, offset_ms = (message.get(name) for name in ("to", "heardIndex", "heardMs"))
+    if not isinstance(step, str) or step not in SKIPS:
+        raise link.LinkError("no way to skip")
+    if index is None and offset_ms is None:
+        return SKIPS[step], None
+    if not all(type(number) is int and number >= 0 for number in (index, offset_ms)):
+        raise link.LinkError("no Position to skip from")
+    return SKIPS[step], Place(index, offset_ms)
 
 
 class Service:
@@ -244,6 +257,8 @@ class Service:
                 self._start_stream(number, self._tone(), writer)
             case "play":
                 self._play_context(message, number, writer)
+            case "skip":
+                self._skip(message, number, writer)
             case "pause" if self._context and self._stream.number == number:
                 self._context.pause()
             case "resume" if self._context and self._stream.number == number:
@@ -265,16 +280,33 @@ class Service:
         self._make_way(number)
 
         def lost(taken_over: bool) -> None:
-            self._send_control({"type": "lost"} | ({"reason": "takeover"} if taken_over else {}), number)
+            # In the stream of the last skip, if there was one.
+            message = {"type": "lost"} | ({"reason": "takeover"} if taken_over else {})
+            self._send_control(message, self._stream.number)
 
         self._context = ContextSound(start, self._soloist, self._pipe, lost)
         self._start_stream(number, self._context.sound(), writer)
 
+    def _skip(self, message: dict, number: int, writer: asyncio.StreamWriter) -> None:
+        step, heard = _skip_of(message)
+        context = self._context
+        if not context:
+            self._make_way(number)
+            self._send_control({"type": "lost"}, number)
+            return
+        self._check_new(number)
+        self._stream.stop()
+        context.skip(step, heard)  # it goes on in the new stream
+        self._start_stream(number, context.sound(), writer)
+
     def _make_way(self, number: int) -> None:
         """Ends the stream so far, for a new one with this number."""
+        self._check_new(number)
+        self._stop_stream()
+
+    def _check_new(self, number: int) -> None:
         if number <= (self._stream.number if self._stream else 0):
             raise link.LinkError(f"stream number {number} is not a new one")
-        self._stop_stream()
 
     def _start_stream(self, number: int, source: SoundSource, writer: asyncio.StreamWriter) -> None:
         self._stream = Stream(number, source, writer, self._pace.restarted(), self.playing.sound_sent)
