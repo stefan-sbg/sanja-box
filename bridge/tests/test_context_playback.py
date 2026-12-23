@@ -129,6 +129,23 @@ class Beginning(ContextPlaybackTest):
         self.assertEqual(self.playback.take(), Track(0, 0, 10_000))
         self.assertEqual(self.playback.waiting_bytes, 76 * 4)
 
+    def test_no_track_is_claimed_if_spotify_ignored_the_start(self):
+        """Then nobody knows which Track plays, and the box is to keep the Position it has."""
+        self.ask(index=2, offset_ms=8000)
+        self.state("buffering", "a")
+        self.state("playing", "a")
+        self.queue(("b", "context"))
+        self.sound(9900)
+        self.event("track_changed", item=item("b"))
+        self.sound(200)
+        self.assertEqual(self.out(), [10_100])
+
+    def test_start_may_be_a_little_beside_the_offset(self):
+        self.ask(index=2, offset_ms=8000)
+        self.state("playing", "c", position_ms=7000)
+        self.sound(100)
+        self.assertEqual(self.out(), [Track(2, 7000, 10_000), 100])
+
     def test_silence_before_the_first_sound_is_left_out(self):
         self.play(position_ms=9000)
         self.silence(200)

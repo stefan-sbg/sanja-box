@@ -27,6 +27,10 @@ log = logging.getLogger(__name__)
 AHEAD_MS = 500
 # Soloist has stopped this close to the end of the last Track: it is through.
 NEAR_END_MS = 3000
+# If it starts that much before the offset the box asked for, Spotify has
+# ignored where to start, which its Web API only promises for albums and
+# playlists.
+STARTS_ELSEWHERE_MS = 5000
 # Events after which what was reported fits together again.
 FOLLOWED = ("playback_state", "track_changed", "device_changed", "auth_state")
 EARLY_BYTES = SAMPLE_RATE * FRAME_BYTES  # sound kept before it is clear whether it is wanted
@@ -66,6 +70,10 @@ class ContextPlayback:
         # Soloist delivers, or the beginning of the Track.
         self._left_out = 0  # bytes
         self._begun = False  # the first sound has come
+
+        # Whether the box's index can be right. If not, no Track is claimed, so
+        # that the box keeps the Position it has.
+        self._place_known = True
 
         # The Track being captured, from its last marker on.
         self._item = ""
@@ -136,6 +144,9 @@ class ContextPlayback:
         now = self._soloist.reported
         self.phase = Phase.PLAYING
         log.info("playing from Track %d at %d s", self._start.index + 1, now.position_ms // 1000)
+        self._place_known = now.position_ms > self._start.offset_ms - STARTS_ELSEWHERE_MS
+        if not self._place_known:
+            log.warning("the Context starts at %d s, not where it was asked to", now.position_ms // 1000)
         self._item = now.item
         self._mark(Track(self._start.index, now.position_ms, now.duration_ms))
         if self._early:
@@ -307,7 +318,8 @@ class ContextPlayback:
         self._duration_ms = track.duration_ms
         self._captured = 0
         self._waited_for_next = False
-        self._out.append(track)
+        if self._place_known:
+            self._out.append(track)
 
     def _put(self, sound: bytes) -> None:
         self._captured += len(sound)

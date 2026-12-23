@@ -247,6 +247,13 @@ class Switching(ContextTest):
 
 
 class Around(ContextTest):
+    async def test_context_that_starts_somewhere_else_is_heard_without_a_position(self):
+        await self.start(Behaviour(loading_s=0.05, ignores_offset=["album"]))
+        await self.play(index=1, offset_ms=30_000)
+        heard = await self.box.hear(SECOND)
+        self.assertEqual(heard.markers, [])
+        self.assertEqual({uri for uri, *_ in self.songs_in(heard.sound)}, {"spotify:track:album0"})
+
     async def test_box_learns_that_a_paused_context_is_gone_with_its_soloist(self):
         await self.start()
         await self.play()
