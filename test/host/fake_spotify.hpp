@@ -13,6 +13,7 @@ namespace sanja::fakes {
 // The receiver: records what the core told it, as readable strings.
 class FakeSpotifyReceiver : public SpotifyReceiver {
 public:
+    bool isReady() const override { return ready; }
     bool isRegistered() const override { return registered; }
     void registerDevice() override { commands.push_back("register"); }
     void pause() override { commands.push_back("pause"); }
@@ -22,6 +23,7 @@ public:
     void restartTrack() override { commands.push_back("restart"); }
     void stop() override { commands.push_back("stop"); }
 
+    bool ready = true;
     bool registered = true;
     std::vector<std::string> commands;
 };

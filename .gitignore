@@ -1,9 +1,13 @@
 build/
+build-mp3/
+build-cspot/
+build-bridge/
 build-host/
 build-pydeps/
 managed_components/
 sdkconfig
 sdkconfig.old
+sdkconfig.*.local*
 dependencies.lock.bak
 webapp/node_modules/
 webapp/dist/

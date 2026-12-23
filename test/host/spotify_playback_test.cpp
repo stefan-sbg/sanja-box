@@ -113,6 +113,16 @@ TEST_F(SpotifyPlayback, WithoutTheChildsSpotifyAccountTheCardFlashesRed) {
     EXPECT_TRUE(webApi.starts.empty());
 }
 
+TEST_F(SpotifyPlayback, WhileTheReceiverIsNotReadyTheCardFlashesRedAtOnceAndNothingStarts) {
+    receiver.ready = false;
+
+    handle(CardPlaced{kSpotifyUid});
+
+    EXPECT_EQ(led.current(), LedPattern::CannotPlay);
+    EXPECT_TRUE(webApi.starts.empty());
+    EXPECT_TRUE(receiver.commands.empty());
+}
+
 TEST_F(SpotifyPlayback, WhenSpotifyCannotStartTheContextTheCardFlashesRed) {
     handle(CardPlaced{kSpotifyUid});
 

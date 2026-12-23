@@ -14,7 +14,7 @@
 
 // The SpotifyWebApi port: api.spotify.com over TLS (esp_http_client with the
 // certificate bundle), in its own task so the Box Core never waits for
-// Spotify. Starting a Context: look the box up among the Child's Spotify
+// Spotify. Starting a Context: look the receiver up among the Child's Spotify
 // Connect devices by name (waiting a little for the receiver to log in),
 // PUT /me/player/play with the context URI, the track offset and the
 // position, then shuffle and repeat off. Answers with SpotifyStarted or

@@ -239,15 +239,19 @@ public:
     virtual SpotifyTokenGrant refresh(const std::string& clientId, const std::string& refreshToken) = 0;
 };
 
-// The box's own Spotify Connect receiver (cspot), which plays a Spotify
-// Context the Web API started on it. Commands return at once. It reports
-// back through events: SpotifyTrackPlaying while a track plays,
-// SpotifyContextEnded when the Context has run out.
+// The Spotify Connect receiver, which plays a Spotify Context the Web API
+// started on it: cspot on the box itself, or the Spotify Bridge. Commands
+// return at once. It reports back through events: SpotifyTrackPlaying while
+// a track plays, SpotifyContextEnded when the Context has run out.
 class SpotifyReceiver {
 public:
     virtual ~SpotifyReceiver() = default;
+    // Whether starting a Context is worth trying at all. While not (e.g. the
+    // Spotify Bridge cannot be reached), a Spotify Card flashes red at once.
+    // A receiver that is ready may still have to log in, see isRegistered().
+    virtual bool isReady() const = 0;
     // Logged in to the Child's Spotify Account, so the Web API can see the
-    // box as a Spotify Connect device.
+    // receiver as a Spotify Connect device.
     virtual bool isRegistered() const = 0;
     // Logs in (again) with the stored credentials; returns at once.
     virtual void registerDevice() = 0;
@@ -273,7 +277,7 @@ struct SpotifyStart {
 class SpotifyWebApi {
 public:
     virtual ~SpotifyWebApi() = default;
-    // Plays the Context on the box's own Spotify Connect device (waiting a
+    // Plays the Context on the box's Spotify Connect receiver (waiting a
     // little for it to show up after registering), in its original order:
     // shuffle and repeat off. Answers with SpotifyStarted or
     // SpotifyStartFailed carrying start.playId.
@@ -281,8 +285,8 @@ public:
 };
 
 // Everything the box needs for Spotify: the accounts service (connecting
-// the Child's Spotify Account), the box's own Spotify Connect receiver and
-// the Spotify Web API that starts Contexts on it.
+// the Child's Spotify Account), the Spotify Connect receiver and the
+// Spotify Web API that starts Contexts on it.
 struct SpotifyPorts {
     SpotifyAccounts& accounts;
     SpotifyReceiver& receiver;

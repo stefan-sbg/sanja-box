@@ -6,40 +6,66 @@
 # that and uses the existing webapp/dist.
 # With SANJA_IN_CONTAINER=1 it runs directly, e.g. in CI inside the image;
 # webapp/dist must then exist already.
-# Spotify is off unless CONFIG_SANJA_SPOTIFY=y (in sdkconfig, or for a fresh
-# build in the files of SDKCONFIG_DEFAULTS, e.g.
-# SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.spotify"). Only then is
-# cspot (third_party/cspot, a git submodule) needed: it generates its
+# SANJA_VARIANT chooses a build variant:
+#   mp3     SD Folders only
+#   cspot   Spotify on the box itself through cspot (docs/adr/0004)
+#   bridge  Spotify through the Spotify Bridge (docs/adr/0005)
+# Each has its own build directory (build-<variant>/) and configuration
+# (sdkconfig.<variant>.local, made from the defaults by the first build), so
+# they can be built side by side. Without SANJA_VARIANT the build uses build/
+# and sdkconfig, as plain idf.py does: SD Folders only, unless sdkconfig (or
+# for a fresh build the files of SDKCONFIG_DEFAULTS) says otherwise.
+# Only cspot needs its git submodule (third_party/cspot): it generates its
 # protobuf code with nanopb, which needs Python protobuf and protoc; the
 # first such build installs them into build-pydeps/ (needs internet once).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IMAGE="${IDF_IMAGE:-espressif/idf:v5.5.1}"
+VARIANT="${SANJA_VARIANT:-}"
+
+SDKCONFIG_FILE="$ROOT/sdkconfig"
+VARIANT_ARGS=()
+if [[ -n "$VARIANT" ]]; then
+    case "$VARIANT" in
+        mp3) SDKCONFIG_DEFAULTS="sdkconfig.defaults" ;;
+        cspot) SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.spotify" ;;
+        bridge) SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.bridge" ;;
+        *)
+            echo "unknown SANJA_VARIANT '$VARIANT': use mp3, cspot or bridge" >&2
+            exit 1
+            ;;
+    esac
+    export SDKCONFIG_DEFAULTS
+    SDKCONFIG_FILE="$ROOT/sdkconfig.$VARIANT.local"
+    VARIANT_ARGS=(-B "$ROOT/build-$VARIANT" -D "SDKCONFIG=$SDKCONFIG_FILE")
+fi
 
 if [[ "${SANJA_IN_CONTAINER:-0}" != "1" ]]; then
     if [[ "${SANJA_SKIP_WEBAPP:-0}" != "1" ]]; then
         "$ROOT/scripts/build-webapp.sh"
     fi
     exec docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e SANJA_IN_CONTAINER=1 \
+        -e SANJA_VARIANT="$VARIANT" \
         ${SDKCONFIG_DEFAULTS:+-e SDKCONFIG_DEFAULTS="$SDKCONFIG_DEFAULTS"} \
         -v "$ROOT":/project -w /project "$IMAGE" scripts/build-firmware.sh "$@"
 fi
 
-# Is Spotify switched on for this build?
-spotify_on() {
-    if [[ -f "$ROOT/sdkconfig" ]]; then
-        grep -q '^CONFIG_SANJA_SPOTIFY=y' "$ROOT/sdkconfig"
-        return
+# Does this build contain cspot? It is the receiver whenever Spotify is on,
+# unless the Spotify Bridge is chosen (main/Kconfig.projbuild).
+cspot_on() {
+    local files=("$SDKCONFIG_FILE") paths=() file
+    if [[ ! -f "$SDKCONFIG_FILE" ]]; then
+        IFS=';' read -ra files <<< "${SDKCONFIG_DEFAULTS:-sdkconfig.defaults}"
     fi
-    local defaults
-    IFS=';' read -ra defaults <<< "${SDKCONFIG_DEFAULTS:-sdkconfig.defaults}"
-    for file in "${defaults[@]}"; do
-        if grep -qs '^CONFIG_SANJA_SPOTIFY=y' "$ROOT/$file"; then return 0; fi
+    for file in "${files[@]}"; do
+        if [[ "$file" != /* ]]; then file="$ROOT/$file"; fi
+        if [[ -f "$file" ]]; then paths+=("$file"); fi
     done
-    return 1
+    if [[ ${#paths[@]} -eq 0 ]]; then return 1; fi
+    grep -q '^CONFIG_SANJA_SPOTIFY=y' "${paths[@]}" && ! grep -q '^CONFIG_SANJA_SPOTIFY_BRIDGE=y' "${paths[@]}"
 }
 
-if spotify_on; then
+if cspot_on; then
     if [[ ! -f "$ROOT/third_party/cspot/cspot/bell/CMakeLists.txt" ]]; then
         echo "cspot is missing: run 'git submodule update --init --recursive'" >&2
         exit 1
@@ -56,4 +82,4 @@ if spotify_on; then
 fi
 
 if [[ $# -eq 0 ]]; then set -- build; fi
-idf.py "$@"
+idf.py "${VARIANT_ARGS[@]}" "$@"

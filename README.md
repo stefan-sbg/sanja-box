@@ -42,7 +42,7 @@ A fresh box can be set up from a phone (see
 
 Spotify is **off by default** ([ADR 0004](docs/adr/0004-spotify-off-by-default.md)):
 Spotify refuses audio keys to cspot for newer accounts, so the box plays SD
-Folders only. With the build switch on (see [Build](#build)), a Parent can
+Folders only. In the cspot build variant (see [Build variants](#build-variants)), a Parent can
 connect the Child's Spotify Account in the Web App (see
 [Connecting Spotify](#connecting-spotify)); a Card then plays a Spotify
 playlist, album or show on the box itself (see [Spotify Cards](#spotify-cards)).
@@ -56,7 +56,7 @@ playlist, album or show on the box itself (see [Spotify Cards](#spotify-cards)).
 | `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Parent Accounts, Wi-Fi, Cards, settings, status, SD Folders) and the firmware update. No ESP-IDF dependencies. |
 | `components/web_app/` | The built Web App (`webapp/dist`), embedded in the app image, with a table from URL path to gzipped file. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
-| `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto, OTA, and with the Spotify build switch the Spotify Connect receiver and Spotify Web API) and the task that feeds events to the core. |
+| `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto, OTA, and in the build variants with Spotify the Spotify Connect receiver, `cspot_receiver` or `bridge_receiver`, and the Spotify Web API) and the task that feeds events to the core. |
 | `third_party/cspot/` | [cspot](https://github.com/philippe44/cspot) (philippe44's fork), the Spotify Connect receiver, as a git submodule pinned to a commit (GPL-3.0). |
 | `components/minimp3/` | [minimp3](https://github.com/lieff/minimp3) MP3 decoder (CC0), vendored unchanged. |
 | `pages/` | **Spotify relay page** (ADR 0002), published on GitHub Pages by `.github/workflows/pages.yml`; its logic is tested in `webapp/test/relay.test.js`. |
@@ -68,8 +68,8 @@ playlist, album or show on the box itself (see [Spotify Cards](#spotify-cards)).
 
 ## Requirements
 
-The repository has a submodule (cspot), needed only for a build with
-Spotify: clone with `--recursive` or run
+The repository has a submodule (cspot), needed only for the cspot
+build variant: clone with `--recursive` or run
 `git submodule update --init --recursive`.
 
 Docker. Firmware and host tests run in the `espressif/idf:v5.5.1` image.
@@ -121,15 +121,36 @@ a USB flash writes. Set `SANJA_SKIP_WEBAPP=1` to reuse an existing
 e.g. `scripts/build-firmware.sh menuconfig`. Options of the box (LED count,
 maximum LED brightness, which the Web App's brightness is a percentage of)
 are under "Sanja Box" in menuconfig.
-**Spotify** is off unless `CONFIG_SANJA_SPOTIFY` is on: "Sanja Box" →
-"Spotify" in menuconfig, or for a build without an `sdkconfig` yet
-`SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.spotify" scripts/build-firmware.sh`.
-Only then does the build need the cspot submodule and the receiver's client
-secret (menuconfig, [ADR 0003](docs/adr/0003-spotify-receiver-client-secret.md)).
-cspot generates protobuf code with nanopb; the first such build installs nanopb's
+After changing `sdkconfig.defaults`, delete `sdkconfig` so the build picks the
+defaults up.
+
+### Build variants
+
+| Variant | Spotify | Needs | Image |
+| --- | --- | --- | --- |
+| `mp3` (default) | none, SD Folders only ([ADR 0004](docs/adr/0004-spotify-off-by-default.md)) | | about 1.2 MB |
+| `cspot` | on the box itself through cspot | the cspot submodule and the receiver's client secret ([ADR 0003](docs/adr/0003-spotify-receiver-client-secret.md)) | about 1.9 MB |
+| `bridge` | through the Spotify Bridge ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)); not finished: Spotify Cards flash red | | about 1.4 MB |
+
+```sh
+SANJA_VARIANT=bridge scripts/build-firmware.sh
+```
+
+builds a variant into `build-bridge/` with its own configuration in
+`sdkconfig.bridge.local` (likewise for the others), so the variants can be
+built side by side. Both are ignored by git. Pass `idf.py` arguments as above;
+the client secret, for example, is set with
+`SANJA_VARIANT=cspot scripts/build-firmware.sh menuconfig`. After changing
+`sdkconfig.defaults`, delete the `sdkconfig.<variant>.local` files too.
+
+Without `SANJA_VARIANT` the build uses `build/` and `sdkconfig` as described
+above: MP3-only, unless Spotify is on in menuconfig ("Sanja Box" → "Spotify",
+then the receiver: cspot or Spotify Bridge). An `sdkconfig` that only has
+`CONFIG_SANJA_SPOTIFY=y` means cspot.
+
+cspot generates protobuf code with nanopb; the first cspot build installs nanopb's
 Python dependencies (protobuf 4, grpcio-tools for `protoc`) into
-`build-pydeps/`, which needs internet once. After changing
-`sdkconfig.defaults`, delete `sdkconfig` so the build picks the defaults up.
+`build-pydeps/`, which needs internet once.
 
 ## Flash (USB)
 
@@ -327,7 +348,7 @@ plays nothing.
 
 ## Connecting Spotify
 
-Only with the Spotify build switch on (see [Build](#build)); without it the
+Only in the build variants with Spotify (see [Build variants](#build-variants)); in the MP3-only one the
 `/api/spotify` resources answer 404 and the Web App hides Spotify.
 
 The Child's Spotify Account is connected with Authorization Code + PKCE
@@ -369,8 +390,10 @@ four levels below the root, e.g. `/Bobo` or `/Hörspiele/Sams`.
 
 ## Spotify Cards
 
-Only with the Spotify build switch on. Without it, a Card cannot be assigned
-a Spotify Context; Spotify Cards from an import are kept and flash red.
+Only in the build variants with Spotify. In the MP3-only one, a Card cannot be
+assigned a Spotify Context; Spotify Cards from an import are kept and flash
+red. What follows describes the cspot variant; in the bridge variant Spotify
+Cards can be assigned but flash red until the Spotify Bridge is supported.
 
 A Card plays a Spotify playlist, album or show (a Spotify Context) on the box
 itself, with the Child's Spotify Account (Premium). In the Web App, pick
@@ -413,7 +436,7 @@ episode order of shows, and that cspot reports a takeover by another device
 
 ## Licence
 
-The firmware can include cspot (with the Spotify build switch), which is GPL-3.0-or-later, so the Sanja Box as
+The firmware can include cspot (in the cspot build variant), which is GPL-3.0-or-later, so the Sanja Box as
 a whole is licensed under the GNU General Public License v3 (see
 [LICENSE](LICENSE)). Whoever gets a firmware image must be able to get its
 source. Vendored and fetched components keep their own licences (minimp3:
@@ -423,5 +446,6 @@ CC0; ESP-IDF and the component registry libraries: Apache-2.0 or MIT).
 
 `.github/workflows/ci.yml` runs the Web App contract tests and build (Node 22),
 and the host tests and the firmware build in the same `espressif/idf:v5.5.1`
-image. A second firmware job builds with Spotify (`sdkconfig.spotify`, with
-the cspot submodule) so that code keeps compiling; its image is not kept. The firmware job uses the Web App built by the first job.
+image. Two more firmware jobs build the variants `cspot` (with the submodule)
+and `bridge` (without it) so that code keeps compiling; their images are not
+kept. The firmware jobs use the Web App built by the first job.
