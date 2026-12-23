@@ -30,6 +30,10 @@ _Avoid_: Spotify user, Spotify login
 The device at home that receives Spotify Contexts for the box and sends it their sound; the box decides what plays, and the sound comes out of the box.
 _Avoid_: Relay, server, Raspberry Pi, Soloist (as the general term)
 
+**Pairing Code**:
+The code the Spotify Bridge makes up once and a Parent enters in the Web App, so that the box and the bridge accept only each other.
+_Avoid_: Password, PIN, token
+
 **Track**:
 One audio file of an SD Folder, or one song or episode of a Spotify Context; Content plays its Tracks in order.
 _Avoid_: Song, title, file (as the general term)

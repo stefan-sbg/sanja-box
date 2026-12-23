@@ -17,6 +17,7 @@
 #include "box_core/box_core.hpp"
 #include "cJSON.h"
 #include "fake_audio_output.hpp"
+#include "fake_bridge.hpp"
 #include "fake_firmware.hpp"
 #include "fake_playback.hpp"
 #include "fake_spotify.hpp"
@@ -167,11 +168,14 @@ protected:
     FakeSpotifyAccounts spotify;
     FakeSpotifyReceiver receiver;
     FakeSpotifyWebApi webApi;
+    FakeBridge bridge;
     // A box with Spotify unless the scenario says "spotify": false (a box
-    // built without CONFIG_SANJA_SPOTIFY).
+    // built without CONFIG_SANJA_SPOTIFY), and with the Spotify Bridge only
+    // if it says "bridge": true (CONFIG_SANJA_SPOTIFY_BRIDGE).
     BoxCore core{BoxCore::Ports{led, clock, sd, player, audio, storage, network, crypto, nullptr,
                                 withSpotify() ? std::optional<SpotifyPorts>{SpotifyPorts{spotify, receiver, webApi}}
-                                              : std::nullopt},
+                                              : std::nullopt,
+                                withBridge() ? &bridge : nullptr},
                  {}};
     FakeFirmwareSlot firmwareSlot = [] {
         FakeFirmwareSlot slot;
@@ -187,6 +191,21 @@ protected:
 
     bool withSpotify() const {
         return !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(scenario(GetParam()), "spotify"));
+    }
+
+    bool withBridge() const {
+        return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(scenario(GetParam()), "bridge"));
+    }
+
+    static BridgeConnection bridgeConnectionOf(const std::string& state) {
+        if (state == "connecting") return BridgeConnection::Connecting;
+        if (state == "unreachable") return BridgeConnection::Unreachable;
+        if (state == "wrong-code") return BridgeConnection::WrongCode;
+        if (state == "incompatible") return BridgeConnection::Incompatible;
+        if (state == "not-logged-in") return BridgeConnection::NotLoggedIn;
+        if (state == "ready") return BridgeConnection::Ready;
+        ADD_FAILURE() << "unknown bridgeConnection state " << state;
+        return BridgeConnection::Unreachable;
     }
 
     // The SD card of the scenario: {"/Bobo": ["01.mp3"]}, parent folders included.
@@ -233,6 +252,8 @@ protected:
             core.handle(NetworkConnectFailed{});
         } else if (boxEvent == "networkDisconnected") {
             core.handle(NetworkDisconnected{});
+        } else if (boxEvent == "bridgeConnection") {
+            bridge.connection = bridgeConnectionOf(stringOf(step, "state"));
         } else if (boxEvent == "sdCardFull") {
             sd.free = 0;
         } else {

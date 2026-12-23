@@ -2,6 +2,7 @@
 
 #include <optional>
 
+#include "bridge_pairing.hpp"
 #include "card_registry.hpp"
 #include "control_mapping.hpp"
 #include "learning.hpp"
@@ -45,6 +46,7 @@ struct BoxCore::Impl {
           networking(ports.storage, ports.network),
           spotify(ports.storage, ports.crypto, ports.clock, ports.spotify ? &ports.spotify->accounts : nullptr,
                   settings.spotify),
+          bridge(ports.storage, ports.bridge),
           sdFolders(ports.sdFiles),
           power(ledPresenter) {}
 
@@ -65,6 +67,7 @@ struct BoxCore::Impl {
     Networking networking;
     ControlMapping controlMapping;
     SpotifyConnectionKeeper spotify;
+    BridgePairing bridge;
     Learning learning;
     SdFolders sdFolders;
     PowerPolicy power;
@@ -78,6 +81,7 @@ struct BoxCore::Impl {
         ledPresenter.setBase(LedPattern::Idle);
         volumePolicy.boot();
         networking.start(now());
+        bridge.start();
         power.booted(now());
     }
     void on(const CardPlaced& e) {
@@ -394,6 +398,14 @@ SpotifyToken BoxCore::spotifyToken() const { return impl_->spotify.token(); }
 void BoxCore::spotifyRefreshAnswered(const SpotifyConnection& request, const SpotifyTokenGrant& grant) {
     impl_->spotify.refreshAnswered(request, grant);
 }
+
+bool BoxCore::bridgeAvailable() const { return impl_->ports.bridge != nullptr; }
+
+BridgeState BoxCore::bridgeState() const { return impl_->bridge.state(); }
+
+bool BoxCore::pairBridge(const std::string& typedCode) { return impl_->bridge.pair(typedCode); }
+
+void BoxCore::unpairBridge() { impl_->bridge.unpair(); }
 
 std::vector<SdFolderSummary> BoxCore::sdFolderSummaries() { return impl_->sdFolders.list(); }
 

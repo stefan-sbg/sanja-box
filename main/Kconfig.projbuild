@@ -73,8 +73,9 @@ menu "Sanja Box"
             help
                 The Spotify Bridge receives Spotify Contexts for the box and
                 sends it their sound (docs/adr/0005). Needs neither the cspot
-                submodule nor a Client Secret. Not finished: the receiver is
-                never ready, so Spotify Cards flash red.
+                submodule nor a Client Secret. Not finished: the box pairs
+                with the bridge, but gets no sound yet, so Spotify Cards
+                flash red.
     endchoice
 
     config SANJA_SPOTIFY_REDIRECT_URI

@@ -2,8 +2,9 @@
 
 #include "spotify_receiver.hpp"
 
-// The SpotifyReceiver port for the Spotify Bridge (docs/adr/0005). There is
-// no link to a bridge yet, so it is never ready: Spotify Cards flash red.
+// The SpotifyReceiver port for the Spotify Bridge (docs/adr/0005). The box
+// pairs with a bridge (bridge_client.hpp), but the bridge sends no sound yet,
+// so this is never ready: Spotify Cards flash red.
 class BridgeReceiver : public SpotifyReceiverAdapter {
 public:
     void startingContext(const sanja::SpotifyStart&) override {}

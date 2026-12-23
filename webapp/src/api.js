@@ -71,6 +71,10 @@ export const api = {
   disconnectSpotify: () => call('DELETE', '/api/spotify'),
   // A short-lived access token for looking up Context names at Spotify.
   spotifyToken: () => call('GET', '/api/spotify/token'),
+  // The Spotify Bridge: { state }; 404 on a box built without it.
+  bridge: () => call('GET', '/api/spotify/bridge'),
+  pairBridge: (code) => call('PUT', '/api/spotify/bridge', { code }),
+  unpairBridge: () => call('DELETE', '/api/spotify/bridge'),
   cards: () => call('GET', '/api/cards'),
   // content: { type: 'sd-folder', path } or { type: 'spotify', uri, name }
   saveCard: (uid, name, content) => call('PUT', `/api/cards/${encodeURIComponent(uid)}`, { name, content }),

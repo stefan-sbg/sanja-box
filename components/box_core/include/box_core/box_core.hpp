@@ -34,6 +34,8 @@ public:
         // Optional: without Spotify, connecting the Child's Spotify Account
         // fails and Cards with a Spotify Context flash red.
         std::optional<SpotifyPorts> spotify = std::nullopt;
+        // Optional: only a box built for the Spotify Bridge has it.
+        BridgePort* bridge = nullptr;
     };
 
     // The Cards and the configuration (Parent Accounts, sessions, Wi-Fi
@@ -130,6 +132,17 @@ public:
     SpotifyToken spotifyToken() const;
     // Ignored if the connection has changed since the request was taken.
     void spotifyRefreshAnswered(const SpotifyConnection& request, const SpotifyTokenGrant& grant);
+    // The Spotify Bridge (ADR 0005).
+    // Whether the box is built for it (Ports::bridge).
+    bool bridgeAvailable() const;
+    BridgeState bridgeState() const;
+    // Pairs with the bridge that has this Pairing Code, instead of any
+    // other: keeps the code and connects. Case, spaces and dashes in the
+    // code do not matter; false if it is malformed. Whether the bridge
+    // accepts the code shows in bridgeState().
+    bool pairBridge(const std::string& typedCode);
+    // Disconnects and forgets the code.
+    void unpairBridge();
     // Cards.
     // Every known Card, in the order they were added, and whether its
     // Content is missing. Reads the SD card.
