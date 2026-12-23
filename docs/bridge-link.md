@@ -159,6 +159,12 @@ Soloist has reported the effect, so a late report never counts for another
 skip. Before going back it seeks to 0, as Soloist restarts a Track that has
 played for 3 s.
 
+What PulseAudio still held of the old Track comes out of the pipe first, also
+after Soloist has gone on. The gap while Soloist loads the new Track shows where
+it ends. If Soloist loads so fast that there is none (under 50 ms), the bridge
+leaves out as much as could be old: rather up to 46 ms of the new Track are
+lost than the old one is heard.
+
 As soon as it is certain where the skip goes, before Soloist is there, the
 bridge sends a `track` marker (`durationMs` 0 if unknown) as the first thing in
 the stream. **The first markers in the answer to a `skip` count at once**, not
@@ -171,6 +177,12 @@ knows the last Track from Soloist's queue: no Track of the Context is left in
 it. While Soloist has not said what follows the current Track, the bridge asks
 and waits; after 3 s it takes the Track for the last one, as Autoplay must never
 be heard.
+
+Soloist may have left the Context already when the box still hears the end of
+the last Track: for Autoplay, which it may report as a Context of its own. Then
+the bridge takes it back to the last Track first. This is no takeover, even if
+Soloist cannot go back: then the skip ends in a `lost` without a reason, and the
+box starts the Context anew where the skip went.
 
 If Soloist shows no effect for 3 s, the bridge tries once more. After another
 3 s it sends `lost`. It also answers a `skip` with `lost` if there is no Context

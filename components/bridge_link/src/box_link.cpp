@@ -10,7 +10,6 @@ namespace sanja {
 namespace {
 
 const std::string kMagic = "SNJB";
-constexpr char kVersion = 1;
 constexpr std::size_t kNonceBytes = 32;
 
 constexpr std::uint32_t kMostDays = 1000;  // Soloist's builds last 90
@@ -56,7 +55,7 @@ bool readNumber(const Json& message, const char* name, bool optional, std::uint3
 
 BoxLink::BoxLink(std::string code, const LinkNonce& nonce, std::uint32_t nowMs)
     : code_(std::move(code)), nonce_(nonce), startedMs_(nowMs), heardMs_(nowMs), heartbeatMs_(nowMs) {
-    put(kLinkHello, kMagic + kVersion + std::string(nonce_.begin(), nonce_.end()));
+    put(kLinkHello, kMagic + kLinkVersion + std::string(nonce_.begin(), nonce_.end()));
 }
 
 void BoxLink::received(const std::uint8_t* data, std::size_t size, std::uint32_t nowMs) {
@@ -116,7 +115,7 @@ void BoxLink::handle(const LinkFrame& frame) {
 void BoxLink::answerChallenge(const std::string& payload) {
     if (!startsWithMagic(payload)) {
         end_ = LinkEnd::Lost;
-    } else if (payload[kMagic.size()] != kVersion) {
+    } else if (payload[kMagic.size()] != kLinkVersion) {
         end_ = LinkEnd::Incompatible;
     } else if (payload.size() != kMagic.size() + 1 + kNonceBytes) {
         end_ = LinkEnd::Lost;

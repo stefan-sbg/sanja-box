@@ -152,8 +152,22 @@ class DownloadServer:
         self._process.join()
 
 
-def install(archive: Path = ARCHIVE) -> Terminal:
-    return Terminal("bash", INSTALLER, SANJA_TEST_SOLOIST_ARCHIVE=str(archive))
+def install() -> Terminal:
+    return Terminal("bash", INSTALLER, SANJA_TEST_SOLOIST_ARCHIVE=str(ARCHIVE))
+
+
+def install_again() -> Terminal:
+    """As a Parent does, with what the download server offers."""
+    return Terminal("bash", INSTALLER)
+
+
+def ends(program: str) -> str:
+    """A build that says its version but does not run."""
+    return program.replace(SERVES, f"    return 1\n{SERVES}")
+
+
+def loses_the_login(program: str) -> str:
+    return program.replace(SERVES, f'    (data / "session").write_text("broken")\n    return 1\n{SERVES}')
 
 
 def pack(path: Path, program: str) -> Path:
@@ -170,6 +184,12 @@ class InstalledBridge(unittest.TestCase):
     def setUpClass(cls):
         cls.stand_in = (HERE / "stand_in_soloist.py").read_text()
         pack(ARCHIVE, cls.stand_in)
+
+    @classmethod
+    def serve_downloads(cls):
+        """Needs what the installer installs."""
+        cls.server = DownloadServer()
+        cls.addClassCleanup(cls.server.close)
 
     def assertRunning(self):
         for unit in UNITS:
@@ -398,25 +418,38 @@ class Installation(InstalledBridge):
         self.assertEqual("\n".join(line for line in result.stderr.splitlines() if "sanja-" in line), "")
 
     def test_14_again_updates_and_keeps_code_key_and_login(self):
+        self.serve_downloads()
         code = self.code()
-        newer = pack(Path("/tmp/newer.tar.gz"), self.stand_in.replace("stand-in 1", "stand-in 2"))
+        self.offer(2)
         Path("/opt/sanja-bridge/service/sanja_bridge/service.py").unlink()
         Path("/etc/systemd/system/sanja-soloist.service").unlink()
-        terminal = install(newer)
+        terminal = install_again()
         self.assertEqual(terminal.end(), 0, terminal.output)  # asks nothing
+        self.assertIn("ist aktualisiert.", terminal.output)
         self.assertRunning()
         self.assertEqual(self.code(), code)
         self.assertIn(code, terminal.output)
-        self.assertEqual((SOLOIST / "api-key").read_text(), KEY)
-        self.assertTrue((SOLOIST / "session").exists())
-        self.assertIn("stand-in 2", run("sanja-bridge", "status"))
+        self.assertKeptVersion2()
 
-    def test_15_again_with_a_broken_build_keeps_the_old_one(self):
-        terminal = install(pack(Path("/tmp/broken.tar.gz"), "#!/bin/sh\nexit 1\n"))
-        terminal.expect("bisherige")
-        self.assertEqual(terminal.end(), 0, terminal.output)
-        self.assertRunning()
+    def test_15_again_with_a_new_build_that_is_no_good_keeps_the_old_one(self):
+        cases = {
+            "broken": (lambda _: "#!/bin/sh\nexit 1\n", "unbrauchbar"),
+            "does not run": (ends, "wieder in Betrieb"),
+            "damages the login": (loses_the_login, "wieder in Betrieb"),
+        }
+        for case, (change, message) in cases.items():
+            with self.subTest(case):
+                self.offer(3, change)
+                terminal = install_again()
+                self.assertEqual(terminal.end(), 0, terminal.output)
+                self.assertIn(message, terminal.output)
+                self.assertRunning()
+                self.assertKeptVersion2()
+
+    def assertKeptVersion2(self):
         self.assertIn("stand-in 2", run("sanja-bridge", "status"))
+        self.assertEqual((SOLOIST / "api-key").read_text(), KEY)
+        self.assertEqual((SOLOIST / "session").read_text(), "logged in")
 
     def test_16_replaces_the_key(self):
         terminal = Terminal("sanja-bridge", "key").expect("unsichtbar").type("with a space\n")
@@ -434,8 +467,7 @@ class Update(InstalledBridge):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.server = DownloadServer()
-        cls.addClassCleanup(cls.server.close)
+        cls.serve_downloads()
 
     def journal(self, since: str) -> str:
         return run("journalctl", "--no-pager", "-o", "cat", "-u", UPDATE, "--since", f"@{since}")
@@ -474,12 +506,6 @@ class Update(InstalledBridge):
         self.assertEqual(pid("sanja-soloist"), former)
 
     def test_03_old_version_stays_whatever_is_wrong_with_the_new_one(self):
-        def ends(program):
-            return program.replace(SERVES, f"    return 1\n{SERVES}")
-
-        def loses_the_login(program):
-            return program.replace(SERVES, f'    (data / "session").write_text("broken")\n    return 1\n{SERVES}')
-
         cases = {
             "unreachable": (self.server.archive.unlink, "Internet"),
             "broken": (lambda: self.offer(4, lambda _: "nonsense"), "unbrauchbar"),

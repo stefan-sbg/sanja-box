@@ -16,7 +16,7 @@ BRIDGE = Path(__file__).parents[1]
 sys.path[:0] = [str(BRIDGE), str(BRIDGE / "test1")]
 
 from simulated_soloist import Behaviour, SimulatedSoloist  # noqa: E402
-from tests.test_context import ALBUM, OTHER, songs  # noqa: E402
+from tests.test_context import ALBUM, OTHER, make_tracks  # noqa: E402
 
 from chain_test.pulse_sound import PulseSound  # noqa: E402
 
@@ -67,9 +67,9 @@ class Chain(unittest.IsolatedAsyncioTestCase):
             while not ((RUN / "native").exists() and (RUN / "soloist.pcm").exists()):
                 await asyncio.sleep(0.05)
 
-    async def start_soloist(self, port: int = 24726, song_ms: int = 5000, **behaviour) -> None:
+    async def start_soloist(self, port: int = 24726, track_ms: int = 5000, **behaviour) -> None:
         self.sound = PulseSound()
-        library = {ALBUM: songs("album", 3, song_ms), OTHER: songs("other", 3, song_ms)}
+        library = {ALBUM: make_tracks("album", 3, track_ms), OTHER: make_tracks("other", 3, track_ms)}
         self.soloist = SimulatedSoloist("Sanja Box", self.sound, Behaviour(loading_s=0.1, **behaviour), library)
         self.sound.numbers.track_uri = lambda: self.soloist.current.uri
         await self.soloist.serve("127.0.0.1", port)
@@ -111,7 +111,7 @@ class Chain(unittest.IsolatedAsyncioTestCase):
 
     def heard(self, since: int = 0) -> list[tuple[str, int, int]]:
         """What was heard, without the silence that PulseAudio fills up with until a Context has begun."""
-        runs = self.sound.numbers.songs_in(HEARD.read_bytes()[since:])
+        runs = self.sound.numbers.tracks_in(HEARD.read_bytes()[since:])
         contexts = {"": ""} | {uri: uri[:-1] for uri, *_ in runs if uri}
         kept = []
         for number, (uri, first, length) in enumerate(runs):
@@ -155,11 +155,11 @@ class Chain(unittest.IsolatedAsyncioTestCase):
     async def test_soloist_that_hangs_goes_on_and_one_that_stays_silent_is_started_again(self):
         await self.soloist.close()
         said = len(self.said)
-        await self.start_soloist(song_ms=20_000, stalls=[[1, 1000], [3, 1000], [3, 1000]])
+        await self.start_soloist(track_ms=20_000, stalls=[[1, 1000], [3, 1000], [3, 1000]])
         await self.box_says("ready", said)
         await self.play()
         away = await self.box_says("away")
-        runs = [run for run in self.sound.numbers.songs_in(HEARD.read_bytes()) if run[0]]
+        runs = [run for run in self.sound.numbers.tracks_in(HEARD.read_bytes()) if run[0]]
         heard = 0
         for uri, first, length in runs:  # nothing lost or repeated around the first gap
             self.assertEqual((uri, first), ("spotify:track:album0", heard), runs)

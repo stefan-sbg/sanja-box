@@ -11,6 +11,7 @@ from .sound import FRAME_BYTES, SoundSource
 from .sound_pipe import SoundPipe
 
 QUIET_S = 0.3  # without sound, after which nothing more comes of the last Track
+LOOK_S = 0.02  # between two looks at an empty pipe while Soloist goes to another Track
 SKIM_SPEED = 4  # times the speed of playback, for sound that is thrown away
 SKIP_S = 3  # without any sign of a skip getting on, after which something is done about it
 MOST_WAITING_BYTES = SAMPLE_RATE * FRAME_BYTES
@@ -76,11 +77,12 @@ class ContextSound:
             if self._pipe.is_empty():
                 playback.pipe_is_empty()
             sound = b""
+            wait_s = LOOK_S if playback.must_capture else QUIET_S
             try:
-                async with asyncio.timeout(QUIET_S):
+                async with asyncio.timeout(wait_s):
                     sound = await self._pipe.read()
             except TimeoutError:
-                quiet_s += QUIET_S
+                quiet_s += wait_s
                 playback.pipe_stayed_empty()
             if playback.phase is not Phase.DRAINING:
                 quiet_s = 0

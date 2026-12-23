@@ -162,7 +162,7 @@ defaults up.
 | --- | --- | --- | --- |
 | `mp3` (default) | none, SD Folders only ([ADR 0004](docs/adr/0004-spotify-off-by-default.md)) | | about 1.2 MB |
 | `cspot` | on the box itself through cspot | the cspot submodule and the receiver's client secret ([ADR 0003](docs/adr/0003-spotify-receiver-client-secret.md)) | about 1.9 MB |
-| `bridge` | through the Spotify Bridge ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)); not finished: Spotify Cards play, pause, skip and recover from interruptions, but the hardware tests are still to come | | about 1.4 MB |
+| `bridge` | through the Spotify Bridge ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)); complete, but built ahead of its hardware tests and unproven until they have passed | | about 1.4 MB |
 | `bridge-tone` | as `bridge`, but it only plays a test tone, see [Testing the Wi-Fi](#testing-the-wi-fi) | | about 1.4 MB |
 
 ```sh
@@ -469,11 +469,15 @@ episode order of shows, and that cspot reports a takeover by another device
 
 ## Spotify Bridge
 
-Only in the `bridge` build variant, and not finished
+Only in the `bridge` build variant
 ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)): the box
 and the bridge pair and stay connected, and Spotify Cards play, with Next and
-Previous. The tests with the hardware are still to come. There is also a test
-tone.
+Previous. There is also a test tone.
+
+**Unproven so far:** all of it was built ahead, against a simulated Soloist and
+a simulated box, because the Raspberry Pi arrives later. The default firmware
+stays MP3-only until the two hardware tests of ADR 0005 and the hardware
+acceptance have passed.
 
 If the sound stays away for 10 s, whatever the reason, the box pauses, keeps its
 Position and flashes red. It does not go on by itself; Play or placing the Card
@@ -508,7 +512,8 @@ The script speaks German. It
 
 From then on everything starts by itself, also after a power cut. Run the script
 again (from a newer copy of this repository, if there is one) to repair or
-update the bridge and Soloist; the Pairing Code, the key and the login stay.
+update the bridge and Soloist; the Pairing Code, the key and the login stay. A
+newer Soloist is tried first then, as in every update (see below).
 Afterwards there is one command:
 
 | Command | |

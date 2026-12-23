@@ -133,7 +133,4 @@ enum class BridgeConnection {
     Ready,         // connected, and the bridge is logged in to Spotify
 };
 
-// The same as a Parent sees it: with NotPaired while no code was entered.
-enum class BridgeState { NotPaired, Connecting, Unreachable, WrongCode, Incompatible, NotLoggedIn, Ready };
-
 }  // namespace sanja

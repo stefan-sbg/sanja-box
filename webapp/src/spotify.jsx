@@ -8,7 +8,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
 import { Field, Page, useSubmit } from './app.jsx';
-import { Bridge } from './bridge.jsx';
+import { Bridge, useBridgeAvailable } from './bridge.jsx';
 
 const RETURN_TEXT = {
   connected: 'Spotify ist verbunden.',
@@ -59,6 +59,7 @@ const STATUS_TEXT = {
 
 export function Spotify({ onUnauthorized }) {
   const [spotify, setSpotify] = useState(null);
+  const hasBridge = useBridgeAvailable();
 
   const reload = () =>
     api
@@ -87,11 +88,13 @@ export function Spotify({ onUnauthorized }) {
       <p>{STATUS_TEXT[spotify.connection]}</p>
       {connected ? (
         <>
-          <p>
-            <small>
-              <Pairing />
-            </small>
-          </p>
+          {hasBridge === false && (
+            <p>
+              <small>
+                <Pairing />
+              </small>
+            </p>
+          )}
           <Disconnect onDone={reload} />
         </>
       ) : (
@@ -165,7 +168,8 @@ function ClientId({ current, connected, onSaved }) {
 }
 
 // Once, so the box can play Spotify itself: the Child's Spotify app pairs
-// with the box's Spotify Connect receiver.
+// with the box's Spotify Connect receiver (cspot). With the Spotify Bridge the
+// bridge is what has to be paired, see bridge.jsx.
 function Pairing() {
   return (
     <>

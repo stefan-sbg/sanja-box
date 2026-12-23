@@ -4,6 +4,10 @@ The box says how to skip and what it heard, and the presses add up to a goal.
 Soloist gets there one command at a time: the next one is sent only once it has
 reported what the last one did. So no report can be taken for that of another
 skip, and wherever Soloist ends up, its place in the Context is known.
+
+Soloist is ahead of what is heard, so it may have left the Context after the
+last Track, for Autoplay. That counts as one Track further, from where it has
+to be brought back: whether it can is only known by trying.
 """
 
 import logging
@@ -17,6 +21,8 @@ log = logging.getLogger(__name__)
 NEXT, RESTART, PREVIOUS = 1, 0, -1
 STEPS = {"skip_next": 1, "skip_prev": -1}  # Soloist's commands
 
+# This close to its end a Track may be over before a command arrives.
+NEAR_END_MS = 3000
 QUEUE_LIMIT = 10  # Soloist announces at most this many Tracks by itself
 
 
@@ -27,16 +33,21 @@ class Place:
 
 
 class Skip:
-    def __init__(self, soloist: Soloist, index: int, item: str, start: Place, ends_soon: bool):
+    def __init__(self, soloist: Soloist, context: str, index: int, item: str, start: Place, ends_soon: bool,
+                 is_through: bool):  # fmt: skip
         """index, item: the Track Soloist is on. start: where a press counts from if the box has heard nothing since.
-        ends_soon: Soloist may go on to the next Track by itself any moment."""
+        ends_soon: Soloist may go on to the next Track by itself any moment. is_through: that was the last Track, and
+        Soloist may have gone on to something else already."""
         self.goal = start
         self.index = index
         self.arrived = False  # Soloist is there and only has to play
         self.failed = False
         self.steps = 0  # that have shown an effect, presses included
+        self.is_outside = False  # it plays what follows the Context, or is not known to be back yet
         self._soloist = soloist
+        self._context = context
         self._item = item
+        self._track = item  # the last one of the Context
         self._from = start
         self._ends_soon = ends_soon
         self._presses: deque[int] = deque()  # not part of the goal yet
@@ -47,7 +58,12 @@ class Skip:
         self._repeats = False  # the next Track is the same one again
         self._tried_again = False
         self._last: int | None = None  # Track of the Context; None while unknown
+        self._last_is_certain = False  # as Soloist has gone past it
         self._known = index  # there are Tracks at least up to here
+        now = soloist.reported
+        if is_through and (now.item != item or now.item_source == "autoplay" or not now.is_in(context)):
+            self._leave()
+            self._item = now.item
 
     def press(self, step: int, heard: Place | None) -> None:
         """NEXT, RESTART or PREVIOUS. heard: what the box heard since the press before, if anything."""
@@ -66,12 +82,20 @@ class Skip:
         """Soloist.reported has changed with an event of this type."""
         now = self._soloist.reported
         same_again = event == "track_changed" and self._waits_for == "skip_next" and self._repeats
-        if now.item and (now.item != self._item or same_again):
-            self._moved()
+        moved = bool(now.item) and (now.item != self._item or same_again)
+        if not self.is_outside and self._leaves(moved):
+            self._leave()
+            self._on_another_track()
+        elif moved:
+            self._count()
+            self._on_another_track()
         elif event == "command_result" and now.done == "seek" and self._waits_for == "seek":
             self._waits_for = ""
             self._offset_ms = self._seeks_to
-            self._ends_soon = False
+            self._ends_soon = 0 < self._offset_ms and now.duration_ms - self._offset_ms <= NEAR_END_MS
+            self._stepped(gets_on=self.index == self.goal.index)
+        if self.is_outside and self.index == self._last and now.is_in(self._context):
+            self.is_outside = False
             self._stepped()
         self._go_on()
 
@@ -100,28 +124,49 @@ class Skip:
         self._told = self.goal
         return self.goal
 
-    def _stepped(self) -> None:
+    def _stepped(self, gets_on: bool = True) -> None:
+        """gets_on: not only what comes before a command that has shown no effect yet."""
         self.steps += 1
-        self._tried_again = False
+        self._tried_again = self._tried_again and not gets_on
 
-    def _moved(self) -> None:
+    def _leaves(self, moved: bool) -> bool:
+        """Soloist has gone on to Autoplay, or whatever follows the last Track."""
+        now = self._soloist.reported
+        if moved and now.item_source == "autoplay" and self._waits_for != "skip_prev":
+            return True
+        ends = self._ends_soon and self.index == self._last
+        return ends and (not now.is_in(self._context) or (moved and now.item_source != "context"))
+
+    def _leave(self) -> None:
+        self._last = self.index
+        self._last_is_certain = True
+        self.index += 1
+        self.is_outside = True
+        if self.goal.index > self._last:
+            self.goal = self._from if self._from.index == self._last else Place(self._last)
+
+    def _count(self) -> None:
         """Soloist is on another Track, because of a command or by itself."""
         now = self._soloist.reported
-        if now.item_source != "queue":  # one that a Spotify app has put in between is not in the Context
+        if self.is_outside and self.index > self._last:
+            if now.item == self._track:
+                self.index = self._last
+                self._soloist.send("get_state")  # whether it is the Context's
+        elif now.item_source != "queue":  # one that a Spotify app has put in between is not in the Context
             if self._waits_for in STEPS:
                 self.index += STEPS[self._waits_for]
             else:
                 self.index = max(0, self.index + now.steps_from(self._item))
+            self._track = now.item
+
+    def _on_another_track(self) -> None:
+        now = self._soloist.reported
         self._item = now.item
         self._offset_ms = 0
         self._ends_soon = False
         self.arrived = False
         if self._waits_for != "seek":
             self._waits_for = ""
-        if now.item_source == "autoplay":
-            self._last = self.index - 1
-            if self.goal.index > self._last:
-                self.goal = self._from if self._from.index == self._last else Place(self._last)
         self._stepped()
         now.upcoming_is_current = False  # also if it is the same Track again
         self._soloist.send("get_queue")
@@ -130,7 +175,7 @@ class Skip:
         if learn:
             self._learn()
         self._add_up()
-        if self._waits_for or self.arrived or self.failed:
+        if self._waits_for or self.arrived or self.failed or (self.is_outside and self.index == self._last):
             return
         if self.index < self.goal.index and not self._ends_soon:
             now = self._soloist.reported
@@ -164,10 +209,7 @@ class Skip:
     def _learn(self) -> None:
         """How far the Context goes, from what Soloist says comes next."""
         now = self._soloist.reported
-        if now.upcoming is None or not now.upcoming_is_current or self._waits_for in STEPS:
-            return
-        if now.item_source == "autoplay":
-            self._last = self.index - 1
+        if self._last_is_certain or not now.upcoming_is_current or self._waits_for in STEPS:
             return
         sources = [source for source in now.upcoming if source != "queue"]
         others = [source for source in sources if source != "context"]

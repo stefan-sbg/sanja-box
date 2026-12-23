@@ -84,6 +84,11 @@ class ContextPlaybackTest(unittest.TestCase):
             self.now += 0.3
             self.playback.pipe_stayed_empty()
 
+    def pipe_stays_empty(self, seconds: float) -> None:
+        self.playback.pipe_is_empty()
+        self.now += seconds
+        self.playback.pipe_is_empty()
+
     def out(self) -> list:
         """What the box gets: Tracks, and the milliseconds of sound between them."""
         items: list = []
@@ -129,21 +134,20 @@ class Beginning(ContextPlaybackTest):
         self.sound(50)
         self.state("buffering", "a")
         self.sound(10)  # was in the pipe before
-        self.playback.pipe_is_empty()
+        self.pipe_stays_empty(0.1)
         self.sound(30)
         self.state("playing", "a")
         self.sound(20)
         self.assertEqual(self.out(), [Track(0, 0, 10_000), 50])
 
-    def test_old_sound_is_at_most_a_full_pipe(self):
-        """PulseAudio refills it at once, so it may never be seen empty."""
+    def test_without_a_gap_sound_that_comes_before_the_report_may_be_old(self):
+        """PulseAudio may refill the pipe at once, so it may never be seen empty."""
         self.ask()
         self.state("buffering", "a")
-        self.playback.captured(bytes(4000))
-        self.playback.captured(b"\1\0\1\0" * 100)  # the first 24 sample frames are old
+        self.sound(300)
         self.state("playing", "a")
-        self.assertEqual(self.playback.take(), Track(0, 0, 10_000))
-        self.assertEqual(self.playback.waiting_bytes, 76 * 4)
+        self.sound(100)
+        self.assertEqual(self.out(), [Track(0, 0, 10_000), 100])
 
     def test_no_track_is_claimed_if_spotify_ignored_the_start(self):
         """Then nobody knows which Track plays, and the box is to keep the Position it has."""
@@ -359,6 +363,17 @@ class End(ContextPlaybackTest):
         self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000])
         self.assertEqual(self.playback.phase, Phase.OVER)
 
+    def test_track_of_another_context_that_is_reported_before_the_context_is_the_end(self):
+        """No Track after the last one is claimed."""
+        self.play(position_ms=9000)
+        self.queue()
+        self.sound(900)
+        self.event("track_changed", item=item("x"))
+        self.state("playing", "x", context=OTHER)
+        self.sound(300)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000])
+        self.assertEqual((self.playback.phase, self.lost), (Phase.OVER, 0))
+
     def test_paused_just_before_the_end_goes_on_there(self):
         self.play(position_ms=9000)
         self.queue(("x", "autoplay"))
@@ -538,7 +553,7 @@ class Hanging(ContextPlaybackTest):
         self.out()
         self.event("track_changed", item=item("b"))
         self.state("playing", "b")
-        self.playback.pipe_is_empty()
+        self.pipe_stays_empty(0.1)
         self.sound(200)
         self.assertEqual(self.out()[-2:], [Track(1, 0, 10_000), 200])
 

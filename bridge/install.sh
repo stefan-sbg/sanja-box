@@ -109,6 +109,12 @@ install_service() {
     systemctl daemon-reload
 }
 
+# Soloist is there and can run. Then a newer build has to prove itself first,
+# as in every update, and the one that works returns if it does not.
+soloist_works() {
+    [[ -z $STAND_IN && -x $APP/soloist/current/soloist && -e $STATE/key-saved ]]
+}
+
 install_soloist() {
     local archive=()
     if [[ -n $STAND_IN ]]; then
@@ -127,6 +133,7 @@ install_soloist() {
 }
 
 main() {
+    local update=0
     check_machine
     trap on_exit EXIT
     LOG=$(mktemp)
@@ -137,7 +144,12 @@ main() {
     step 2 "Bridge-Dienst einrichten"
     install_service
     step 3 "Soloist von Spotify holen"
-    install_soloist
+    if soloist_works; then
+        update=1
+        echo "Schon da. Ob es eine neuere Version gibt, zeigt sich zum Schluss."
+    else
+        install_soloist
+    fi
     step 4 "API-Schlüssel"
     if [[ -e $STATE/key-saved ]]; then
         echo "Schon gespeichert. Einen neuen speichert: sudo sanja-bridge key"
@@ -149,6 +161,10 @@ main() {
     quietly systemctl enable avahi-daemon.service sanja-bridge.target
     systemctl restart sanja-pulseaudio.service sanja-bridge.service sanja-soloist.service
     systemctl start sanja-bridge.target
+    if ((update)); then
+        # Whatever comes of it, a Soloist that runs is left; status shows it.
+        if "$APP/sanja-bridge" update; then rm -f "$APP/soloist/TEST-STAND-IN"; fi
+    fi
     if [[ ! -e $STATE/soloist/spotify-connected ]]; then
         local answer=""
         read -rp "Die Bridge jetzt mit dem Spotify-Konto des Kindes verbinden? [J/n] " answer || true

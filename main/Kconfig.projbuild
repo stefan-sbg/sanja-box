@@ -73,9 +73,8 @@ menu "Sanja Box"
             help
                 The Spotify Bridge receives Spotify Contexts for the box and
                 sends it their sound (docs/adr/0005). Needs neither the cspot
-                submodule nor a Client Secret. Not finished: Spotify Cards
-                play and pause, but Next/Previous and going on after a fault
-                are missing.
+                submodule nor a Client Secret. Complete, but not proven yet:
+                the tests with the real hardware are still to come.
     endchoice
 
     config SANJA_BRIDGE_TEST_TONE

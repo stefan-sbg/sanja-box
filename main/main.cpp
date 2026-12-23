@@ -11,7 +11,6 @@
 
 #include <esp_log.h>
 #include <sdkconfig.h>
-#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 
@@ -23,6 +22,7 @@
 #include "box_core/firmware_update.hpp"
 #include "buttons.hpp"
 #include "card_reader.hpp"
+#include "clock.hpp"
 #include "encoder.hpp"
 #include "headphone_jack.hpp"
 #include "crypto.hpp"
@@ -58,7 +58,7 @@ static_assert(std::is_trivially_copyable_v<sanja::Event>, "events are copied thr
 
 class SystemClock : public sanja::Clock {
 public:
-    std::uint32_t nowMs() const override { return static_cast<std::uint32_t>(esp_timer_get_time() / 1000); }
+    std::uint32_t nowMs() const override { return ::nowMs(); }
 };
 
 QueueHandle_t events;

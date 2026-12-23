@@ -6,11 +6,12 @@
 
 #include <esp_log.h>
 #include <esp_random.h>
-#include <esp_timer.h>
 #include <esp_vfs_eventfd.h>
 #include <fcntl.h>
 #include <mdns.h>
 #include <unistd.h>
+
+#include "clock.hpp"
 
 namespace {
 
@@ -23,8 +24,6 @@ constexpr int kSendTimeoutS = 5;
 constexpr int kReceiveWaitMs = 200;  // then heartbeats and a changed pairing get their turn
 constexpr std::size_t kReceiveBytes = 4096;
 constexpr TickType_t kIdleWait = pdMS_TO_TICKS(500);
-
-std::uint32_t nowMs() { return static_cast<std::uint32_t>(esp_timer_get_time() / 1000); }
 
 // A TCP socket, closed at the end of the scope.
 class Socket {
