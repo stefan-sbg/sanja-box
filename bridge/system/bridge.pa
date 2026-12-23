@@ -1,0 +1,4 @@
+# The whole configuration of the bridge's own PulseAudio. The directory is open
+# to the service user only, hence no further authentication.
+load-module module-native-protocol-unix socket=/run/sanja-bridge/native auth-anonymous=1
+load-module module-pipe-sink sink_name=soloist file=/run/sanja-bridge/soloist.pcm format=s16le rate=44100 channels=2

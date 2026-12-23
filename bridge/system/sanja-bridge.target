@@ -1,0 +1,8 @@
+# Everything the Spotify Bridge consists of; starting it starts what is missing.
+[Unit]
+Description=Spotify Bridge of the Sanja Box
+Wants=avahi-daemon.socket avahi-daemon.service
+Wants=sanja-pulseaudio.service sanja-bridge.service sanja-soloist.service
+
+[Install]
+WantedBy=multi-user.target

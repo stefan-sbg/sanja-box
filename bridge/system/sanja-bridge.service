@@ -1,0 +1,40 @@
+# The service the box connects to.
+[Unit]
+Description=Spotify Bridge service for the Sanja Box
+PartOf=sanja-bridge.target
+Wants=avahi-daemon.service
+After=avahi-daemon.service sanja-pulseaudio.service
+StartLimitIntervalSec=0
+
+[Service]
+User=sanja-bridge
+Group=sanja-bridge
+StateDirectory=sanja-bridge
+StateDirectoryMode=0700
+WorkingDirectory=/opt/sanja-bridge/service
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m sanja_bridge serve
+Restart=always
+RestartSec=5
+
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ProtectProc=invisible
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
