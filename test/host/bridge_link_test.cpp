@@ -414,6 +414,39 @@ TEST_F(SoundOverTheLink, ContextThatIsLostWhilePausedIsNotAskedForAnyMore) {
     EXPECT_FALSE(sound.isPlaying());
 }
 
+TEST_F(SoundOverTheLink, TakeoverThrowsAwayWhatIsBufferedAndIsToldOnce) {
+    const auto takenOver = [this](std::uint32_t stream) {
+        const std::string json = R"({"type":"lost","reason":"takeover"})";
+        receive(link, hexOf(encodeLinkFrame(LinkFrame{kLinkControl, stream, json})));
+    };
+    for (const bool paused : {false, true}) {
+        const std::uint32_t stream = sound.start("{}", now);
+        sent();
+        receiveSound(stream, 1000);
+        if (paused) sound.pause(now);
+        takenOver(stream - 1);  // about the stream before
+        EXPECT_FALSE(sound.nextHeard());
+
+        takenOver(stream);
+        EXPECT_FALSE(sound.isPlaying());
+        EXPECT_EQ(sound.read(pcm, 512, 0, now), 0u);
+        const auto marker = sound.nextHeard();
+        ASSERT_TRUE(marker);
+        EXPECT_TRUE(marker->takenOver);
+        EXPECT_FALSE(sound.nextHeard());
+        sound.resume();
+        EXPECT_FALSE(sound.isPlaying());
+    }
+    EXPECT_TRUE(link.isOpen());
+}
+
+TEST_F(SoundOverTheLink, TakeoverIsForgottenOnceTheBoxStartsAnew) {
+    sound.start("{}", now);
+    sound.lost(1, true);
+    sound.start("{}", now);
+    EXPECT_FALSE(sound.nextHeard());
+}
+
 TEST_F(SoundOverTheLink, EndArrivesInLineWithTheSound) {
     sound.start("{}", now);
     sent();

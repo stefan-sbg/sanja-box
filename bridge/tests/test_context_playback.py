@@ -31,6 +31,7 @@ class CommandedSoloist(Soloist):
 class ContextPlaybackTest(unittest.TestCase):
     def setUp(self):
         self.soloist = CommandedSoloist()
+        self.soloist.reported.update({"type": "auth_state", "logged_in": True})
         self.playback: ContextPlayback | None = None
 
     def event(self, type: str, **fields) -> None:
@@ -43,16 +44,20 @@ class ContextPlaybackTest(unittest.TestCase):
         self.event("playback_state", status=status, is_active=active, context={"uri": context},
                    item=item(track, duration_ms), position={"position_ms": position_ms})  # fmt: skip
 
-    def queue(self, *upcoming: tuple[str, str]) -> None:
+    def queue(self, *upcoming: tuple[str, str], previous: str = "") -> None:
+        """previous: the Tracks before, last one first."""
         entries = [{"uid": track, "source": source, "item": item(track)} for track, source in upcoming]
-        self.event("queue_changed", previous=[], upcoming=entries)
+        before = [{"uid": track, "source": "context", "item": item(track)} for track in previous]
+        self.event("queue_changed", previous=before, upcoming=entries)
 
     def ask(self, index: int = 0, offset_ms: int = 0) -> None:
         self.lost = 0
+        self.takeovers = 0
         self.playback = ContextPlayback(Start(ALBUM, index, offset_ms), self.soloist, self.lose)
 
-    def lose(self) -> None:
+    def lose(self, taken_over: bool) -> None:
         self.lost += 1
+        self.takeovers += taken_over
 
     def play(self, track: str = "a", index: int = 0, position_ms: int = 0, duration_ms: int = 10_000) -> None:
         """The Context plays, after a start as it should be."""
@@ -234,6 +239,29 @@ class Tracks(ContextPlaybackTest):
         self.sound(100)
         self.assertEqual(self.out(), [Track(0, 0, 10_000), 1000, Track(1, 0, 10_000), 100])
 
+    def test_somebody_goes_to_another_track_in_a_spotify_app(self):
+        """The box counts on from there, or it would keep a Position that does not exist."""
+        for track, index in (("c", 2), ("b", 1), ("e", 4), ("g", 6)):
+            for queue_first in (False, True):
+                with self.subTest(track, queue_first=queue_first):
+                    self.setUp()
+                    self.play("d", index=3)
+                    self.queue(*((name, "context") for name in "efgh"), previous="cba")
+                    self.sound(1000)
+                    if queue_first:
+                        at = "abcdefgh".index(track)
+                        self.queue(*((name, "context") for name in "abcdefgh"[at + 1:]), previous="abcdefgh"[:at][::-1])
+                    self.event("track_changed", item=item(track))
+                    self.assertEqual(self.out()[-1], Track(index, 0, 10_000))
+
+    def test_next_track_that_was_there_before_too(self):
+        self.play("b", index=1)
+        self.queue(("a", "context"), previous="a")
+        self.sound(1000)
+        self.queue(previous="ba")
+        self.event("track_changed", item=item("a"))
+        self.assertEqual(self.out()[-1], Track(2, 0, 10_000))
+
     def test_track_that_is_reported_twice_counts_once(self):
         self.play()
         self.event("track_changed", item=item("a"))
@@ -365,7 +393,49 @@ class SomethingElse(ContextPlaybackTest):
                 self.sound(1000)
                 self.assertEqual(self.out(), [Track(0, 0, 10_000), 1000])
                 self.assertEqual(self.playback.phase, Phase.LOST)
-                self.assertEqual(self.lost, 1)
+                self.assertEqual((self.lost, self.takeovers), (1, 1))
+
+    def test_takeover_counts_while_the_box_is_paused_too(self):
+        for how in ({"context": OTHER}, {"active": False}):
+            for position_ms in (1000, 9000):  # also just before the end of the last Track
+                with self.subTest(how, position_ms=position_ms):
+                    self.setUp()
+                    self.play(position_ms=position_ms)
+                    self.queue()
+                    self.sound(500)
+                    self.playback.pause()
+                    self.state("paused", "a", position_ms=position_ms + 500)
+                    self.state("playing", "x", **how)
+                    self.assertEqual(self.takeovers, 1)
+                    self.assertFalse(self.playback.wants_soloist)
+
+    def test_track_that_somebody_put_into_the_queue_is_a_takeover(self):
+        self.play(position_ms=9000)
+        self.queue(("x", "queue"), ("b", "context"))
+        self.sound(1100)
+        self.event("track_changed", item=item("x"))
+        self.sound(300)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000])
+        self.assertEqual(self.takeovers, 1)
+
+    def test_track_from_the_queue_after_the_last_one_is_the_end(self):
+        self.play(position_ms=9000)
+        self.queue(("x", "queue"))
+        self.sound(900)
+        self.event("track_changed", item=item("x"))
+        self.sound(300)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000])
+        self.assertEqual((self.playback.phase, self.lost), (Phase.OVER, 0))
+
+    def test_what_somebody_starts_after_the_last_track_is_not_heard(self):
+        self.play(position_ms=9000)
+        self.queue()
+        self.sound(1000)
+        self.state("paused", "a", position_ms=0)
+        self.state("playing", "x", context=OTHER)
+        self.sound(300)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000])
+        self.assertEqual((self.playback.phase, self.lost), (Phase.OVER, 0))
 
     def test_paused_soloist_that_loses_its_session_cannot_go_on(self):
         for event in ({"type": "auth_state", "logged_in": False, "is_active": False}, {"type": "disconnected"}):
@@ -375,7 +445,7 @@ class SomethingElse(ContextPlaybackTest):
                 self.playback.pause()
                 self.state("paused", "a", position_ms=100)
                 self.event(**event)
-                self.assertEqual(self.lost, 1)
+                self.assertEqual((self.lost, self.takeovers), (1, 0))
                 self.playback.resume()
                 self.assertEqual(self.soloist.commands[-1], "pause")
 

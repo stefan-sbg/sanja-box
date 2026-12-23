@@ -54,8 +54,9 @@ class Phase(enum.Enum):
 
 
 class ContextPlayback:
-    def __init__(self, start: Start, soloist: Soloist, on_lost: Callable[[], None]):
-        """on_lost: nothing more comes, and it cannot be resumed; the box has to start the Context again."""
+    def __init__(self, start: Start, soloist: Soloist, on_lost: Callable[[bool], None]):
+        """on_lost: nothing more comes, and it cannot be resumed; the box has to start the Context again. True if
+        that is because somebody plays something else on the account: a takeover."""
         self.phase = Phase.WAITING
         self._start = start
         self._soloist = soloist
@@ -124,13 +125,15 @@ class ContextPlayback:
         self._was_playing = now.status == PLAYING
         if event == "disconnected":
             if self.phase in (Phase.WAITING, Phase.PLAYING):
-                self._lose()
+                self._lose(taken_over=False)
         elif self.phase is Phase.WAITING:
             self._check_stale(event)
             if event == "playback_state" and not self._stale and self._is_wanted() and now.status == PLAYING:
                 self._begin()
         elif self.phase is Phase.PLAYING and event in FOLLOWED:
             self._follow(event)
+        elif self.phase is Phase.DRAINING and now.status not in STOPPED:
+            self.phase = Phase.OVER  # somebody has started something
 
     def _check_stale(self, event: str) -> None:
         now = self._soloist.reported
@@ -165,18 +168,25 @@ class ContextPlayback:
 
     def _follow(self, event: str) -> None:
         now = self._soloist.reported
+        # Nothing follows by itself while the box is paused.
+        at_end = self._is_near_end() and not self._box_paused
         if not now.is_active or (now.context and not _same(now.context, self._start.context)):
-            if now.is_active and (now.item_source == "autoplay" or self._is_near_end()):
+            if now.is_active and (now.item_source == "autoplay" or at_end):
                 self._end()
             elif now.status not in STOPPED or not now.is_active:
-                self._lose()
+                self._lose(taken_over=now.logged_in)
             return
         if now.item and (now.item != self._item or (event == "track_changed" and self._is_repeated())):
+            # Somebody may have gone to any Track in a Spotify app.
+            steps = now.steps_from(self._item) if now.item != self._item else 1
             self._item = now.item
-            if now.item_source == "autoplay":
+            if now.item_source == "autoplay" or (now.item_source == "queue" and at_end):
                 self._end()
                 return
-            self._index += 1
+            if now.item_source == "queue":  # put there in a Spotify app, not from the Card
+                self._lose(taken_over=True)
+                return
+            self._index = max(0, self._index + steps)
             self._place_next(Track(self._index, 0, now.duration_ms))
             self._soloist.send("get_queue")
         elif now.duration_ms and not self._duration_ms and not self._next:
@@ -207,10 +217,10 @@ class ContextPlayback:
         self._early = b""
         self._place_next(None)
 
-    def _lose(self) -> None:
-        log.warning("Soloist does not play the Context any more")
+    def _lose(self, taken_over: bool) -> None:
+        log.warning("Soloist does not play the Context any more%s", ": taken over" if taken_over else "")
         self.phase = Phase.LOST
-        self._on_lost()
+        self._on_lost(taken_over)
 
     # --- the sound ----------------------------------------------------------
 
@@ -259,6 +269,12 @@ class ContextPlayback:
         return sum(len(item) for item in self._out if isinstance(item, bytes))
 
     @property
+    def wants_soloist(self) -> bool:
+        """Whether Soloist may play. While WAITING whatever it plays: the wanted Context may be starting already,
+        and a pause would hit that."""
+        return self.phase in (Phase.WAITING, Phase.PLAYING)
+
+    @property
     def must_capture(self) -> bool:
         """Whether sound has to be taken although the box has no room: Soloist only starts once it is."""
         return self.phase is Phase.WAITING or (
@@ -276,7 +292,7 @@ class ContextPlayback:
             sound = sound[left:]
             if track is None:
                 return
-        if self._autoplay_follows():
+        if self._something_else_follows():
             left = max(0, _bytes(self._left_at_least_ms()))
             self._put(sound[:left])
             self._early += sound[left:]
@@ -287,12 +303,12 @@ class ContextPlayback:
             sound, self._early = self._early, b""
         self._put(sound)
 
-    def _autoplay_follows(self) -> bool:
-        """This is the last Track, so what comes after its duration has to wait until Soloist says what it is."""
+    def _something_else_follows(self) -> bool:
+        """What comes after the Track's duration has to wait until Soloist says what it is."""
         upcoming = self._soloist.reported.upcoming
         return (
             bool(upcoming)
-            and upcoming[0] == "autoplay"
+            and upcoming[0] in ("autoplay", "queue")
             and not self._waited_for_next
             and self._duration_ms > 0
         )

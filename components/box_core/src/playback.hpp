@@ -59,7 +59,8 @@ public:
     // Another device took over the Child's Spotify Account: a Context
     // playing or paused on the box pauses and keeps its Position. The box
     // takes playback back only by starting the Context again.
-    void spotifyTakenOver();
+    // playId: the start this is about; 0: whatever plays or is paused.
+    void spotifyTakenOver(std::uint32_t playId);
     // Whether the Context of the Card was taken over by another device.
     bool isTakenOver() const { return takenOver_; }
 
@@ -155,6 +156,7 @@ private:
     bool trackFinished_ = false;  // the current track ended while paused
     bool removedWhileStarting_ = false;  // the Card came off before Spotify answered
     bool endedWhileStarting_ = false;  // the Context ran out before Spotify answered
+    bool takenOverWhileStarting_ = false;  // before Spotify answered
     bool takenOver_ = false;  // the paused Context plays on another device now
     TrackTime time_;  // of the current track, as last reported
 };

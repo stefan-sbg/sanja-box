@@ -115,6 +115,14 @@ class SimulatedSoloist:
         self._set_status("paused")
         self._send(self._device_changed())
 
+    async def press(self, command: str, **fields) -> None:
+        """Somebody uses the controls in a Spotify app: play, pause, skip_next, set_volume, ..."""
+        await getattr(self, f"_do_{command}")(fields)
+
+    @property
+    def volume(self) -> int:
+        return self._volume
+
     @property
     def current(self) -> Track | None:
         """What it plays or has paused."""

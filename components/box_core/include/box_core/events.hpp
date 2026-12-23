@@ -108,8 +108,12 @@ struct SpotifyTrackPlaying {
 struct SpotifyContextEnded {};
 
 // Another device took over the Child's Spotify Account: the receiver has
-// stopped playing on the box and let go of the Context.
-struct SpotifyTakenOver {};
+// stopped playing on the box and let go of the Context. playId: the start it is
+// about, so that it counts even if it overtakes SpotifyStarted and never hits a
+// later one; 0 if the receiver does not know: then whatever plays or is paused.
+struct SpotifyTakenOver {
+    std::uint32_t playId = 0;
+};
 
 using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, ButtonPressed, ButtonReleased,
                            TrackProgress, EncoderTurned, HeadphonesPlugged, HeadphonesUnplugged, NetworkConnected,

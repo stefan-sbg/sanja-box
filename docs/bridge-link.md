@@ -94,7 +94,7 @@ and blocking heartbeats and control messages behind it.
 | `tone` | box | Starts a stream with the bridge's test tone: 30 Tracks of a minute, then the end. |
 | `play` | box | Starts a stream with a Spotify Context: `context` (its URI), `index` (the Track to start with, 0 = first) and `offsetMs`, see [Contexts](#contexts). |
 | `pause`, `resume` | box | The box is paused, or goes on, in this stream. |
-| `lost` | bridge | The bridge cannot go on with this stream, see [Contexts](#contexts). |
+| `lost` | bridge | The bridge cannot go on with this stream: `reason` is `takeover` if somebody plays something else on the Child's Spotify Account, and missing otherwise. See [Contexts](#contexts). |
 | `stop` | box | The box wants nothing more of this stream. |
 | `stats` | box | How playback goes, for the bridge's log, see [Reports](#reports). |
 
@@ -128,10 +128,35 @@ still belongs to the stream and is sent when there is credit. `resume` goes on
 from exactly there. The end comes after the last Track, also if Autoplay
 follows, of which nothing is sent.
 
-`lost` says that Soloist plays something else, that another device plays, or
-that Soloist was restarted or logged out, also while paused. The box plays what
-it has and asks for nothing more in this stream: only a new `play`, with a new
-start through the Web API, brings more.
+`lost` says that the Context cannot go on, also while paused; only a new `play`,
+with a new start through the Web API, brings more. There are two cases:
+
+- With the `reason` `takeover`, another device of the account plays, or somebody
+  has started another Context or put a Track into the queue. The box is silent at
+  once, throws away what it has buffered, keeps the Position and shows the purple
+  hint. Only the Card starts the Context again.
+- Without a reason, Soloist was restarted or logged out. The box plays what it
+  has and asks for nothing more in this stream.
+
+What follows the last Track by itself is the end and not a takeover.
+
+### Spotify apps
+
+Only a Card starts something. Whatever else Soloist plays, with or without a box
+and also right after the service has started, is never sent and is paused, at
+most every 2 s. Between `play` and Soloist's report that the Context plays,
+nothing is paused, because that could hit the start the box is waiting for.
+
+Within the Card's Context a Spotify app may be used, and that is no takeover:
+
+- Another Track: the box plays it and counts its Position from there.
+- Seeking: the sound follows, but the Position is off until the next Track,
+  because it counts what was heard.
+- Pausing: Soloist stays paused, and the box runs out of sound. `resume` goes on.
+- Play while the box is paused: Soloist is paused again.
+
+The volume in a Spotify app has no effect: Soloist runs with
+`--volume-passthrough`, and the bridge sets the volume it shows back to 100.
 
 ### Credit
 
