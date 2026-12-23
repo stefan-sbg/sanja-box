@@ -166,6 +166,19 @@ const char* spotifyCallbackName(SpotifyCallbackOutcome outcome) {
     return "failed";
 }
 
+const char* bridgeStateName(BridgeState state) {
+    switch (state) {
+        case BridgeState::NotPaired: return "not-paired";
+        case BridgeState::Connecting: return "connecting";
+        case BridgeState::Unreachable: return "unreachable";
+        case BridgeState::WrongCode: return "wrong-code";
+        case BridgeState::Incompatible: return "incompatible";
+        case BridgeState::NotLoggedIn: return "not-logged-in";
+        case BridgeState::Ready: return "ready";
+    }
+    return "unreachable";
+}
+
 // --- Cards ---
 
 constexpr const char* kExportFormat = "sanja-box-cards";
@@ -370,6 +383,8 @@ bool isSpotifyRoute(const std::string& path) {
     return path == "/api/spotify" || path.rfind("/api/spotify/", 0) == 0;
 }
 
+constexpr const char* kBridgePath = "/api/spotify/bridge";
+
 }  // namespace
 
 const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::string& pathAndQuery,
@@ -396,6 +411,9 @@ const HttpApi::Route* HttpApi::findRoute(const std::string& method, const std::s
         // session cookie (iOS home-screen apps keep their own): the single-use
         // state authenticates it.
         {"GET", "/api/spotify/callback", false, &HttpApi::spotifyCallback},
+        {"GET", kBridgePath, true, &HttpApi::getBridge},
+        {"PUT", kBridgePath, true, &HttpApi::pairBridge},
+        {"DELETE", kBridgePath, true, &HttpApi::unpairBridge},
         {"GET", "/api/cards", true, &HttpApi::getCards},
         {"GET", "/api/cards/learning", true, &HttpApi::getLearning},
         {"POST", "/api/cards/learning", true, &HttpApi::startLearning},
@@ -439,6 +457,8 @@ HttpResponse HttpApi::handle(const HttpRequest& request) {
     if (route == nullptr) return notFound();
     // A box built without Spotify has no Spotify resources, logged in or not.
     if (!core_.spotifyAvailable() && isSpotifyRoute(route->path)) return notFound();
+    // Likewise a box built without the Spotify Bridge.
+    if (!core_.bridgeAvailable() && std::string(route->path) == kBridgePath) return notFound();
     const std::optional<std::string> parent = core_.useSession(sessionToken(request.cookie));
     if (route->needsSession && !parent) return unauthorized();
     return (this->*route->handler)(Call{request, parent, params});
@@ -689,6 +709,23 @@ HttpResponse HttpApi::getSpotifyToken(const Call&) {
 
 HttpResponse HttpApi::disconnectSpotify(const Call&) {
     core_.disconnectSpotify();
+    return noContent();
+}
+
+HttpResponse HttpApi::getBridge(const Call&) {
+    Json body(cJSON_CreateObject());
+    cJSON_AddStringToObject(body.get(), "state", bridgeStateName(core_.bridgeState()));
+    return json(200, body);
+}
+
+HttpResponse HttpApi::pairBridge(const Call& call) {
+    const auto code = field(parseObject(call.request.body), "code");
+    if (!code || !core_.pairBridge(*code)) return invalid();
+    return getBridge(call);
+}
+
+HttpResponse HttpApi::unpairBridge(const Call&) {
+    core_.unpairBridge();
     return noContent();
 }
 

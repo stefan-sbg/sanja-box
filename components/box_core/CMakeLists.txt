@@ -3,6 +3,7 @@
 # library for the host tests (test/host). It must not depend on ESP-IDF.
 set(BOX_CORE_SOURCES
     src/battery_monitor.cpp
+    src/bridge_pairing.cpp
     src/learning.cpp
     src/power_policy.cpp
     src/box_core.cpp

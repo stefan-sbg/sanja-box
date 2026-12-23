@@ -14,6 +14,8 @@
     "response.location: the Location header of a redirect; omitted = none.",
     "response.authorizationUrl {base, query}: body.url split at '?': the part before it equals base, and its query parameters, percent-decoded ('+' = space), match query like a body.",
     "scenario.spotify (optional): false = a box built without Spotify (CONFIG_SANJA_SPOTIFY off). Its /api/spotify resources do not exist (404 even without a session), a Card cannot be assigned a Spotify Context, but an import keeps Spotify Cards (they flash red when placed). Without it the box has Spotify.",
+    "scenario.bridge (optional): true = a box built for the Spotify Bridge (CONFIG_SANJA_SPOTIFY_BRIDGE). Without it the resource /api/spotify/bridge does not exist (404 even without a session).",
+    "boxEvent bridgeConnection: the box's connection to the paired Spotify Bridge is now in this state.",
     "PUT /api/settings: pauseOnCardRemoved is optional (a boolean); without it the setting stays as it is.",
     "status.battery is null until the box has measured its battery, then {percent}. boxEvent batteryMeasured carries the cell's millivolts."
   ],
@@ -1693,6 +1695,102 @@
         { "request": { "method": "GET", "path": "/api/settings" }, "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": false, "batteryPercent": null } } },
         { "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": "nein" } }, "response": { "status": 400, "body": { "error": "invalid" } } },
         { "request": { "method": "PUT", "path": "/api/settings", "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": true } }, "response": { "status": 200, "body": { "startVolume": 12, "speakerMaxVolume": 24, "headphoneMaxVolume": 16, "maxVolume": 30, "ledBrightness": 100, "autoOffMinutes": 10, "pauseOnCardRemoved": true, "batteryPercent": null } } }
+      ]
+    },
+    {
+      "name": "Spotify Bridge calls need a login",
+      "bridge": true,
+      "steps": [
+        {"request": {"method": "GET", "path": "/api/spotify/bridge", "session": "none"}, "response": {"status": 401, "body": {"error": "unauthorized"}}},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "session": "none", "body": {"code": "abcd-efgh 2345"}}, "response": {"status": 401, "body": {"error": "unauthorized"}}},
+        {"request": {"method": "DELETE", "path": "/api/spotify/bridge", "session": "none"}, "response": {"status": 401, "body": {"error": "unauthorized"}}}
+      ]
+    },
+    {
+      "name": "A box without a paired Spotify Bridge says so",
+      "bridge": true,
+      "steps": [
+        {"request": {"method": "POST", "path": "/api/session/first-run", "body": {"name": "Mama", "password": "geheim123"}}, "response": {"status": 201, "session": "set", "body": {"parent": "Mama"}}},
+        {"request": {"method": "GET", "path": "/api/spotify/bridge"}, "response": {"status": 200, "body": {"state": "not-paired"}}}
+      ]
+    },
+    {
+      "name": "Pairing with the Spotify Bridge shows how the connection is doing, never the code",
+      "bridge": true,
+      "steps": [
+        {"request": {"method": "POST", "path": "/api/session/first-run", "body": {"name": "Mama", "password": "geheim123"}}, "response": {"status": 201, "session": "set", "body": {"parent": "Mama"}}},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "body": {"code": "abcd-efgh 2345"}}, "response": {"status": 200, "body": {"state": "connecting"}}},
+        {"request": {"method": "GET", "path": "/api/spotify/bridge"}, "response": {"status": 200, "body": {"state": "connecting"}}},
+        {"boxEvent": "bridgeConnection", "state": "unreachable"},
+        {"request": {"method": "GET", "path": "/api/spotify/bridge"}, "response": {"status": 200, "body": {"state": "unreachable"}}},
+        {"boxEvent": "bridgeConnection", "state": "wrong-code"},
+        {"request": {"method": "GET", "path": "/api/spotify/bridge"}, "response": {"status": 200, "body": {"state": "wrong-code"}}},
+        {"boxEvent": "bridgeConnection", "state": "incompatible"},
+        {"request": {"method": "GET", "path": "/api/spotify/bridge"}, "response": {"status": 200, "body": {"state": "incompatible"}}},
+        {"boxEvent": "bridgeConnection", "state": "not-logged-in"},
+        {"request": {"method": "GET", "path": "/api/spotify/bridge"}, "response": {"status": 200, "body": {"state": "not-logged-in"}}},
+        {"boxEvent": "bridgeConnection", "state": "ready"},
+        {"request": {"method": "GET", "path": "/api/spotify/bridge"}, "response": {"status": 200, "body": {"state": "ready"}}}
+      ]
+    },
+    {
+      "name": "A malformed Pairing Code is rejected and the pairing stays",
+      "bridge": true,
+      "steps": [
+        {"request": {"method": "POST", "path": "/api/session/first-run", "body": {"name": "Mama", "password": "geheim123"}}, "response": {"status": 201, "session": "set", "body": {"parent": "Mama"}}},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "body": {"code": "ABCD-EFGH-234"}}, "response": {"status": 400, "body": {"error": "invalid"}}},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "body": {"code": "ABCD-EFGH-0O1I"}}, "response": {"status": 400, "body": {"error": "invalid"}}},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "body": {}}, "response": {"status": 400, "body": {"error": "invalid"}}},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "body": {"code": 123456789234}}, "response": {"status": 400, "body": {"error": "invalid"}}},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "rawBody": "kein JSON"}, "response": {"status": 400, "body": {"error": "invalid"}}},
+        {"request": {"method": "GET", "path": "/api/spotify/bridge"}, "response": {"status": 200, "body": {"state": "not-paired"}}},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "body": {"code": "abcd-efgh 2345"}}, "response": {"status": 200, "body": {"state": "connecting"}}},
+        {"boxEvent": "bridgeConnection", "state": "ready"},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "body": {"code": "ABCD"}}, "response": {"status": 400, "body": {"error": "invalid"}}},
+        {"request": {"method": "GET", "path": "/api/spotify/bridge"}, "response": {"status": 200, "body": {"state": "ready"}}}
+      ]
+    },
+    {
+      "name": "Another Pairing Code connects again",
+      "bridge": true,
+      "steps": [
+        {"request": {"method": "POST", "path": "/api/session/first-run", "body": {"name": "Mama", "password": "geheim123"}}, "response": {"status": 201, "session": "set", "body": {"parent": "Mama"}}},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "body": {"code": "abcd-efgh 2345"}}, "response": {"status": 200, "body": {"state": "connecting"}}},
+        {"boxEvent": "bridgeConnection", "state": "wrong-code"},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "body": {"code": "ZZZZ-YYYY-9999"}}, "response": {"status": 200, "body": {"state": "connecting"}}}
+      ]
+    },
+    {
+      "name": "Trennen forgets the Spotify Bridge",
+      "bridge": true,
+      "steps": [
+        {"request": {"method": "POST", "path": "/api/session/first-run", "body": {"name": "Mama", "password": "geheim123"}}, "response": {"status": 201, "session": "set", "body": {"parent": "Mama"}}},
+        {"request": {"method": "DELETE", "path": "/api/spotify/bridge"}, "response": {"status": 204}},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "body": {"code": "abcd-efgh 2345"}}, "response": {"status": 200, "body": {"state": "connecting"}}},
+        {"boxEvent": "bridgeConnection", "state": "ready"},
+        {"request": {"method": "DELETE", "path": "/api/spotify/bridge"}, "response": {"status": 204}},
+        {"request": {"method": "GET", "path": "/api/spotify/bridge"}, "response": {"status": 200, "body": {"state": "not-paired"}}}
+      ]
+    },
+    {
+      "name": "A box with Spotify but built without the Spotify Bridge has no bridge resource",
+      "steps": [
+        {"request": {"method": "GET", "path": "/api/spotify/bridge", "session": "none"}, "response": {"status": 404, "body": {"error": "not-found"}}},
+        {"request": {"method": "POST", "path": "/api/session/first-run", "body": {"name": "Mama", "password": "geheim123"}}, "response": {"status": 201, "session": "set", "body": {"parent": "Mama"}}},
+        {"request": {"method": "GET", "path": "/api/spotify/bridge"}, "response": {"status": 404, "body": {"error": "not-found"}}},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "body": {"code": "abcd-efgh 2345"}}, "response": {"status": 404, "body": {"error": "not-found"}}},
+        {"request": {"method": "DELETE", "path": "/api/spotify/bridge"}, "response": {"status": 404, "body": {"error": "not-found"}}}
+      ]
+    },
+    {
+      "name": "A box built without Spotify has no bridge resource",
+      "spotify": false,
+      "steps": [
+        {"request": {"method": "GET", "path": "/api/spotify/bridge", "session": "none"}, "response": {"status": 404, "body": {"error": "not-found"}}},
+        {"request": {"method": "POST", "path": "/api/session/first-run", "body": {"name": "Mama", "password": "geheim123"}}, "response": {"status": 201, "session": "set", "body": {"parent": "Mama"}}},
+        {"request": {"method": "GET", "path": "/api/spotify/bridge"}, "response": {"status": 404, "body": {"error": "not-found"}}},
+        {"request": {"method": "PUT", "path": "/api/spotify/bridge", "body": {"code": "abcd-efgh 2345"}}, "response": {"status": 404, "body": {"error": "not-found"}}},
+        {"request": {"method": "DELETE", "path": "/api/spotify/bridge"}, "response": {"status": 404, "body": {"error": "not-found"}}}
       ]
     }
   ]

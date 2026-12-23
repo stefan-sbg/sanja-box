@@ -8,6 +8,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
 import { Field, Page, useSubmit } from './app.jsx';
+import { Bridge } from './bridge.jsx';
 
 const RETURN_TEXT = {
   connected: 'Spotify ist verbunden.',
@@ -100,6 +101,7 @@ export function Spotify({ onUnauthorized }) {
         </>
       )}
       <ClientId current={spotify.clientId} connected={connected} onSaved={setSpotify} />
+      <Bridge onUnauthorized={onUnauthorized} />
     </section>
   );
 }

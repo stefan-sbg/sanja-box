@@ -40,6 +40,7 @@
 #include "spotify_accounts.hpp"
 #include "spotify_web_api.hpp"
 #ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
+#include "bridge_client.hpp"
 #include "bridge_receiver.hpp"
 #else
 #include "cspot_receiver.hpp"
@@ -76,6 +77,7 @@ EspCrypto crypto;
 EspSpotifyAccounts spotifyAccounts;
 #ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
 BridgeReceiver spotifyReceiver;
+BridgeClient bridgeClient;
 #else
 CspotReceiver spotifyReceiver{audioPlayer};
 #endif
@@ -144,6 +146,9 @@ extern "C" void app_main(void) {
     // Spotify token requests block the web server task for up to a few
     // seconds while it holds coreMutex (only when connecting or refreshing).
     ports.spotify.emplace(sanja::SpotifyPorts{spotifyAccounts, spotifyReceiver, spotifyWebApi});
+#ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
+    ports.bridge = &bridgeClient;
+#endif
 #else
     ESP_LOGI(kTag, "built without Spotify: SD Folders only");
 #endif
@@ -174,6 +179,7 @@ extern "C" void app_main(void) {
 #ifdef CONFIG_SANJA_SPOTIFY
 #ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
     ESP_LOGI(kTag, "built for the Spotify Bridge");
+    if (bridgeClient.start() != ESP_OK) ESP_LOGE(kTag, "the link to the Spotify Bridge did not start");
 #else
     // The Spotify Connect receiver on the box itself.
     {

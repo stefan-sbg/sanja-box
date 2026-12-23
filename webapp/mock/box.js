@@ -82,6 +82,11 @@ const validNetwork = (ssid, password) =>
 const validClientId = (clientId) => /^[0-9a-fA-F]{32}$/.test(clientId);
 // A plain http origin the relay page can return to, as the Box Core accepts it.
 const validBoxUrl = (url) => url.length <= 64 && /^http:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/.test(url);
+// A Pairing Code in its normal form, as the Box Core accepts it; undefined if malformed.
+function pairingCode(typed) {
+  const code = isString(typed) ? typed.replace(/[ -]/g, '').replace(/[a-z]/g, (c) => c.toUpperCase()) : '';
+  return /^[A-HJ-NP-Z2-9]{12}$/.test(code) ? code : undefined;
+}
 const base64Url = (text) => Buffer.from(text).toString('base64url');
 const redirect = (location) => ({ status: 302, location });
 
@@ -188,7 +193,13 @@ const sameContent = (a, b) => a.type === b.type && a.path === b.path && a.uri ==
 // options.now: the clock in milliseconds (for the learning timeout).
 // options.spotify: false for a box built without Spotify (no /api/spotify
 // resources, no new Spotify Cards; imported ones stay).
-export function createMockBox({ sd = {}, now = () => Date.now(), spotify: withSpotify = true } = {}) {
+// options.bridge: true for a box built for the Spotify Bridge.
+export function createMockBox({
+  sd = {},
+  now = () => Date.now(),
+  spotify: withSpotify = true,
+  bridge: withBridge = false,
+} = {}) {
   const accounts = []; // { name, password }
   const sessions = new Map(); // token -> parent name
   const networks = []; // { ssid, password }
@@ -201,6 +212,8 @@ export function createMockBox({ sd = {}, now = () => Date.now(), spotify: withSp
   let batteryPercent = null; // until the box has measured the battery
   const settingsBody = () => ({ ...settings, maxVolume: MAX_VOLUME, batteryPercent });
   const spotify = { clientId: '', connected: false, pending: null }; // pending: { state }
+
+  const bridge = { code: null, state: 'not-paired' };
 
   const spotifyStatus = () =>
     json(200, {
@@ -377,6 +390,19 @@ export function createMockBox({ sd = {}, now = () => Date.now(), spotify: withSp
     },
     'GET /api/spotify/token': () =>
       spotify.connected ? json(200, { accessToken: 'mock-access-token' }) : error(409, 'not-connected'),
+    'GET /api/spotify/bridge': () => json(200, { state: bridge.state }),
+    'PUT /api/spotify/bridge': ({ body }) => {
+      const code = pairingCode(parseObject(body)?.code);
+      if (!code) return error(400, 'invalid');
+      bridge.code = code;
+      bridge.state = 'connecting';
+      return json(200, { state: bridge.state });
+    },
+    'DELETE /api/spotify/bridge': () => {
+      bridge.code = null;
+      bridge.state = 'not-paired';
+      return { status: 204 };
+    },
     'GET /api/cards': () => json(200, { cards: cards.map(cardStatus) }),
     'GET /api/cards/learning': () => json(200, learningNow()),
     'POST /api/cards/learning': () => {
@@ -607,6 +633,7 @@ export function createMockBox({ sd = {}, now = () => Date.now(), spotify: withSp
       if (!withSpotify && (bare === '/api/spotify' || bare.startsWith('/api/spotify/'))) {
         return error(404, 'not-found');
       }
+      if (!withBridge && bare === '/api/spotify/bridge') return error(404, 'not-found');
       const token = sessionToken(cookie);
       const parent = sessions.get(token);
       if (publicRoutes[key]) return publicRoutes[key]({ token, parent, body, path });
@@ -656,6 +683,9 @@ export function createMockBox({ sd = {}, now = () => Date.now(), spotify: withSp
         case 'accessPointClosed':
           // Without a saved network it stays open, as on a fresh box.
           if (networks.length > 0) accessPoint = false;
+          break;
+        case 'bridgeConnection':
+          if (bridge.code) bridge.state = details.state;
           break;
         case 'sdCardFull':
           sdFreeBytes = 0;

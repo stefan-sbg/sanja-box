@@ -187,6 +187,9 @@ public:
     // and the refresh token (empty while not connected).
     virtual SpotifyConnection loadSpotifyConnection() = 0;
     virtual void saveSpotifyConnection(const SpotifyConnection& connection) = 0;
+    // The Pairing Code of the Spotify Bridge; empty while not paired.
+    virtual std::string loadBridgeCode() = 0;
+    virtual void saveBridgeCode(const std::string& code) = 0;
 };
 
 // Wi-Fi: the setup access point and joining saved networks. The adapter
@@ -291,6 +294,19 @@ struct SpotifyPorts {
     SpotifyAccounts& accounts;
     SpotifyReceiver& receiver;
     SpotifyWebApi& webApi;
+};
+
+// The link to the Spotify Bridge. Commands return at once.
+class BridgePort {
+public:
+    virtual ~BridgePort() = default;
+    // Finds the bridge in the home network, connects with this Pairing Code
+    // (normalised) and from then on stays connected by itself, until another
+    // connect() or disconnect().
+    virtual void connect(const std::string& code) = 0;
+    virtual void disconnect() = 0;
+    // Only asked between connect() and disconnect(). Must not block.
+    virtual BridgeConnection status() const = 0;
 };
 
 }  // namespace sanja

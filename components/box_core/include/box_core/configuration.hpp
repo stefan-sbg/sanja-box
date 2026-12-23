@@ -123,4 +123,17 @@ enum class SpotifyCallbackOutcome {
     Failed,      // Spotify rejected the code, or could not be reached
 };
 
+// How the box's connection to its Spotify Bridge is doing, while paired.
+enum class BridgeConnection {
+    Connecting,    // looking for the bridge or talking to it for the first time
+    Unreachable,   // not found in the home network, or it does not answer
+    WrongCode,     // the bridge has another Pairing Code
+    Incompatible,  // the bridge speaks another version of the link
+    NotLoggedIn,   // connected; the bridge is not logged in to Spotify
+    Ready,         // connected, and the bridge is logged in to Spotify
+};
+
+// The same as a Parent sees it: with NotPaired while no code was entered.
+enum class BridgeState { NotPaired, Connecting, Unreachable, WrongCode, Incompatible, NotLoggedIn, Ready };
+
 }  // namespace sanja
