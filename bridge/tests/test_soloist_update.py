@@ -184,6 +184,17 @@ class Updating(UpdateTest):
         self.assertEqual(self.update(), Outcome.UPDATED)
         self.assertRunsWithLogin("stand-in 3")
 
+    def test_login_has_to_survive_also_if_soloist_was_just_restarted(self):
+        """As by the installer: it answers after a moment, and is logged in after another."""
+        (self.data / "spotify-connected").touch()
+        self.install(version(1))
+        answers = iter([None, None, False, False])
+        original = self.daemon.logged_in
+        self.daemon.logged_in = lambda: next(answers, True) if self.daemon.starts == 1 else original()
+        self.offered = version(2).replace('(data / "session").exists())', "False)")
+        self.assertEqual(self.update(), Outcome.WENT_BACK)
+        self.assertRunsWithLogin("stand-in 1")
+
     def test_bridge_that_was_never_connected_to_spotify_is_updated_too(self):
         (self.data / "session").unlink()
         self.install(version(1))

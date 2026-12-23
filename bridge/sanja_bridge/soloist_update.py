@@ -197,7 +197,7 @@ class Updater:
         return self._daemon.has_expired() or soloist_expiry.installed_days_left(self._root) == 0
 
     def _try(self, build: str, former: str) -> Outcome:
-        was_logged_in = self._daemon.logged_in() is True
+        was_logged_in = self._is_logged_in()
         self._as_user('rm -rf "$2"')  # of another update
         self._write_trial(former)
         try:
@@ -223,6 +223,15 @@ class Updater:
         if not login and self._was_ever_connected():
             return Outcome.UPDATED_WITHOUT_LOGIN
         return Outcome.UPDATED
+
+    def _is_logged_in(self) -> bool:
+        """Of the build in use. It may have started just now, like after the installer, and then needs a moment."""
+        deadline = time.monotonic() + self._patience.start_s
+        while not (login := self._daemon.logged_in()) and self._was_ever_connected() and self._daemon.pid():
+            if time.monotonic() > deadline:
+                break
+            self._sleep(self._patience.look_every_s)
+        return login is True
 
     def _runs(self, login_needed: bool) -> bool | None:
         """Whether the daemon that was just started is logged in; None if it does not run properly."""

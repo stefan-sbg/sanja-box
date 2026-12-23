@@ -512,7 +512,8 @@ The script speaks German. It
 
 From then on everything starts by itself, also after a power cut. Run the script
 again (from a newer copy of this repository, if there is one) to repair or
-update the bridge and Soloist; the Pairing Code, the key and the login stay.
+update the bridge and Soloist; the Pairing Code, the key and the login stay. A
+newer Soloist is tried first then, as in every update (see below).
 Afterwards there is one command:
 
 | Command | |
