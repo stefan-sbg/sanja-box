@@ -5,14 +5,18 @@ import asyncio
 import logging
 import os
 import signal
+import socket
 import sys
 from pathlib import Path
 
 from . import pairing_code
 from .announcement import announce
 from .service import Service
+from .soloist import Soloist
+from .sound_pipe import SoundPipe
 
 DEFAULT_PORT = 24725
+PIPE_PATIENCE_S = 10
 
 
 def default_state_dir() -> Path:
@@ -22,19 +26,43 @@ def default_state_dir() -> Path:
     return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "sanja-bridge"
 
 
-async def serve(code: str, host: str, port: int) -> None:
+def tell_systemd(state: str) -> None:
+    """For a unit with Type=notify; without systemd nothing happens."""
+    address = os.environ.get("NOTIFY_SOCKET")
+    if not address:
+        return
+    if address.startswith("@"):
+        address = "\0" + address[1:]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as systemd:
+        systemd.sendto(state.encode(), address)
+
+
+async def serve(code: str, host: str, port: int, soloist_url: str | None, sound: Path | None) -> None:
     stopped = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, stopped.set)
-    service = Service(code)
+    pipe = SoundPipe(sound) if sound else None
+    service = Service(code, soloist=Soloist(soloist_url) if soloist_url else None, pipe=pipe)
     await service.start(host, port)
     logging.info("waiting for the box on port %s", service.port)
     announcing = asyncio.create_task(announce(service.port))
+    readying = asyncio.create_task(get_ready(pipe))
     await stopped.wait()
+    readying.cancel()
     announcing.cancel()
     await asyncio.gather(announcing, return_exceptions=True)
     await service.stop()
+
+
+async def get_ready(pipe: SoundPipe | None) -> None:
+    """Soloist waits for this: it is to find the pipe open and small (sound_pipe.py)."""
+    if pipe:
+        try:
+            await asyncio.wait_for(pipe.wait_open(), PIPE_PATIENCE_S)
+        except TimeoutError:
+            pass  # the log says why; the box is served all the same
+    tell_systemd("READY=1")
 
 
 def main() -> None:
@@ -46,7 +74,11 @@ def main() -> None:
     # IPv4 only: an IPv6 address may be reachable from the internet.
     serving.add_argument("--host", default="0.0.0.0", help="address to listen on (default: all IPv4 addresses)")
     serving.add_argument("--port", type=int, default=DEFAULT_PORT, help="default: %(default)s; 0 picks a free one")
+    serving.add_argument("--soloist-api", metavar="URL", help="Soloist's WebSocket API, e.g. ws://127.0.0.1:24726")
+    serving.add_argument("--sound", type=Path, metavar="PIPE", help="the pipe with Soloist's sound")
     arguments = parser.parse_args()
+    if arguments.command == "serve" and (arguments.soloist_api is None) != (arguments.sound is None):
+        parser.error("--soloist-api and --sound belong together; without both there is only the test tone")
 
     try:
         code, created = pairing_code.load_or_create(arguments.state_dir or default_state_dir())
@@ -66,7 +98,7 @@ def main() -> None:
     else:
         logging.info("run 'python3 -m sanja_bridge code' to see the Pairing Code")
     try:
-        asyncio.run(serve(code, arguments.host, arguments.port))
+        asyncio.run(serve(code, arguments.host, arguments.port, arguments.soloist_api, arguments.sound))
     except OSError as error:
         sys.exit(f"cannot serve: {error}")
 

@@ -4,6 +4,7 @@ Run by scripts/test-install-bridge.sh as root in a container of its own; it
 changes the whole system. The tests build on each other and run by name.
 """
 
+import fcntl
 import json
 import os
 import pty
@@ -216,6 +217,22 @@ class Installation(InstalledBridge):
         finally:
             player.kill()
             player.wait()
+
+    def test_07b_service_has_made_the_pipe_small_before_soloist_starts(self):
+        def size() -> int:
+            pipe = os.open("/run/sanja-bridge/soloist.pcm", os.O_RDONLY | os.O_NONBLOCK)
+            try:
+                return fcntl.fcntl(pipe, fcntl.F_GETPIPE_SZ)
+            finally:
+                os.close(pipe)
+
+        self.assertEqual(size(), 4096)
+        self.assertEqual(run("systemctl", "show", "-P", "Type", "sanja-bridge"), "notify")
+        service = pid("sanja-bridge")
+        run("systemctl", "restart", "sanja-pulseaudio")  # which makes a new pipe
+        eventually(lambda: size() == 4096)
+        self.assertEqual(pid("sanja-bridge"), service)
+        self.assertRunning()
 
     def test_08_box_finds_the_bridge(self):
         eventually(lambda: "24725" in run("avahi-browse", "-rpt", "_sanja-bridge._tcp"))

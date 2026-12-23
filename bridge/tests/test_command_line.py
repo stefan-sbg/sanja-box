@@ -8,6 +8,7 @@ import asyncio
 import os
 import re
 import signal
+import socket
 import stat
 import sys
 import tempfile
@@ -35,13 +36,14 @@ class CommandLine(unittest.IsolatedAsyncioTestCase):
         announcer.write_text(ANNOUNCER)
         announcer.chmod(0o755)
 
-    async def run_bridge(self, *arguments: str, path: str | None = None):
+    async def run_bridge(self, *arguments: str, path: str | None = None, **environment: str):
         return await asyncio.create_subprocess_exec(
             sys.executable, "-m", "sanja_bridge", "--state-dir", str(self.state), *arguments,
             cwd=BRIDGE,
             env={
                 "PATH": path or f"{self.home / 'bin'}:{os.environ['PATH']}",
                 "ANNOUNCEMENTS": str(self.announcements),
+                **environment,
             },
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
@@ -51,8 +53,8 @@ class CommandLine(unittest.IsolatedAsyncioTestCase):
         output, _ = await (await self.run_bridge("code")).communicate()
         return output.decode().strip()
 
-    async def serve(self):
-        bridge = await self.run_bridge("serve", "--port", "0")
+    async def serve(self, *arguments: str, **environment: str):
+        bridge = await self.run_bridge("serve", "--port", "0", *arguments, **environment)
         self.addCleanup(lambda: bridge.returncode is None and bridge.kill())
         return bridge
 
@@ -123,6 +125,28 @@ class CommandLine(unittest.IsolatedAsyncioTestCase):
         self.assertIn("sanja_bridge code", output)  # how to see it
         self.assertNotIn(await self.code(), output)
         self.assertNotIn((await self.code()).replace("-", ""), output)
+
+    async def notified(self, sound: Path) -> socket.socket:
+        """The service with this pipe; the socket is where it tells systemd that it is ready."""
+        systemd = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.addCleanup(systemd.close)
+        systemd.bind(str(self.home / "notify"))
+        systemd.setblocking(False)
+        bridge = await self.serve("--soloist-api", "ws://127.0.0.1:1", "--sound", str(sound),
+                                  NOTIFY_SOCKET=str(self.home / "notify"))  # fmt: skip
+        self.addAsyncCleanup(self.stop, bridge)
+        return systemd
+
+    async def test_systemd_learns_that_it_is_ready_once_the_pipe_is_open(self):
+        sound = self.home / "soloist.pcm"
+        systemd = await self.notified(sound)
+        await self.announcement()
+        await asyncio.sleep(0.5)
+        with self.assertRaises(BlockingIOError):
+            systemd.recv(100)
+        os.mkfifo(sound)
+        async with asyncio.timeout(PATIENCE_S):
+            self.assertEqual(await asyncio.get_running_loop().sock_recv(systemd, 100), b"READY=1")
 
     async def test_damaged_code_is_reported_and_kept(self):
         self.state.mkdir()

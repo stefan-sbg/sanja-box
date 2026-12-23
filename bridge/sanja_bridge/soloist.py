@@ -1,0 +1,158 @@
+"""Soloist's WebSocket API: what it reports and the commands to it.
+
+Spotify's Soloist plays on this device and offers the API on the loopback
+address (https://developer.spotify.com/documentation/soloist).
+"""
+
+import asyncio
+import json
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import WebSocketException
+
+log = logging.getLogger(__name__)
+
+RETRY_S = 1
+
+PLAYING = "playing"
+BUFFERING = "buffering"
+STOPPED = ("paused", "idle")
+
+
+@dataclass
+class Reported:
+    """What Soloist has reported so far, put together from its events."""
+
+    logged_in: bool = False
+    is_active: bool = False  # as the account's Spotify Connect device; another one plays otherwise
+    status: str = ""  # playing, buffering, paused or idle; empty while unknown
+    context: str = ""
+    item: str = ""  # the Track or episode
+    duration_ms: int = 0  # 0 while unknown
+    position_ms: int = 0
+    # Where what comes next is from ("context", "queue" or "autoplay"), next
+    # first; None while unknown.
+    upcoming: list[str] | None = None
+    _sources: dict[str, str] = field(default_factory=dict)  # of the Tracks seen in the queue lately
+
+    def update(self, event: dict) -> None:
+        """Takes over what an event says; what it lacks stays as it was."""
+        self.logged_in = _get(event, bool, self.logged_in, "logged_in")
+        self.is_active = _get(event, bool, self.is_active, "is_active")
+        self.status = _get(event, str, self.status, "status")
+        self.context = _get(event, str, self.context, "context", "uri")
+        self.position_ms = _get(event, int, self.position_ms, "position", "position_ms")
+        if (item := _get(event, str, None, "item", "uri")) is not None:
+            known = self.duration_ms if item == self.item else 0
+            self.item = item
+            self.duration_ms = _get(event, int, known, "item", "decorations", "playback", "duration_ms")
+        if event.get("type") == "queue_changed":
+            entries = [entry for entry in _get(event, list, [], "upcoming") if isinstance(entry, dict)]
+            self.upcoming = [_get(entry, str, "", "source") for entry in entries]
+            # The queue may be reported before or after the Track that leaves it.
+            former = dict(list(self._sources.items())[-20:])
+            self._sources = former | {
+                _get(entry, str, "", "item", "uri"): source for entry, source in zip(entries, self.upcoming)
+            }
+
+    @property
+    def item_source(self) -> str:
+        """Where the current Track is from, as the queue had it; empty if unknown."""
+        return self._sources.get(self.item, "")
+
+
+def _get(value, kind: type, default, *path: str):
+    """The field at this path if it is there and of this kind. Numbers become whole ones."""
+    for name in path:
+        value = value.get(name) if isinstance(value, dict) else None
+    if kind is int and isinstance(value, float):
+        value = round(value)
+    return value if isinstance(value, kind) and (kind is bool or not isinstance(value, bool)) else default
+
+
+class Soloist:
+    """Stays connected to Soloist, which may start later and be restarted at any time."""
+
+    def __init__(self, url: str):
+        self.reported = Reported()
+        self.on_report: Callable[[str], None] = lambda type: None  # after each event, with its type
+        self._url = url
+        self._asked = ""  # the last of play and pause that has shown no effect yet
+        self._commands: asyncio.Queue[str] | None = None  # None while not connected
+
+    @property
+    def may_play(self) -> bool:
+        """It plays, or will because it was asked to."""
+        return self.reported.status in (PLAYING, BUFFERING) or self._asked == "play"
+
+    def pause(self) -> None:
+        self.send("pause")
+        self._asked = "pause"
+
+    def play(self) -> None:
+        """Goes on where it was paused."""
+        self.send("play")
+        self._asked = "play"
+
+    def send(self, command: str, **fields) -> None:
+        """Sends a command; nothing happens while Soloist is not there."""
+        if self._commands:
+            self._commands.put_nowait(json.dumps({"type": "command", "command": command, **fields}))
+
+    async def run(self) -> None:
+        reachable = True
+        while True:
+            try:
+                # Without pings: a connection on this device breaks when
+                # Soloist ends, and nobody says that it answers them.
+                async with connect(self._url, proxy=None, compression=None, ping_interval=None) as socket:
+                    log.info("connected to Soloist")
+                    reachable = True
+                    await self._talk(socket)
+            except (OSError, TimeoutError, WebSocketException) as error:
+                if reachable:  # once, not every second
+                    log.warning("no connection to Soloist: %s", error)
+                reachable = False
+            finally:
+                self._commands = None
+                self._asked = ""
+            self.reported = Reported()
+            self.on_report("disconnected")
+            await asyncio.sleep(RETRY_S)
+
+    async def _talk(self, socket: ClientConnection) -> None:
+        self._commands = asyncio.Queue()
+        sending = asyncio.create_task(self._send_commands(socket, self._commands))
+        try:
+            async for text in socket:
+                self._handle(text)
+        finally:
+            sending.cancel()
+
+    @staticmethod
+    async def _send_commands(socket: ClientConnection, commands: asyncio.Queue[str]) -> None:
+        try:
+            while True:
+                await socket.send(await commands.get())
+        except WebSocketException:
+            pass  # the connection is over, which its reader notices too
+
+    def _handle(self, text: str | bytes) -> None:
+        try:
+            event = json.loads(text)
+        except (ValueError, RecursionError):
+            event = None
+        if not isinstance(event, dict):
+            log.warning("Soloist sent something that is not an event")
+            return
+        type = event.get("type")
+        if type == "error":
+            log.warning("Soloist: %s", event.get("message"))
+            return
+        self.reported.update(event)
+        if "status" in event and (self.reported.status in STOPPED) == (self._asked == "pause"):
+            self._asked = ""
+        self.on_report(str(type))
