@@ -26,6 +26,10 @@ _Avoid_: Spotify playlist (as the general term)
 The Child's own Spotify Premium account that the box plays Spotify Contents with; never a Parent's account.
 _Avoid_: Spotify user, Spotify login
 
+**Spotify Bridge**:
+The device at home that receives Spotify Contexts for the box and sends it their sound; the box decides what plays, and the sound comes out of the box.
+_Avoid_: Relay, server, Raspberry Pi, Soloist (as the general term)
+
 **Track**:
 One audio file of an SD Folder, or one song or episode of a Spotify Context; Content plays its Tracks in order.
 _Avoid_: Song, title, file (as the general term)
