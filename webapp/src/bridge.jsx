@@ -6,22 +6,22 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { api, ApiError } from './api.js';
 import { Field, useSubmit } from './app.jsx';
+import { PROBLEMS, STATE_TEXT } from './bridge-state.js';
 import { soloistNotice } from './soloist-expiry.js';
 
 const REFRESH_MS = 3000;
 
-const STATE_TEXT = {
-  'not-paired': 'Noch nicht verbunden. Gib den Code ein, den die Bridge anzeigt.',
-  connecting: 'Die Box sucht die Bridge …',
-  unreachable:
-    'Die Bridge ist nicht erreichbar. Ist sie eingeschaltet und im selben Heimnetz wie die Box? Die Box versucht es von selbst weiter.',
-  'wrong-code': 'Die Bridge lehnt den Code ab. Bitte prüfe ihn und gib ihn nochmal ein.',
-  incompatible: 'Box und Bridge passen nicht zusammen. Bitte bringe beide auf den neuesten Stand.',
-  'not-logged-in':
-    'Die Bridge ist verbunden, aber noch nicht bei Spotify angemeldet. Wähle in der Spotify-App deines Kindes einmal „Sanja Box“ als Gerät aus.',
-  ready: 'Die Bridge ist bereit.',
-};
-const PROBLEMS = ['unreachable', 'wrong-code', 'incompatible'];
+// Whether the box was built for the bridge; null until it answered.
+export function useBridgeAvailable() {
+  const [available, setAvailable] = useState(null);
+  useEffect(() => {
+    api.bridge().then(
+      () => setAvailable(true),
+      (e) => setAvailable(!(e instanceof ApiError && e.status === 404)),
+    );
+  }, []);
+  return available;
+}
 
 export function Bridge({ onUnauthorized }) {
   const [state, setState] = useState(null);
