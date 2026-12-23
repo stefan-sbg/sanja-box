@@ -38,8 +38,12 @@
 
 #ifdef CONFIG_SANJA_SPOTIFY
 #include "spotify_accounts.hpp"
-#include "spotify_receiver.hpp"
 #include "spotify_web_api.hpp"
+#ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
+#include "bridge_receiver.hpp"
+#else
+#include "cspot_receiver.hpp"
+#endif
 #endif
 
 namespace {
@@ -70,7 +74,11 @@ NvsStorage storage;
 EspCrypto crypto;
 #ifdef CONFIG_SANJA_SPOTIFY
 EspSpotifyAccounts spotifyAccounts;
-SpotifyReceiverAdapter spotifyReceiver{audioPlayer};
+#ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
+BridgeReceiver spotifyReceiver;
+#else
+CspotReceiver spotifyReceiver{audioPlayer};
+#endif
 EspSpotifyWebApi spotifyWebApi{spotifyReceiver};
 #endif
 Wifi wifi;
@@ -162,10 +170,12 @@ extern "C" void app_main(void) {
         core.handle(sanja::Booted{});
     }
 
+    std::vector<httpd_uri_t> extraHandlers;  // beyond the HTTP API and the Web App
 #ifdef CONFIG_SANJA_SPOTIFY
-    // The Spotify Connect receiver (cspot) and the Web API that starts
-    // Contexts on it. The Web API task takes access tokens from the core
-    // without holding it while Spotify's accounts service answers.
+#ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
+    ESP_LOGI(kTag, "built for the Spotify Bridge");
+#else
+    // The Spotify Connect receiver on the box itself.
     {
         std::lock_guard<std::mutex> lock(coreMutex);
         // The Parent's developer app; its Client Secret is set locally in
@@ -177,6 +187,11 @@ extern "C" void app_main(void) {
             [](const std::string& json) { storage.saveSpotifyReceiverCredentials(json); }) != ESP_OK) {
         ESP_LOGE(kTag, "Spotify Connect receiver did not start");
     }
+    extraHandlers = spotifyReceiver.zeroconfHandlers();
+#endif
+    // The Web API that starts Contexts on the receiver. Its task takes
+    // access tokens from the core without holding it while Spotify's
+    // accounts service answers.
     const esp_err_t apiErr = spotifyWebApi.start(postEvent, []() -> std::optional<std::string> {
         sanja::SpotifyToken token;
         {
@@ -191,9 +206,6 @@ extern "C" void app_main(void) {
         return core.spotifyToken().accessToken;
     });
     if (apiErr != ESP_OK) ESP_LOGE(kTag, "Spotify Web API task did not start");
-    std::vector<httpd_uri_t> extraHandlers = spotifyReceiver.zeroconfHandlers();
-#else
-    std::vector<httpd_uri_t> extraHandlers;
 #endif
 
     const esp_err_t webErr = webServer.start(

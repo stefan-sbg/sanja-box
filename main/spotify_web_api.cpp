@@ -123,7 +123,7 @@ bool EspSpotifyWebApi::play(const Request& request) {
     }
     const auto device = deviceId(*token);
     if (!device) {
-        ESP_LOGW(kTag, "the box is not among the Spotify Connect devices (receiver not logged in?)");
+        ESP_LOGW(kTag, "the receiver is not among the Spotify Connect devices (not logged in?)");
         return false;
     }
 
@@ -136,7 +136,7 @@ bool EspSpotifyWebApi::play(const Request& request) {
     const std::string json = text != nullptr ? text : "{}";
     cJSON_free(text);
 
-    receiver_.startingContext(request.from.trackIndex);
+    receiver_.startingContext(sanja::SpotifyStart{request.playId, request.contextUri, request.from});
     const std::string deviceQuery = "device_id=" + *device;
     const Response played = call(HTTP_METHOD_PUT, std::string(kApi) + "/me/player/play?" + deviceQuery, *token, json);
     if (!ok(played)) {
@@ -154,7 +154,7 @@ bool EspSpotifyWebApi::play(const Request& request) {
     return true;
 }
 
-// The box's id among the Child's Spotify Connect devices, by its name.
+// The receiver's id among the Child's Spotify Connect devices, by its name.
 std::optional<std::string> EspSpotifyWebApi::deviceId(const std::string& token) {
     for (int attempt = 0; attempt < kDeviceAttempts; ++attempt) {
         if (attempt > 0) vTaskDelay(pdMS_TO_TICKS(1000));

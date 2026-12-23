@@ -95,12 +95,12 @@ struct BoxCore::Impl {
         if (card) playback.cardPlaced(*card);
         showPlayback();
     }
-    // A Spotify Context needs Wi-Fi, the Child's Spotify Account and the
-    // Spotify ports.
+    // A Spotify Context needs Wi-Fi, the Child's Spotify Account, the
+    // Spotify ports and a receiver that is ready.
     bool readyForSpotify() const {
         return ports.spotify.has_value() &&
                networking.status().state == NetworkState::Connected &&
-               spotify.status().state == SpotifyConnectionState::Connected;
+               spotify.status().state == SpotifyConnectionState::Connected && ports.spotify->receiver.isReady();
     }
     void on(const CardRemoved&) {
         if (settings.playback.pauseOnCardRemoved) playback.cardRemoved();

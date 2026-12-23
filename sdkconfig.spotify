@@ -1,4 +1,4 @@
-# Spotify on the box (docs/adr/0004): build with
-# SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.spotify" while there is no
-# sdkconfig yet, or switch it on in menuconfig ("Sanja Box" -> "Spotify").
+# Spotify on the box itself through cspot (docs/adr/0004): the build variant
+# "cspot" of scripts/build-firmware.sh. In menuconfig: "Sanja Box" ->
+# "Spotify"; cspot is the default receiver there.
 CONFIG_SANJA_SPOTIFY=y

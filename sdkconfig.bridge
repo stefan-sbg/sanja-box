@@ -1,0 +1,4 @@
+# Spotify through the Spotify Bridge (docs/adr/0005): the build variant
+# "bridge" of scripts/build-firmware.sh.
+CONFIG_SANJA_SPOTIFY=y
+CONFIG_SANJA_SPOTIFY_BRIDGE=y

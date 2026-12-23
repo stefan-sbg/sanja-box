@@ -1,4 +1,4 @@
-#include "spotify_receiver.hpp"
+#include "cspot_receiver.hpp"
 
 #include <map>
 
@@ -71,7 +71,7 @@ void saveTask(void* arg) {
 
 }  // namespace
 
-esp_err_t SpotifyReceiverAdapter::start(EventSink sink, CredentialsLoader load, CredentialsSaver save) {
+esp_err_t CspotReceiver::start(EventSink sink, CredentialsLoader load, CredentialsSaver save) {
     sink_ = sink;
     load_ = std::move(load);
     save_ = std::move(save);
@@ -87,28 +87,28 @@ esp_err_t SpotifyReceiverAdapter::start(EventSink sink, CredentialsLoader load, 
     auto* stack = static_cast<StackType_t*>(heap_caps_malloc(kStackSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     auto* tcb = static_cast<StaticTask_t*>(heap_caps_malloc(sizeof(StaticTask_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     if (stack == nullptr || tcb == nullptr) return ESP_ERR_NO_MEM;
-    if (xTaskCreateStaticPinnedToCore(&SpotifyReceiverAdapter::taskEntry, "spotify_rx", kStackSize, this, 4, stack,
+    if (xTaskCreateStaticPinnedToCore(&CspotReceiver::taskEntry, "spotify_rx", kStackSize, this, 4, stack,
                                       tcb, 0) == nullptr) {
         return ESP_FAIL;
     }
     return ESP_OK;
 }
 
-void SpotifyReceiverAdapter::setAppCredentials(const std::string& clientId, const std::string& clientSecret) {
+void CspotReceiver::setAppCredentials(const std::string& clientId, const std::string& clientSecret) {
     std::lock_guard<std::mutex> lock(mutex_);
     clientId_ = clientId;
     clientSecret_ = clientSecret;
 }
 
-std::vector<httpd_uri_t> SpotifyReceiverAdapter::zeroconfHandlers() {
+std::vector<httpd_uri_t> CspotReceiver::zeroconfHandlers() {
     return {
-        {.uri = "/spotify_info", .method = HTTP_GET, .handler = &SpotifyReceiverAdapter::onZeroconfGet, .user_ctx = this},
-        {.uri = "/spotify_info", .method = HTTP_POST, .handler = &SpotifyReceiverAdapter::onZeroconfPost, .user_ctx = this},
+        {.uri = "/spotify_info", .method = HTTP_GET, .handler = &CspotReceiver::onZeroconfGet, .user_ctx = this},
+        {.uri = "/spotify_info", .method = HTTP_POST, .handler = &CspotReceiver::onZeroconfPost, .user_ctx = this},
     };
 }
 
-esp_err_t SpotifyReceiverAdapter::onZeroconfGet(httpd_req_t* req) {
-    auto* self = static_cast<SpotifyReceiverAdapter*>(req->user_ctx);
+esp_err_t CspotReceiver::onZeroconfGet(httpd_req_t* req) {
+    auto* self = static_cast<CspotReceiver*>(req->user_ctx);
     std::string info;
     {
         std::lock_guard<std::mutex> lock(self->mutex_);
@@ -119,8 +119,8 @@ esp_err_t SpotifyReceiverAdapter::onZeroconfGet(httpd_req_t* req) {
     return httpd_resp_send(req, info.data(), info.size());
 }
 
-esp_err_t SpotifyReceiverAdapter::onZeroconfPost(httpd_req_t* req) {
-    auto* self = static_cast<SpotifyReceiverAdapter*>(req->user_ctx);
+esp_err_t CspotReceiver::onZeroconfPost(httpd_req_t* req) {
+    auto* self = static_cast<CspotReceiver*>(req->user_ctx);
     if (req->content_len > kMaxZeroconfBody) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, nullptr);
     std::string body(req->content_len, '\0');
     std::size_t received = 0;
@@ -147,11 +147,11 @@ esp_err_t SpotifyReceiverAdapter::onZeroconfPost(httpd_req_t* req) {
     return httpd_resp_send(req, kOk, sizeof(kOk) - 1);
 }
 
-void SpotifyReceiverAdapter::taskEntry(void* arg) { static_cast<SpotifyReceiverAdapter*>(arg)->run(); }
+void CspotReceiver::taskEntry(void* arg) { static_cast<CspotReceiver*>(arg)->run(); }
 
 // Logs in with the ZeroConf answer or the stored credentials, then serves
 // the Spotify session until it ends; tries again when asked or after a while.
-void SpotifyReceiverAdapter::run() {
+void CspotReceiver::run() {
     for (;;) {
         xSemaphoreTake(static_cast<SemaphoreHandle_t>(wake_), pdMS_TO_TICKS(kRetryMs));
         std::shared_ptr<cspot::LoginBlob> blob;
@@ -185,7 +185,7 @@ void SpotifyReceiverAdapter::run() {
     }
 }
 
-bool SpotifyReceiverAdapter::login(std::shared_ptr<cspot::LoginBlob> blob, bool fromZeroconf) {
+bool CspotReceiver::login(std::shared_ptr<cspot::LoginBlob> blob, bool fromZeroconf) {
     try {
         auto context = cspot::Context::createFromBlob(blob);
         {
@@ -232,7 +232,7 @@ bool SpotifyReceiverAdapter::login(std::shared_ptr<cspot::LoginBlob> blob, bool 
     }
 }
 
-void SpotifyReceiverAdapter::onEvent(int type, std::uint32_t value, std::uint32_t durationMs) {
+void CspotReceiver::onEvent(int type, std::uint32_t value, std::uint32_t durationMs) {
     switch (static_cast<EventType>(type)) {
         case EventType::TRACK_INFO: durationMs_ = durationMs; break;
         case EventType::PLAYBACK_START:
@@ -261,7 +261,7 @@ void SpotifyReceiverAdapter::onEvent(int type, std::uint32_t value, std::uint32_
 
 // cspot's decoded audio: 16-bit stereo at 44.1 kHz. Returns how much was
 // taken; nothing while paused, so cspot waits.
-std::size_t SpotifyReceiverAdapter::onPcm(std::uint8_t* data, std::size_t bytes, const std::string& identifier) {
+std::size_t CspotReceiver::onPcm(std::uint8_t* data, std::size_t bytes, const std::string& identifier) {
     if (paused_.load() || stopped_.load()) {
         vTaskDelay(pdMS_TO_TICKS(20));
         return 0;
@@ -294,7 +294,7 @@ std::size_t SpotifyReceiverAdapter::onPcm(std::uint8_t* data, std::size_t bytes,
     return frames * 2 * sizeof(std::int16_t);
 }
 
-void SpotifyReceiverAdapter::report() {
+void CspotReceiver::report() {
     const auto elapsedMs = static_cast<std::uint32_t>(baseMs_ + frames_ * 1000 / kSampleRate);
     reportedMs_ = elapsedMs;
     if (sink_ != nullptr) {
@@ -302,15 +302,15 @@ void SpotifyReceiverAdapter::report() {
     }
 }
 
-void SpotifyReceiverAdapter::startingContext(std::uint32_t trackIndex) {
-    trackIndex_ = static_cast<std::int32_t>(trackIndex);
+void CspotReceiver::startingContext(const sanja::SpotifyStart& start) {
+    trackIndex_ = static_cast<std::int32_t>(start.from.trackIndex);
     step_ = 1;
     firstTrack_ = true;
     paused_ = false;
     stopped_ = false;
 }
 
-void SpotifyReceiverAdapter::registerDevice() {
+void CspotReceiver::registerDevice() {
     if (wake_ != nullptr) xSemaphoreGive(static_cast<SemaphoreHandle_t>(wake_));
 }
 
@@ -331,28 +331,28 @@ void withHandler(std::mutex& mutex, const std::shared_ptr<cspot::SpircHandler>& 
 }
 }  // namespace
 
-void SpotifyReceiverAdapter::pause() {
+void CspotReceiver::pause() {
     paused_ = true;
     withHandler(mutex_, handler_, [](cspot::SpircHandler& h) { h.setPause(true); });
 }
 
-void SpotifyReceiverAdapter::resume() {
+void CspotReceiver::resume() {
     paused_ = false;
     stopped_ = false;
     withHandler(mutex_, handler_, [](cspot::SpircHandler& h) { h.setPause(false); });
 }
 
-void SpotifyReceiverAdapter::next() {
+void CspotReceiver::next() {
     step_ = 1;
     withHandler(mutex_, handler_, [](cspot::SpircHandler& h) { h.nextSong(); });
 }
 
-void SpotifyReceiverAdapter::previous() {
+void CspotReceiver::previous() {
     step_ = -1;
     withHandler(mutex_, handler_, [](cspot::SpircHandler& h) { h.previousSong(); });
 }
 
-void SpotifyReceiverAdapter::restartTrack() {
+void CspotReceiver::restartTrack() {
     withHandler(mutex_, handler_, [this](cspot::SpircHandler& h) {
         h.getTrackPlayer()->seekMs(0);
         h.updatePositionMs(0);
@@ -361,7 +361,7 @@ void SpotifyReceiverAdapter::restartTrack() {
     });
 }
 
-void SpotifyReceiverAdapter::stop() {
+void CspotReceiver::stop() {
     stopped_ = true;
     paused_ = true;
     withHandler(mutex_, handler_, [](cspot::SpircHandler& h) { h.setPause(true); });

@@ -1,8 +1,12 @@
-# The Spotify adapters and cspot only with CONFIG_SANJA_SPOTIFY (off by
-# default, docs/adr/0004).
+# The Spotify adapters only with CONFIG_SANJA_SPOTIFY (off by default,
+# docs/adr/0004), and of the receivers only the chosen one: cspot or the
+# Spotify Bridge (docs/adr/0005; bridge_receiver.hpp has no source file yet).
 set(spotify_srcs)
 if(CONFIG_SANJA_SPOTIFY)
-    set(spotify_srcs spotify_accounts.cpp spotify_receiver.cpp spotify_web_api.cpp)
+    list(APPEND spotify_srcs spotify_accounts.cpp spotify_web_api.cpp)
+endif()
+if(CONFIG_SANJA_SPOTIFY_CSPOT)
+    list(APPEND spotify_srcs cspot_receiver.cpp)
 endif()
 
 idf_component_register(
@@ -39,7 +43,7 @@ idf_component_register(
 idf_component_get_property(rc522_dir abobija__rc522 COMPONENT_DIR)
 target_include_directories(${COMPONENT_LIB} PRIVATE ${rc522_dir}/internal)
 
-if(CONFIG_SANJA_SPOTIFY)
+if(CONFIG_SANJA_SPOTIFY_CSPOT)
     # cspot, the Spotify Connect receiver (third_party/cspot, a git submodule;
     # GPL-3.0, which makes the firmware GPL-3.0). Only what cspot needs from
     # bell: no codecs but its Vorbis decoder (tremor), no audio sinks (the box

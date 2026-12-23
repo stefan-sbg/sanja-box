@@ -46,16 +46,36 @@ menu "Sanja Box"
             (without USB) and set the difference.
 
     config SANJA_SPOTIFY
-        bool "Spotify (play Spotify Contexts on the box through cspot)"
+        bool "Spotify (play Spotify Contexts on the box)"
         default n
         help
-            Builds in cspot, the Spotify Connect receiver, and the Spotify
-            resources of the HTTP API. Off by default: Spotify refuses
-            audio keys to unofficial receivers such as cspot for accounts
-            created after about 2024 (librespot #1649, cspot #185), so the
-            box plays SD Folders only (docs/adr/0004). Without it the Web App hides
-            Spotify, a Card cannot be assigned a Spotify Context, and Spotify
-            Cards from an import flash red. Needs the cspot submodule.
+            Builds in the Spotify resources of the HTTP API and a Spotify
+            Connect receiver (below). Off by default (docs/adr/0004): the
+            box then plays SD Folders only, the Web App hides Spotify, a Card
+            cannot be assigned a Spotify Context, and Spotify Cards from an
+            import flash red.
+
+    choice SANJA_SPOTIFY_RECEIVER
+        prompt "Spotify Connect receiver"
+        depends on SANJA_SPOTIFY
+        default SANJA_SPOTIFY_CSPOT
+
+        config SANJA_SPOTIFY_CSPOT
+            bool "cspot, on the box itself"
+            help
+                Spotify refuses audio keys to unofficial receivers such as
+                cspot for accounts created after about 2024 (librespot #1649,
+                cspot #185; docs/adr/0004). Needs the cspot submodule and the
+                Client Secret below.
+
+        config SANJA_SPOTIFY_BRIDGE
+            bool "Spotify Bridge, a device at home"
+            help
+                The Spotify Bridge receives Spotify Contexts for the box and
+                sends it their sound (docs/adr/0005). Needs neither the cspot
+                submodule nor a Client Secret. Not finished: the receiver is
+                never ready, so Spotify Cards flash red.
+    endchoice
 
     config SANJA_SPOTIFY_REDIRECT_URI
         string "Spotify redirect URI (the relay page on GitHub Pages)"
@@ -69,7 +89,7 @@ menu "Sanja Box"
 
     config SANJA_SPOTIFY_RECEIVER_CLIENT_SECRET
         string "Spotify developer app Client Secret for the Spotify Connect receiver"
-        depends on SANJA_SPOTIFY
+        depends on SANJA_SPOTIFY_CSPOT
         default ""
         help
             cspot fetches audio with an access token from the client
