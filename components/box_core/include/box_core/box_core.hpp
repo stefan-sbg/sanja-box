@@ -136,6 +136,9 @@ public:
     // Whether the box is built for it (Ports::bridge).
     bool bridgeAvailable() const;
     BridgeState bridgeState() const;
+    // Days until the bridge's Soloist expires, 0 once it has; nothing while
+    // that is unknown, for example without a connection.
+    std::optional<int> bridgeSoloistDaysLeft() const;
     // Pairs with the bridge that has this Pairing Code, instead of any
     // other: keeps the code and connects. Case, spaces and dashes in the
     // code do not matter; false if it is malformed. Whether the bridge

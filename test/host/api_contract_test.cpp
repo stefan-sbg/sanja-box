@@ -254,6 +254,8 @@ protected:
             core.handle(NetworkDisconnected{});
         } else if (boxEvent == "bridgeConnection") {
             bridge.connection = bridgeConnectionOf(stringOf(step, "state"));
+            const cJSON* daysLeft = cJSON_GetObjectItemCaseSensitive(step, "soloistDaysLeft");
+            bridge.daysLeft = cJSON_IsNumber(daysLeft) ? std::optional<int>(daysLeft->valueint) : std::nullopt;
         } else if (boxEvent == "sdCardFull") {
             sd.free = 0;
         } else {

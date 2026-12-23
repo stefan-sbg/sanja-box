@@ -117,7 +117,8 @@ unless its password contains `falsch`. Open the printed URL, or use
 `npm run dev -- --host` to try it on a phone in the same network.
 `SANJA_MOCK_SPOTIFY=0 npm run dev` mocks a box built without Spotify,
 `SANJA_MOCK_BRIDGE=1 npm run dev` one built for the Spotify Bridge (a Pairing
-Code ending in 2, 3, 4 or 5 shows a problem, any other works).
+Code ending in 2, 3, 4 or 5 shows a problem, 6 a Soloist that expires soon, 7 an
+expired one, any other works).
 
 ## Build
 
@@ -492,17 +493,27 @@ Afterwards there is one command:
 | `sudo sanja-bridge code` | shows the Pairing Code again |
 | `sudo sanja-bridge spotify` | connects the bridge with the Child's Spotify Account; for up to 10 minutes nothing else runs on the bridge |
 | `sudo sanja-bridge key` | stores a new Soloist API key |
+| `sudo sanja-bridge update` | gets the newest Soloist now, unless something plays |
 | `sudo sanja-bridge uninstall` | removes the bridge; asks before it deletes the Pairing Code, the key and the login |
 
 Three systemd units run as the user `sanja-bridge` without any privileges:
 `sanja-pulseaudio` (the sound output), `sanja-soloist` and `sanja-bridge` (the
-service below). `sudo journalctl -u 'sanja-*'` shows what they log. A build of
-Soloist expires 90 days after its build date; until the bridge updates it by
-itself, run the installation script again.
+service below). `sudo journalctl -u 'sanja-*'` shows what they log.
+
+A build of Soloist expires 90 days after its build date. So every Sunday night
+between 3 and 4 `sanja-soloist-update`, the only part that runs as root,
+downloads the newest one from Spotify. While something plays, or has played in
+the last five minutes, it waits, until 6 at the latest. The new build has to
+start and be logged in; otherwise, and after a power cut in the middle, the old
+one returns with the key and the login as they were. `sudo sanja-bridge status`
+shows how the last update went. If it keeps failing, the Web App warns from 14
+days before the expiry. The bridge has to be on at that time: an update that was
+missed is not made up for by day.
 
 `scripts/test-install-bridge.sh` checks all this in a Debian container with
 systemd and a stand-in for Soloist (needs Docker and internet access, starts a
-privileged container, takes about two minutes).
+privileged container, takes about four minutes). It plays Spotify's download
+server itself, so the update is tested over real HTTPS.
 
 ### Running the service by hand
 

@@ -197,7 +197,7 @@ class Service:
         if number <= (self._stream.number if self._stream else 0):
             raise link.LinkError(f"stream number {number} is not a new one")
         self._stop_stream()
-        self._stream = Stream(number, source, writer, self._pace.restarted())
+        self._stream = Stream(number, source, writer, self._pace.restarted(), self.playing.sound_sent)
 
     def _stop_stream(self) -> None:
         if self._stream:

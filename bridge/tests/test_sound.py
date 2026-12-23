@@ -88,6 +88,16 @@ class Streams(SoundTest):
         numbers = [int.from_bytes((first + second)[i : i + 4], "little") for i in range(0, 12288, 4)]
         self.assertEqual(numbers, list(range(3072)))
 
+    async def test_sound_that_is_sent_counts_as_playing(self):
+        await self.start()
+        box = await self.box()
+        box.ask(1, type="tone")
+        await box.silence(0.1)
+        self.assertFalse(self.service.playing.is_playing())  # asked for, but nothing came
+        box.credit(1, 4096)
+        await box.hear(4096)
+        self.assertTrue(self.service.playing.is_playing())
+
     async def test_new_stream_replaces_the_old_one(self):
         await self.start()
         box = await self.box()

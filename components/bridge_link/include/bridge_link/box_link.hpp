@@ -53,6 +53,9 @@ public:
     // Whether the bridge is logged in to the Child's Spotify Account;
     // nothing until it has said so.
     std::optional<bool> spotifyLoggedIn() const { return spotifyLoggedIn_; }
+    // Until the bridge's build of Soloist expires, 0 once it has; nothing
+    // while the bridge does not know.
+    std::optional<int> soloistDaysLeft() const { return soloistDaysLeft_; }
 
 private:
     void handle(const LinkFrame& frame);
@@ -76,6 +79,7 @@ private:
     std::optional<LinkEnd> end_;
     std::uint32_t retryAfterMs_ = 0;
     std::optional<bool> spotifyLoggedIn_;
+    std::optional<int> soloistDaysLeft_;
 };
 
 }  // namespace sanja

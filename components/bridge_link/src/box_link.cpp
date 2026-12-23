@@ -13,6 +13,8 @@ const std::string kMagic = "SNJB";
 constexpr char kVersion = 1;
 constexpr std::size_t kNonceBytes = 32;
 
+constexpr std::uint32_t kMostDays = 1000;  // Soloist's builds last 90
+
 constexpr std::uint32_t kHandshakeMs = 5000;
 constexpr std::uint32_t kHeartbeatMs = 5000;
 constexpr std::uint32_t kSilenceMs = 15000;
@@ -158,6 +160,10 @@ void BoxLink::control(const std::string& payload) {
     if (typeOf(message) != "spotify") return;
     const cJSON* loggedIn = cJSON_GetObjectItemCaseSensitive(message.get(), "loggedIn");
     if (cJSON_IsBool(loggedIn)) spotifyLoggedIn_ = cJSON_IsTrue(loggedIn);
+    // Every message says all there is to know, so a missing number is unknown.
+    std::uint32_t days = 0;
+    const bool known = readNumber(message, "soloistDaysLeft", false, days) && days <= kMostDays;
+    soloistDaysLeft_ = known ? std::optional<int>(static_cast<int>(days)) : std::nullopt;
 }
 
 void BoxLink::marker(std::uint32_t stream, const std::string& payload) {

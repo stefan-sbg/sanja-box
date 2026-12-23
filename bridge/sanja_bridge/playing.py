@@ -28,7 +28,7 @@ class Playing:
         self._last_sound: float | None = None
 
     def sound_sent(self) -> None:
-        """Call it for every piece of a Context's sound that is sent to the box; it costs nothing."""
+        """For every piece of sound that is sent to the box; it costs nothing."""
         self._last_sound = self._clock()
 
     def is_playing(self) -> bool:
