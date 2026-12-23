@@ -302,12 +302,13 @@ void CspotReceiver::report() {
     }
 }
 
-void CspotReceiver::startingContext(const sanja::SpotifyStart& start) {
+bool CspotReceiver::startingContext(const sanja::SpotifyStart& start) {
     trackIndex_ = static_cast<std::int32_t>(start.from.trackIndex);
     step_ = 1;
     firstTrack_ = true;
     paused_ = false;
     stopped_ = false;
+    return true;
 }
 
 void CspotReceiver::registerDevice() {

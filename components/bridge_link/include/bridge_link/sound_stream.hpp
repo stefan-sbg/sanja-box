@@ -24,6 +24,10 @@ struct SoundMarker {
     SoundTrack track;  // otherwise: this Track starts here
 };
 
+// The control message that asks the bridge for a Spotify Context, from this
+// offset in this Track (0 = first).
+std::string playRequest(const std::string& contextUri, std::uint32_t trackIndex, std::uint32_t offsetMs);
+
 // Takes the sound a BoxLink receives. False: the bridge does not follow the
 // format, give the connection up.
 class SoundReceiver {
@@ -31,6 +35,8 @@ public:
     virtual ~SoundReceiver() = default;
     virtual bool sound(std::uint32_t stream, const std::uint8_t* data, std::size_t size) = 0;
     virtual bool marker(std::uint32_t stream, const SoundMarker& marker) = 0;
+    // The bridge cannot go on with this stream.
+    virtual void lost(std::uint32_t stream) = 0;
 };
 
 // The sound between the bridge and the box's output: 16-bit stereo at
@@ -59,22 +65,29 @@ public:
 
     bool sound(std::uint32_t stream, const std::uint8_t* data, std::size_t size) override;
     bool marker(std::uint32_t stream, const SoundMarker& marker) override;
+    // As after the loss of the link: only the next start() brings more.
+    void lost(std::uint32_t stream) override;
 
     // Takes up to maxFrames sample frames for the output. inOutput: how many
     // of those taken before the output has not played yet.
     std::size_t read(std::int16_t* pcm, std::size_t maxFrames, std::size_t inOutput, std::uint32_t nowMs);
 
-    // Pausing keeps the buffer. What the output still holds would be heard on:
+    // Pausing keeps the buffer, and the bridge is told, so that Soloist pauses
+    // too; it may still send what it has taken from Soloist by then. What the output still holds would be heard on:
     // the owner makes it drop that and then says so with silenced(), and the
     // dropped sound comes again after resume(). inOutput: as for read().
     void pause(std::uint32_t nowMs);
     void silenced(std::size_t inOutput);
-    void resume() { paused_ = false; }
+    void resume();
 
     // The next marker the playback has reached, each one once.
     std::optional<SoundMarker> nextHeard();
     // The Track being heard and how far; nothing before the first one.
     std::optional<SoundTrack> heardTrack() const;
+
+    // The Track being heard and how far, each time another half second of it has
+    // been heard.
+    std::optional<SoundTrack> nextProgress();
 
     // A stream is to be heard (now or once enough is buffered): not
     // stopped, not paused, not at its end, and there is or will be sound.
@@ -105,7 +118,7 @@ private:
     // The current stream, all counted in sample frames from its start:
     // heard_ <= read_ <= received_ <= granted_ <= heard_ + capacity_.
     std::uint32_t number_ = 0;  // 0: none
-    bool fed_ = false;          // the link it was asked for on is still there
+    bool fed_ = false;          // the link it was asked for on is still there, and so is Soloist
     std::uint64_t granted_ = 0;
     std::uint64_t received_ = 0;
     std::uint64_t read_ = 0;
@@ -113,6 +126,7 @@ private:
     std::optional<std::uint64_t> endAt_;
     std::deque<Placed> markers_;  // not heard yet
     std::optional<Placed> track_;  // the one being heard
+    std::uint64_t progressAt_ = 0;  // heard when last told by nextHeard() or nextProgress()
     bool filling_ = false;         // waiting until enough is buffered
     bool paused_ = false;
 

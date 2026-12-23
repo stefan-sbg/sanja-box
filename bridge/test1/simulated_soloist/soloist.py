@@ -54,8 +54,10 @@ class SimulatedSoloist:
         # One worker: writing and flushing must not overtake each other.
         self._worker = ThreadPoolExecutor(1)
         self._server = None
+        self._closed = False
         self._pump: asyncio.Task | None = None
         self._status = "idle"
+        self.statuses: list[str] = []  # all so far, also those too short to be seen
         self._context = ""
         self._queue: list[tuple[Track, str]] = []
         self._index = 0
@@ -75,6 +77,9 @@ class SimulatedSoloist:
         self.port = self._server.sockets[0].getsockname()[1]
 
     async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
         await self._halt()
         if self._server:
             self._server.close()
@@ -109,6 +114,15 @@ class SimulatedSoloist:
         self.is_active = False
         self._set_status("paused")
         self._send(self._device_changed())
+
+    @property
+    def current(self) -> Track | None:
+        """What it plays or has paused."""
+        return self._queue[self._index][0] if self._queue else None
+
+    @property
+    def status(self) -> str:
+        return self._status
 
     # --- playing ------------------------------------------------------------
 
@@ -164,6 +178,8 @@ class SimulatedSoloist:
             self._pump.cancel()
             await asyncio.gather(self._pump, return_exceptions=True)
             self._pump = None
+        if hasattr(self._sound, "pause"):
+            self._sound.pause()  # a write may be waiting for room
         await self._in_worker(self._sound.flush)
 
     # --- commands -----------------------------------------------------------
@@ -222,7 +238,16 @@ class SimulatedSoloist:
             self._pump = asyncio.create_task(self._play(0.02))
 
     async def _do_pause(self, message: dict) -> None:
-        await self._halt()
+        if hasattr(self._sound, "pause"):
+            # Kept for later, as the real one's corked stream should. Not in
+            # the worker: a write may be waiting there for room.
+            self._sound.pause()
+            if self._pump:
+                self._pump.cancel()
+                await asyncio.gather(self._pump, return_exceptions=True)
+                self._pump = None
+        else:
+            await self._halt()
         self._set_status("paused")
 
     async def _do_skip_next(self, message: dict) -> None:
@@ -271,6 +296,7 @@ class SimulatedSoloist:
 
     def _set_status(self, status: str) -> None:
         self._status = status
+        self.statuses.append(status)
         self._send({"type": "playback_changed", "status": status})
         self._send(self._position_sync())
         self._send(self._playback_state())

@@ -96,6 +96,13 @@ target_compile_options(bridge_link_tests PRIVATE -Wall -Wextra -Werror)
 target_compile_definitions(bridge_link_tests PRIVATE
     SANJA_BRIDGE_LINK_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/../../api/bridge-link.json")
 
+# The box's end in the test of the whole chain (scripts/test-bridge-chain.sh).
+# It runs in another image, so it brings its C++ library with it.
+add_executable(chain_box chain_box.cpp)
+target_link_libraries(chain_box PRIVATE bridge_link)
+target_compile_options(chain_box PRIVATE -Wall -Wextra -Werror)
+target_link_options(chain_box PRIVATE -static-libstdc++ -static-libgcc)
+
 enable_testing()
 include(GoogleTest)
 gtest_discover_tests(box_core_tests)

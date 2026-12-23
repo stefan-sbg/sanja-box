@@ -1,5 +1,5 @@
 # The box's end of the link to the Spotify Bridge (docs/bridge-link.md),
-# without sockets, tasks or mDNS: those are in main/bridge_receiver.cpp.
+# without sockets, tasks or mDNS: those are in main/bridge_client.cpp.
 # Built as an ESP-IDF component for the firmware and as a plain static
 # library for the host tests (test/host). It must not depend on ESP-IDF; on
 # the host, the including project provides the `cjson` and `mbedcrypto_hmac`

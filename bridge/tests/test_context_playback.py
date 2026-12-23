@@ -1,0 +1,401 @@
+"""The bridge's decisions for one Context, for what the simulated Soloist does not do: other orders of events, Soloist's oddities."""
+
+import unittest
+
+from sanja_bridge.context_playback import ContextPlayback, Phase, Start
+from sanja_bridge.soloist import Soloist
+from sanja_bridge.sound import Track
+
+ALBUM = "spotify:album:" + "Album".ljust(22, "0")
+OTHER = "spotify:playlist:" + "Other".ljust(22, "0")
+BLOCK_MS = 10
+BLOCK = b"\1\0\1\0" * 441
+
+
+def item(name: str, duration_ms: int = 10_000) -> dict:
+    decorations = {"playback": {"duration_ms": duration_ms}} if duration_ms else {}
+    return {"uri": f"spotify:track:{name}", "entity_type": "track", "decorations": decorations}
+
+
+class CommandedSoloist(Soloist):
+    """Without a connection: records the commands and gets its events from the test."""
+
+    def __init__(self):
+        super().__init__("")
+        self.commands: list[str] = []
+
+    def send(self, command: str, **fields) -> None:
+        self.commands.append(command)
+
+
+class ContextPlaybackTest(unittest.TestCase):
+    def setUp(self):
+        self.soloist = CommandedSoloist()
+        self.playback: ContextPlayback | None = None
+
+    def event(self, type: str, **fields) -> None:
+        self.soloist.reported.update({"type": type, **fields})
+        if self.playback:
+            self.playback.reported(type)
+
+    def state(self, status: str, track: str, context: str = ALBUM, position_ms: int = 0, active: bool = True,
+              duration_ms: int = 10_000) -> None:  # fmt: skip
+        self.event("playback_state", status=status, is_active=active, context={"uri": context},
+                   item=item(track, duration_ms), position={"position_ms": position_ms})  # fmt: skip
+
+    def queue(self, *upcoming: tuple[str, str]) -> None:
+        entries = [{"uid": track, "source": source, "item": item(track)} for track, source in upcoming]
+        self.event("queue_changed", previous=[], upcoming=entries)
+
+    def ask(self, index: int = 0, offset_ms: int = 0) -> None:
+        self.lost = 0
+        self.playback = ContextPlayback(Start(ALBUM, index, offset_ms), self.soloist, self.lose)
+
+    def lose(self) -> None:
+        self.lost += 1
+
+    def play(self, track: str = "a", index: int = 0, position_ms: int = 0, duration_ms: int = 10_000) -> None:
+        """The Context plays, after a start as it should be."""
+        self.ask(index, position_ms)
+        self.state("buffering", track, position_ms=position_ms, duration_ms=duration_ms)
+        self.state("playing", track, position_ms=position_ms, duration_ms=duration_ms)
+
+    def sound(self, ms: int) -> None:
+        for _ in range(ms // BLOCK_MS):
+            self.playback.captured(BLOCK)
+
+    def silence(self, ms: int) -> None:
+        for _ in range(ms // BLOCK_MS):
+            self.playback.captured(bytes(len(BLOCK)))
+
+    def out(self) -> list:
+        """What the box gets: Tracks, and the milliseconds of sound between them."""
+        items: list = []
+        while (part := self.playback.take()) is not None:
+            if isinstance(part, Track):
+                items.append(part)
+                continue
+            ms = len(part) / 4 / 44.1
+            if items and isinstance(items[-1], float):
+                items[-1] += ms
+            else:
+                items.append(ms)
+        return [round(part) if isinstance(part, float) else part for part in items]
+
+
+class Beginning(ContextPlaybackTest):
+    def test_reports_from_before_the_start_do_not_count(self):
+        self.state("playing", "a")
+        self.ask(index=2)
+        self.assertEqual(self.soloist.commands, ["pause"])
+        self.state("playing", "a")  # sent before the pause arrived
+        self.sound(100)
+        self.assertEqual(self.out(), [])
+        self.state("paused", "a")
+        self.state("buffering", "c")
+        self.state("playing", "c", position_ms=500)
+        self.assertEqual(self.out(), [Track(2, 500, 10_000)])
+
+    def test_soloist_that_was_told_to_go_on_a_moment_ago_does_not_count_either(self):
+        self.state("paused", "a")
+        self.soloist.play()
+        self.ask()
+        self.state("playing", "a")
+        self.assertEqual(self.out(), [])
+
+    def test_other_device_is_left_alone(self):
+        self.state("playing", "a", active=False)
+        self.ask()
+        self.assertEqual(self.soloist.commands, [])
+
+    def test_sound_that_comes_before_the_report_is_kept(self):
+        self.ask()
+        self.sound(50)
+        self.state("buffering", "a")
+        self.sound(10)  # was in the pipe before
+        self.playback.pipe_is_empty()
+        self.sound(30)
+        self.state("playing", "a")
+        self.sound(20)
+        self.assertEqual(self.out(), [Track(0, 0, 10_000), 50])
+
+    def test_old_sound_is_at_most_a_full_pipe(self):
+        """PulseAudio refills it at once, so it may never be seen empty."""
+        self.ask()
+        self.state("buffering", "a")
+        self.playback.captured(bytes(4000))
+        self.playback.captured(b"\1\0\1\0" * 100)  # the first 24 sample frames are old
+        self.state("playing", "a")
+        self.assertEqual(self.playback.take(), Track(0, 0, 10_000))
+        self.assertEqual(self.playback.waiting_bytes, 76 * 4)
+
+    def test_no_track_is_claimed_if_spotify_ignored_the_start(self):
+        """Then nobody knows which Track plays, and the box is to keep the Position it has."""
+        self.ask(index=2, offset_ms=8000)
+        self.state("buffering", "a")
+        self.state("playing", "a")
+        self.queue(("b", "context"))
+        self.sound(9900)
+        self.event("track_changed", item=item("b"))
+        self.sound(200)
+        self.assertEqual(self.out(), [10_100])
+
+    def test_start_may_be_a_little_beside_the_offset(self):
+        self.ask(index=2, offset_ms=8000)
+        self.state("playing", "c", position_ms=7000)
+        self.sound(100)
+        self.assertEqual(self.out(), [Track(2, 7000, 10_000), 100])
+
+    def test_context_on_another_device_does_not_count(self):
+        self.ask()
+        self.state("playing", "a", active=False)
+        self.sound(100)
+        self.assertEqual(self.out(), [])
+
+    def test_context_that_begins_while_the_box_is_paused_is_paused(self):
+        self.ask()
+        self.playback.pause()
+        self.assertEqual(self.soloist.commands, [])
+        self.state("playing", "a")
+        self.assertEqual(self.soloist.commands[-1], "pause")
+
+    def test_nobody_else_can_resume_while_the_box_is_paused(self):
+        self.play()
+        self.playback.pause()
+        self.state("paused", "a")
+        self.soloist.commands.clear()
+        self.state("playing", "a")
+        self.assertEqual(self.soloist.commands, ["pause"])
+
+    def test_context_the_box_is_done_with_is_paused(self):
+        self.play()
+        self.soloist.commands.clear()
+        self.playback.close()
+        self.assertEqual(self.soloist.commands, ["pause"])
+
+    def test_silence_while_soloist_loads_is_left_out(self):
+        self.play()
+        self.sound(100)
+        self.state("buffering", "a", position_ms=100)
+        self.silence(200)
+        self.state("playing", "a", position_ms=100)
+        self.sound(100)
+        self.assertEqual(self.out(), [Track(0, 0, 10_000), 200])
+
+    def test_silence_before_the_first_sound_is_left_out(self):
+        self.play(position_ms=9000)
+        self.silence(200)
+        self.sound(100)
+        self.silence(50)  # from here on it may be music
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 150])
+
+    def test_long_silence_at_the_beginning_is_music(self):
+        self.play()
+        self.silence(3000)
+        self.assertEqual(self.out(), [Track(0, 0, 10_000), 2000])
+
+    def test_context_may_be_named_with_its_owner(self):
+        self.ask()
+        self.state("playing", "a", context="spotify:user:somebody:" + ALBUM.removeprefix("spotify:"))
+        self.assertEqual(self.playback.phase, Phase.PLAYING)
+
+
+    def test_silence_before_the_first_sound_after_a_pause_is_left_out(self):
+        """Soloist says that it plays a moment before PulseAudio has its sound again."""
+        self.play()
+        self.sound(300)
+        self.playback.pause()
+        self.state("paused", "a", position_ms=500)
+        self.sound(100)  # was under way
+        self.silence(50)
+        self.playback.resume()
+        self.state("playing", "a", position_ms=500)
+        self.silence(20)
+        self.sound(100)
+        self.silence(30)  # music again
+        self.state("playing", "a", position_ms=600)  # no news
+        self.silence(30)
+        self.assertEqual(self.out(), [Track(0, 0, 10_000), 560])
+
+
+class Tracks(ContextPlaybackTest):
+    def test_change_is_placed_where_the_track_before_ends(self):
+        self.play(position_ms=9000)
+        self.queue(("b", "context"))
+        self.sound(800)
+        self.event("track_changed", item=item("b"))
+        self.sound(500)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000, Track(1, 0, 10_000), 300])
+
+    def test_somebody_skips_in_a_spotify_app(self):
+        self.play()
+        self.sound(1000)
+        self.event("track_changed", item=item("b"))
+        self.sound(100)
+        self.assertEqual(self.out(), [Track(0, 0, 10_000), 1000, Track(1, 0, 10_000), 100])
+
+    def test_track_that_is_reported_twice_counts_once(self):
+        self.play()
+        self.event("track_changed", item=item("a"))
+        self.sound(1000)
+        self.event("track_changed", item=item("a"))
+        self.state("playing", "a")
+        self.assertEqual(self.out(), [Track(0, 0, 10_000), 1000])
+
+    def test_same_track_twice_in_a_row_counts_twice(self):
+        self.play(position_ms=9000)
+        self.sound(900)
+        self.event("track_changed", item=item("a"))
+        self.state("playing", "a")
+        self.sound(200)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000, Track(1, 0, 10_000), 100])
+
+    def test_duration_that_is_known_later_is_passed_on(self):
+        self.play(duration_ms=0)
+        self.sound(1000)
+        self.state("playing", "a")
+        self.assertEqual(self.out(), [Track(0, 0, 0), 1000, Track(0, 1000, 10_000)])
+
+
+class End(ContextPlaybackTest):
+    def test_sound_after_the_last_track_waits_until_it_is_clear_what_it_is(self):
+        self.play(position_ms=9000)
+        self.queue(("x", "autoplay"))
+        self.sound(1300)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000])
+        self.event("track_changed", item=item("x"))
+        self.assertEqual(self.playback.phase, Phase.OVER)
+        self.assertEqual(self.out(), [])
+        self.assertEqual(self.soloist.commands[-1], "pause")
+
+    def test_silence_that_was_left_out_may_have_been_music(self):
+        self.play(position_ms=9000)
+        self.queue(("x", "autoplay"))
+        self.silence(200)  # then only 800 ms are left
+        self.sound(700)
+        self.event("track_changed", item=item("x"))
+        self.sound(300)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 800])
+
+    def test_sound_flows_on_once_the_duration_has_proved_wrong(self):
+        self.play(position_ms=9900)
+        self.queue(("x", "autoplay"))
+        self.sound(1200)
+        self.sound(50)
+        self.assertEqual(self.out(), [Track(0, 9900, 10_000), 1250])
+
+    def test_silence_left_out_in_an_earlier_track_does_not_shorten_the_last(self):
+        self.play(position_ms=9000)
+        self.silence(200)
+        self.sound(1000)
+        self.event("track_changed", item=item("b"))
+        self.queue(("x", "autoplay"))
+        self.sound(9900)
+        self.event("track_changed", item=item("x"))
+        self.sound(300)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000, Track(1, 0, 10_000), 10_000])
+
+    def test_last_track_that_is_longer_than_it_should_be_goes_on(self):
+        self.play(position_ms=9000)
+        self.queue(("x", "autoplay"))
+        self.sound(3000)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 3000])
+
+    def test_queue_that_is_reported_before_the_track(self):
+        self.play(position_ms=9000)
+        self.queue(("x", "autoplay"), ("y", "autoplay"))
+        self.sound(900)
+        self.queue(("y", "autoplay"))
+        self.event("track_changed", item=item("x"))
+        self.sound(300)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000])
+        self.assertEqual(self.playback.phase, Phase.OVER)
+
+    def test_another_context_after_the_last_track_is_the_end(self):
+        self.play(position_ms=9000)
+        self.queue()
+        self.sound(900)
+        self.state("playing", "x", context=OTHER)
+        self.sound(300)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000])
+        self.assertEqual(self.playback.phase, Phase.OVER)
+
+    def test_paused_just_before_the_end_goes_on_there(self):
+        self.play(position_ms=9000)
+        self.queue(("x", "autoplay"))
+        self.sound(800)
+        self.playback.pause()
+        self.state("paused", "a", position_ms=9900)
+        self.playback.nothing_captured()
+        self.assertEqual(self.playback.phase, Phase.PLAYING)
+        self.playback.resume()
+        self.assertEqual(self.soloist.commands[-2:], ["pause", "play"])
+
+    def test_soloist_that_was_through_when_the_box_paused_is_not_told_to_go_on(self):
+        self.play(position_ms=9000)
+        self.queue()
+        self.sound(800)
+        self.playback.pause()
+        self.state("paused", "a", position_ms=0)
+        self.playback.resume()
+        self.assertEqual(self.soloist.commands[-1], "pause")
+        self.sound(200)
+        self.playback.nothing_captured()
+        self.assertEqual(self.playback.phase, Phase.OVER)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000])
+
+    def test_pause_in_the_middle_is_not_the_end(self):
+        self.play()
+        self.queue()
+        self.sound(800)
+        self.state("paused", "a", position_ms=800)
+        self.playback.nothing_captured()
+        self.assertEqual(self.playback.phase, Phase.PLAYING)
+
+
+class SomethingElse(ContextPlaybackTest):
+    def test_another_context_or_device_in_the_middle_silences_the_stream(self):
+        for how in ({"context": OTHER}, {"active": False}):
+            with self.subTest(how):
+                self.setUp()
+                self.play()
+                self.queue(("b", "context"))
+                self.sound(1000)
+                self.state("playing", "x", **how)
+                self.sound(1000)
+                self.assertEqual(self.out(), [Track(0, 0, 10_000), 1000])
+                self.assertEqual(self.playback.phase, Phase.LOST)
+                self.assertEqual(self.lost, 1)
+
+    def test_paused_soloist_that_loses_its_session_cannot_go_on(self):
+        for event in ({"type": "auth_state", "logged_in": False, "is_active": False}, {"type": "disconnected"}):
+            with self.subTest(event):
+                self.setUp()
+                self.play()
+                self.playback.pause()
+                self.state("paused", "a", position_ms=100)
+                self.event(**event)
+                self.assertEqual(self.lost, 1)
+                self.playback.resume()
+                self.assertEqual(self.soloist.commands[-1], "pause")
+
+    def test_nobody_is_paused_after_that(self):
+        self.play()
+        self.state("playing", "x", context=OTHER)
+        before = list(self.soloist.commands)
+        self.playback.pause()
+        self.playback.resume()
+        self.playback.close()
+        self.assertEqual(self.soloist.commands, before)
+
+    def test_events_that_are_not_as_documented_do_no_harm(self):
+        self.play()
+        for event in ({"item": None}, {"item": {"uri": 5}}, {"status": 7, "context": "x"}, {"position": []}):
+            self.event("playback_state", **event)
+        self.event("queue_changed", upcoming=[None, {"item": 3}])
+        self.sound(100)
+        self.assertEqual(self.out(), [Track(0, 0, 10_000), 100])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,6 +1,6 @@
 # The Spotify adapters only with CONFIG_SANJA_SPOTIFY (off by default,
 # docs/adr/0004), and of the receivers only the chosen one: cspot or the
-# Spotify Bridge (docs/adr/0005; bridge_receiver.hpp has no source file yet).
+# Spotify Bridge (docs/adr/0005).
 # bridge_link compiles in every variant; only the bridge's links it in.
 set(spotify_srcs)
 if(CONFIG_SANJA_SPOTIFY)
@@ -10,7 +10,7 @@ if(CONFIG_SANJA_SPOTIFY_CSPOT)
     list(APPEND spotify_srcs cspot_receiver.cpp)
 endif()
 if(CONFIG_SANJA_SPOTIFY_BRIDGE)
-    list(APPEND spotify_srcs bridge_client.cpp bridge_sound.cpp)
+    list(APPEND spotify_srcs bridge_client.cpp bridge_receiver.cpp bridge_sound.cpp)
 endif()
 
 idf_component_register(

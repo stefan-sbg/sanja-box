@@ -3,7 +3,7 @@
     "Test vectors of the link between the box and the Spotify Bridge (docs/bridge-link.md), checked by the box's side (test/host/bridge_link_test.cpp) and the bridge's (bridge/tests/test_vectors.py). Passing both means they speak the same format.",
     "The proofs were computed with openssl dgst -sha256 -hmac, not with either implementation.",
     "All byte strings are hex. handshake and stream hold whole frames, header included.",
-    "stream: all in stream 1. The box sends tone, credit (396900 bytes, 2.25 s), stats and stop, the bridge track (Track 5 of the Content from 0:30, 1:00 long) and end."
+    "stream: all in stream 1. The box sends play (an album from Track 5 at 0:30), pause, resume, tone, credit (396900 bytes, 2.25 s), stats and stop, the bridge track (Track 5 of the Content from 0:30, 1:00 long) and end."
   ],
   "frames": [
     { "name": "heartbeat: no payload", "type": 16, "stream": 0, "payload": "", "bytes": "1000000000000000" },
@@ -26,6 +26,9 @@
     { "name": "too many attempts, wait 300 s", "reason": 3, "retryAfterS": 300, "bytes": "0500000800000000534e4a420103012c" }
   ],
   "stream": {
+    "play": "1100005b000000017b2274797065223a22706c6179222c22636f6e74657874223a2273706f746966793a616c62756d3a3461617779414239766d714e33755137466a52475479222c22696e646578223a342c226f66667365744d73223a33303030307d",
+    "pause": "11000010000000017b2274797065223a227061757365227d",
+    "resume": "11000011000000017b2274797065223a22726573756d65227d",
     "tone": "1100000f000000017b2274797065223a22746f6e65227d",
     "credit": "220000040000000100060e64",
     "stats": "11000065000000017b2274797065223a227374617473222c2268656172644d73223a3530302c2262756666657265644d73223a3530302c226c6f776573744d73223a302c2264726f706f757473223a312c2273696c656e744d73223a3730302c227369676e616c223a2d36307d",

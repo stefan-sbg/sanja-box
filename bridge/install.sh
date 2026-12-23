@@ -84,7 +84,7 @@ install_packages() {
     export DEBIAN_FRONTEND=noninteractive
     quietly apt-get update
     quietly apt-get install -y --no-install-recommends -o DPkg::Lock::Timeout=300 \
-        python3 pulseaudio avahi-daemon avahi-utils curl ca-certificates
+        python3 python3-websockets pulseaudio avahi-daemon avahi-utils curl ca-certificates
 }
 
 install_service() {

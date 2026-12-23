@@ -76,17 +76,17 @@ NvsStorage storage;
 EspCrypto crypto;
 #ifdef CONFIG_SANJA_SPOTIFY
 EspSpotifyAccounts spotifyAccounts;
+#endif
+Wifi wifi;
+#ifdef CONFIG_SANJA_SPOTIFY
 #ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
-BridgeReceiver spotifyReceiver;
+BridgeSound bridgeSound{audioPlayer, wifi};
+BridgeClient bridgeClient{bridgeSound};
+BridgeReceiver spotifyReceiver{bridgeClient, bridgeSound};
 #else
 CspotReceiver spotifyReceiver{audioPlayer};
 #endif
 EspSpotifyWebApi spotifyWebApi{spotifyReceiver};
-#endif
-Wifi wifi;
-#ifdef CONFIG_SANJA_SPOTIFY_BRIDGE
-BridgeSound bridgeSound{audioPlayer, wifi};
-BridgeClient bridgeClient{bridgeSound};
 #endif
 WebServer webServer;
 std::mutex coreMutex;
@@ -127,11 +127,10 @@ void playTestTone() { bridgeSound.play(R"({"type":"tone"})"); }
 void startBridge() {
     ESP_LOGI(kTag, "built for the Spotify Bridge");
     const auto heard = [](const sanja::SoundMarker& marker) {
-        if (marker.end) {
-            ESP_LOGI(kTag, "the sound has ended");
-            if (kTestTone) playTestTone();  // again
-        } else {
-            ESP_LOGI(kTag, "Track %lu", static_cast<unsigned long>(marker.track.index + 1));
+        if (!kTestTone) {
+            spotifyReceiver.heard(marker, postEvent);
+        } else if (marker.end) {
+            playTestTone();  // again
         }
     };
     if (bridgeSound.start(heard, [] { bridgeClient.wake(); }) != ESP_OK) {

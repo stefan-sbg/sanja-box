@@ -1,21 +1,47 @@
 #pragma once
 
+#include <cstdint>
+#include <mutex>
+
+#include <esp_err.h>
+
+#include "box_core/events.hpp"
+#include "bridge_client.hpp"
+#include "bridge_sound.hpp"
 #include "spotify_receiver.hpp"
 
-// The SpotifyReceiver port for the Spotify Bridge (docs/adr/0005). The box
-// pairs with a bridge (bridge_client.hpp), but the bridge sends no sound yet,
-// so this is never ready: Spotify Cards flash red.
+// The SpotifyReceiver port for the Spotify Bridge (docs/adr/0005): Soloist on
+// the bridge is the Spotify Connect device that the Web API starts a Context
+// on, and its sound comes over the link. The bridge is told what to expect
+// right before the start, so that it forwards nothing else. Everything is
+// reported as it is heard on the box.
 class BridgeReceiver : public SpotifyReceiverAdapter {
 public:
-    void startingContext(const sanja::SpotifyStart&) override {}
+    using EventSink = void (*)(const sanja::Event& event);
 
-    bool isReady() const override { return false; }
-    bool isRegistered() const override { return false; }
+    BridgeReceiver(BridgeClient& client, BridgeSound& sound) : client_(client), sound_(sound) {}
+
+    // Something was heard (BridgeSound's listener).
+    void heard(const sanja::SoundMarker& marker, EventSink sink);
+
+    void startRequested(std::uint32_t playId) override;
+    bool startingContext(const sanja::SpotifyStart& start) override;
+
+    bool isReady() const override { return client_.status() == sanja::BridgeConnection::Ready; }
+    // The bridge logs in by itself.
+    bool isRegistered() const override { return isReady(); }
     void registerDevice() override {}
-    void pause() override {}
-    void resume() override {}
+    void pause() override { sound_.pause(); }
+    void resume() override { sound_.resume(); }
+    // Skipping is not supported yet.
     void next() override {}
     void previous() override {}
     void restartTrack() override {}
-    void stop() override {}
+    void stop() override;
+
+private:
+    BridgeClient& client_;
+    BridgeSound& sound_;
+    std::mutex mutex_;  // from the check of wantedPlayId_ until the stream has started
+    std::uint32_t wantedPlayId_ = 0;  // the start that is still wanted; 0: none
 };
