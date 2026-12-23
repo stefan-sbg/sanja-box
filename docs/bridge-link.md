@@ -130,8 +130,32 @@ follows, of which nothing is sent.
 
 `lost` says that Soloist plays something else, that another device plays, or
 that Soloist was restarted or logged out, also while paused. The box plays what
-it has and asks for nothing more in this stream: only a new `play`, with a new
+it has (its 10 s begin then) and asks for nothing more in this stream: only a new `play`, with a new
 start through the Web API, brings more.
+
+### Interruptions
+
+Two rules, one on each side:
+
+- **The bridge, after 5 s:** Soloist says that it plays, but only digital
+  silence or nothing at all comes. The bridge sends it back (`seek`) to where
+  the silence began, once until something is heard again. A `track` marker with
+  the same `index` tells the box that the place has moved back. The first 5 s of
+  silence are sent like any sound, as they may be music; what is still silent
+  after the `seek` is not.
+- **The box, after 10 s:** nothing was heard although it should have been:
+  since the last sound (silence that is sent counts as sound), since Spotify
+  accepted the start, or since `resume`. The cause does not matter. A pause and
+  the end of the Context do not count, and neither does waiting for the Web
+  API's answer. The box sends `stop`, if the link is still there, pauses, keeps
+  its Position and flashes red.
+
+Nothing starts by itself after that. Play or the Card starts the Context anew
+at the Position, as a new stream, and also if the stream was lost while paused.
+A `track` marker that nothing followed counts for the Position then.
+
+So music that is completely silent for longer than about 15 s may pause
+(ADR 0005).
 
 ### Credit
 

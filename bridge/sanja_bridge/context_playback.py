@@ -2,15 +2,21 @@
 
 Soloist reports, the box pauses and resumes, sound is captured: all of it comes
 in here, and commands to Soloist and what the box is to hear go out. No input or
-output happens here and nothing waits, see context_sound.py for that.
+output happens here and nothing waits, see context_sound.py for that; the clock
+only measures how long Soloist has been silent.
 
 Soloist is ahead of the sound it has delivered, by about a quarter of a second
 that waits in PulseAudio. So a Track change or the end is known early, and its
 place in the sound is counted from the Track's duration.
+
+Soloist sometimes hangs: it claims to play, but nothing or only silence comes.
+Then it is sent back once to where the silence began. If that does not help,
+the silence is not passed on any more, and the box pauses after 10 s.
 """
 
 import enum
 import logging
+import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -33,6 +39,12 @@ NEAR_END_MS = 3000
 STARTS_ELSEWHERE_MS = 5000
 # Events after which what was reported fits together again.
 FOLLOWED = ("playback_state", "track_changed", "device_changed", "auth_state")
+HANGS_AFTER_S = 5
+# Silence counts while it is being read. In a longer time between two looks at
+# the pipe the box had no room, or could not be reached.
+LONGEST_LOOK_S = 1
+# Soloist's answers to a seek: sound from after it follows.
+SOUGHT = ("command_result", "position_sync", "error")
 EARLY_BYTES = SAMPLE_RATE * FRAME_BYTES  # sound kept before it is clear whether it is wanted
 
 
@@ -54,13 +66,15 @@ class Phase(enum.Enum):
 
 
 class ContextPlayback:
-    def __init__(self, start: Start, soloist: Soloist, on_lost: Callable[[], None]):
+    def __init__(self, start: Start, soloist: Soloist, on_lost: Callable[[], None],
+                 clock: Callable[[], float] = time.monotonic):  # fmt: skip
         """on_lost: nothing more comes, and it cannot be resumed; the box has to start the Context again."""
         self.phase = Phase.WAITING
         self._start = start
         self._soloist = soloist
         self._on_lost = on_lost
         self._box_paused = False
+        self._never_began = False  # until the box wanted nothing more of it
         self._out: deque[bytes | Track] = deque()
         # What was in the pipe when Soloist went over to the Context: at most that much.
         self._old_sound = PIPE_BYTES
@@ -73,6 +87,13 @@ class ContextPlayback:
         self._left_out = 0  # bytes, of the Track being captured
         self._was_playing = False
 
+        # Soloist claims to play, but there is nothing to hear.
+        self._clock = clock
+        self._looked_at = clock()  # at the pipe
+        self._silent_s = 0.0
+        self._sent_back = False  # since something was last heard
+        self._seeking = False  # what comes now is still from before that
+
         # Whether the box's index can be right. If not, no Track is claimed, so
         # that the box keeps the Position it has.
         self._place_known = True
@@ -83,6 +104,7 @@ class ContextPlayback:
         self._offset_ms = 0
         self._duration_ms = 0  # 0 while unknown
         self._captured = 0  # bytes since then
+        self._sounded = 0  # of these, up to the last one that is not silent
         # The next Track (None: the end) comes after that many more bytes.
         self._next: tuple[int, Track | None] | None = None
         self._waited_for_next = False  # at the end of the last Track, in vain
@@ -104,12 +126,17 @@ class ContextPlayback:
 
     def resume(self) -> None:
         self._box_paused = False
+        self._silent_s = 0
+        self._sent_back = False
         if self.phase is Phase.PLAYING:
             self._soloist.play()
 
     def close(self) -> None:
         """The box wants nothing more of it."""
-        if self.phase is Phase.PLAYING and self._soloist.may_play:
+        self._never_began = self.phase is Phase.WAITING
+        if self._soloist.may_play and (
+            self.phase is Phase.PLAYING or (self._never_began and not self._stale and self._is_wanted())
+        ):
             self._soloist.pause()
         self.phase = Phase.OVER
 
@@ -122,6 +149,8 @@ class ContextPlayback:
             self._begun = False
             self._skipped = 0
         self._was_playing = now.status == PLAYING
+        if event in SOUGHT:
+            self._seeking = False
         if event == "disconnected":
             if self.phase in (Phase.WAITING, Phase.PLAYING):
                 self._lose()
@@ -131,6 +160,8 @@ class ContextPlayback:
                 self._begin()
         elif self.phase is Phase.PLAYING and event in FOLLOWED:
             self._follow(event)
+        elif self._never_began and event == "playback_state" and self._is_wanted() and now.status == PLAYING:
+            self._soloist.pause()  # it begins only now, and the box has given up
 
     def _check_stale(self, event: str) -> None:
         now = self._soloist.reported
@@ -230,6 +261,13 @@ class ContextPlayback:
                 self._early = (self._early + sound)[:EARLY_BYTES]
                 return True
         elif self.phase in (Phase.PLAYING, Phase.DRAINING):
+            if self.phase is Phase.PLAYING:
+                self._look(silent)
+            if self._seeking or self.phase is Phase.OVER:
+                return False
+            if silent and self._sent_back:
+                self._left_out += len(sound)
+                return False
             if silent and not self._begun and self._skipped < EARLY_BYTES:
                 self._skipped += len(sound)
                 self._left_out += len(sound)
@@ -243,6 +281,11 @@ class ContextPlayback:
         """All sound so far has been captured."""
         if not self._stale and self._is_wanted():
             self._old_sound = 0
+
+    def pipe_stayed_empty(self) -> None:
+        """Nothing has come for a moment, not even silence."""
+        if self.phase is Phase.PLAYING and self._soloist.reported.status == PLAYING:
+            self._look(silent=True)
 
     def nothing_captured(self) -> None:
         """Nothing but silence has come for a while."""
@@ -264,6 +307,34 @@ class ContextPlayback:
         return self.phase is Phase.WAITING or (
             self.phase is Phase.PLAYING and self._soloist.reported.status == BUFFERING
         )
+
+    def _look(self, silent: bool) -> None:
+        """Notices when Soloist hangs."""
+        now = self._clock()
+        since_s = min(now - self._looked_at, LONGEST_LOOK_S)
+        self._looked_at = now
+        if not silent:
+            self._silent_s = 0
+            self._sent_back = self._sent_back and self._seeking
+        elif not self._box_paused:
+            self._silent_s += since_s
+            if self._silent_s >= HANGS_AFTER_S and not self._sent_back:
+                self._send_back()
+
+    def _send_back(self) -> None:
+        """To where something was last heard, so that nothing is lost or heard twice."""
+        if self._next:  # Soloist is there already, and the rest before it does not come
+            self._arrive(self._next[1])
+            if self.phase is Phase.OVER:
+                return
+        if self._early:
+            self._put(self._early)
+            self._early = b""
+        place_ms = self._offset_ms + _ms(self._sounded)
+        log.warning("Soloist is silent although it says that it plays: again from %d ms", place_ms)
+        self._sent_back = self._seeking = True
+        self._soloist.send("seek", position_ms=place_ms)
+        self._mark(Track(self._index, place_ms, self._duration_ms))
 
     def _pass_on(self, sound: bytes) -> None:
         if self._next:
@@ -324,12 +395,15 @@ class ContextPlayback:
         self._offset_ms = track.offset_ms
         self._duration_ms = track.duration_ms
         self._captured = 0
+        self._sounded = 0
         self._left_out = 0
         self._waited_for_next = False
         if self._place_known:
             self._out.append(track)
 
     def _put(self, sound: bytes) -> None:
+        if sounding := len(sound.rstrip(b"\0")):
+            self._sounded = self._captured + sounding + -sounding % FRAME_BYTES
         self._captured += len(sound)
         for at in range(0, len(sound), CHUNK_BYTES):
             self._out.append(sound[at : at + CHUNK_BYTES])

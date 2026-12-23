@@ -15,8 +15,9 @@ MOST_WAITING_BYTES = SAMPLE_RATE * FRAME_BYTES
 
 
 class ContextSound:
-    def __init__(self, start: Start, soloist: Soloist, pipe: SoundPipe, on_lost: Callable[[], None]):
-        self.playback = ContextPlayback(start, soloist, on_lost)
+    def __init__(self, start: Start, soloist: Soloist, pipe: SoundPipe, on_lost: Callable[[], None],
+                 clock: Callable[[], float]):  # fmt: skip
+        self.playback = ContextPlayback(start, soloist, on_lost, clock)
         self._pipe = pipe
         self._changed = asyncio.Event()  # there may be something to take or to do
         self._wanted = asyncio.Event()  # as well, for what captures
@@ -71,6 +72,7 @@ class ContextSound:
                     sound = await self._pipe.read()
             except TimeoutError:
                 quiet_s += QUIET_S
+                playback.pipe_stayed_empty()
             if playback.phase is not Phase.DRAINING:
                 quiet_s = 0
             if sound:

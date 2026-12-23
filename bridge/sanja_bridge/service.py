@@ -245,7 +245,7 @@ class Service:
             return
         self._make_way(number)
         self._context = ContextSound(
-            start, self._soloist, self._pipe, lambda: self._send_control({"type": "lost"}, number)
+            start, self._soloist, self._pipe, lambda: self._send_control({"type": "lost"}, number), self._clock
         )
         self._start_stream(number, self._context.sound(), writer)
 
