@@ -419,7 +419,8 @@ def hurried_clock() -> float:
 
 class Interruption(ContextTest):
     async def hear_tracks(self, seconds: float):
-        """Until that much sound that is not silent has come: the Tracks in it, and the markers with their places."""
+        """Until that much sound that is not silent has come: the Tracks in it, the markers with their places, and
+        all of the sound."""
         sound, markers = b"", []
         while True:
             heard = await self.box.hear(1)
@@ -427,7 +428,7 @@ class Interruption(ContextTest):
             sound += heard.sound
             runs = [run for run in self.tracks_in(sound) if run[0]]
             if sum(length for *_, length in runs) >= seconds * 44100:
-                return runs, markers
+                return runs, markers, sound
 
     async def test_hanging_soloist_goes_on_where_it_stopped_with_nothing_lost_or_repeated(self):
         for silence in (True, False):
@@ -436,12 +437,18 @@ class Interruption(ContextTest):
                 if silence:
                     self.sink.insert_silence.set()
                 await self.play(offset_ms=10_000)
-                runs, markers = await self.hear_tracks(2)
+                runs, markers, sound = await self.hear_tracks(2)
                 heard = 0
                 for uri, first, length in runs:
                     self.assertEqual((uri, first), ("spotify:track:album0", heard))
                     heard += length
-                stopped = 1024 * 44  # Soloist's first whole chunk after a second
+                before = self.tracks_in(sound[: markers[1][0]])
+                self.assertEqual(sum(length for uri, _, length in before if uri), 1024 * 44)  # whole chunks of a second
+                # On a busy computer Soloist's sound comes late and the sink fills up with silence in between. That
+                # counts for the place, as the bridge cannot tell it from a silent part of the Track.
+                while not before[-1][0]:
+                    before.pop()
+                stopped = sum(length for *_, length in before)
                 self.assertEqual([marker["index"] for _, marker in markers], [0, 0])
                 self.assertEqual(markers[0][1]["offsetMs"], 10_000)
                 self.assertAlmostEqual(markers[1][1]["offsetMs"], 10_000 + stopped / 44.1, delta=1)
@@ -449,7 +456,7 @@ class Interruption(ContextTest):
     async def test_next_track_that_stays_silent_is_started_again(self):
         await self.start(Behaviour(loading_s=0.05, silent_track_ends=[1]), track_ms=20_000, clock=hurried_clock)
         await self.play(offset_ms=19_000)
-        runs, markers = await self.hear_tracks(1.5)
+        runs, markers, _ = await self.hear_tracks(1.5)
         self.assertEqual([uri for uri, *_ in runs], ["spotify:track:album0", "spotify:track:album1"])
         self.assertEqual([marker["index"] for _, marker in markers], [0, 1, 1])
         # The simulated Tracks may be a chunk longer than they say.
