@@ -3,6 +3,7 @@
 Description=Spotify Bridge of the Sanja Box
 Wants=avahi-daemon.socket avahi-daemon.service
 Wants=sanja-pulseaudio.service sanja-bridge.service sanja-soloist.service
+Wants=sanja-soloist-recover.service sanja-soloist-update.timer
 
 [Install]
 WantedBy=multi-user.target

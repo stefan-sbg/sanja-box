@@ -1,0 +1,127 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "bridge_link/frames.hpp"
+
+namespace sanja {
+
+// Where the sound after a Track change is from.
+struct SoundTrack {
+    std::uint32_t index = 0;  // within the Content, 0 = first
+    std::uint32_t offsetMs = 0;
+    std::uint32_t durationMs = 0;  // 0 while unknown
+};
+
+// Travels in line with the sound.
+struct SoundMarker {
+    bool end = false;  // nothing comes after it
+    SoundTrack track;  // otherwise: this Track starts here
+};
+
+// Takes the sound a BoxLink receives. False: the bridge does not follow the
+// format, give the connection up.
+class SoundReceiver {
+public:
+    virtual ~SoundReceiver() = default;
+    virtual bool sound(std::uint32_t stream, const std::uint8_t* data, std::size_t size) = 0;
+    virtual bool marker(std::uint32_t stream, const SoundMarker& marker) = 0;
+};
+
+// The sound between the bridge and the box's output: 16-bit stereo at
+// 44.1 kHz. It buffers the current stream, throws away sound of any other,
+// tells the bridge how much more it may send, and counts what was heard, not
+// what the output has merely taken. It does no I/O and has no lock: the owner
+// moves the sound and the frames and calls it from one task at a time.
+class SoundStream : public SoundReceiver {
+public:
+    static constexpr std::size_t kFrameBytes = 4;  // one sample frame: left and right
+    static constexpr std::uint32_t kSampleRate = 44100;
+
+    // memory: room for capacity sample frames.
+    SoundStream(std::uint8_t* memory, std::size_t capacity) : memory_(memory), capacity_(capacity) {}
+
+    // Asks the bridge for a new stream with this control message and throws
+    // away everything of the one before. Returns the stream's number.
+    std::uint32_t start(const std::string& request, std::uint32_t nowMs);
+    void stop(std::uint32_t nowMs);
+
+    // Sound is only asked for and expected while there is a link. A stream
+    // does not survive the loss of its link: what is buffered plays on, but
+    // nothing follows until the next start().
+    void linkOpened() { linkOpen_ = true; }
+    void linkClosed();
+
+    bool sound(std::uint32_t stream, const std::uint8_t* data, std::size_t size) override;
+    bool marker(std::uint32_t stream, const SoundMarker& marker) override;
+
+    // Takes up to maxFrames sample frames for the output. inOutput: how many
+    // of those taken before the output has not played yet.
+    std::size_t read(std::int16_t* pcm, std::size_t maxFrames, std::size_t inOutput, std::uint32_t nowMs);
+
+    // Pausing keeps the buffer. What the output still holds would be heard on:
+    // the owner makes it drop that and then says so with silenced(), and the
+    // dropped sound comes again after resume(). inOutput: as for read().
+    void pause(std::uint32_t nowMs);
+    void silenced(std::size_t inOutput);
+    void resume() { paused_ = false; }
+
+    // The next marker the playback has reached, each one once.
+    std::optional<SoundMarker> nextHeard();
+    // The Track being heard and how far; nothing before the first one.
+    std::optional<SoundTrack> heardTrack() const;
+
+    // A stream is to be heard (now or once enough is buffered): not
+    // stopped, not paused, not at its end, and there is or will be sound.
+    bool isPlaying() const;
+
+    // What to send to the bridge now, in this order. signalDbm: the Wi-Fi
+    // signal, for the report: every 10 s while playing, after a dropout and at
+    // the end. Dropouts and their silence are counted over all streams.
+    std::vector<LinkFrame> takeFrames(std::uint32_t nowMs, int signalDbm);
+
+private:
+    struct Placed {
+        std::uint64_t at;
+        SoundMarker marker;
+    };
+
+    void discard();  // the current stream
+    void heard(std::size_t inOutput);
+    void endDropout(std::uint32_t nowMs);
+    std::string report(std::uint32_t nowMs, int signalDbm) const;
+
+    std::uint8_t* memory_;  // a ring; sample frame n of the stream is at n % capacity_
+    std::size_t capacity_;
+    std::vector<LinkFrame> requests_;  // not sent yet
+    std::uint32_t lastNumber_ = 0;
+    bool linkOpen_ = false;
+
+    // The current stream, all counted in sample frames from its start:
+    // heard_ <= read_ <= received_ <= granted_ <= heard_ + capacity_.
+    std::uint32_t number_ = 0;  // 0: none
+    bool fed_ = false;          // the link it was asked for on is still there
+    std::uint64_t granted_ = 0;
+    std::uint64_t received_ = 0;
+    std::uint64_t read_ = 0;
+    std::uint64_t heard_ = 0;
+    std::optional<std::uint64_t> endAt_;
+    std::deque<Placed> markers_;  // not heard yet
+    std::optional<Placed> track_;  // the one being heard
+    bool filling_ = false;         // waiting until enough is buffered
+    bool paused_ = false;
+
+    std::uint32_t dropouts_ = 0;
+    std::uint32_t silentMs_ = 0;                  // in dropouts that are over
+    std::optional<std::uint32_t> silentSinceMs_;  // the dropout that is not
+    std::optional<std::uint64_t> lowest_;         // buffered since the last report
+    std::uint32_t reportedMs_ = 0;
+    bool reportDue_ = false;
+};
+
+}  // namespace sanja

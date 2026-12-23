@@ -11,9 +11,13 @@ User=sanja-bridge
 Group=sanja-bridge
 StateDirectory=sanja-bridge
 StateDirectoryMode=0700
+# Where the update of Soloist asks whether something plays.
+RuntimeDirectory=sanja-bridge-service
+RuntimeDirectoryMode=0700
 WorkingDirectory=/opt/sanja-bridge/service
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 -m sanja_bridge serve
+ExecStart=/usr/bin/python3 -m sanja_bridge serve --soloist /opt/sanja-bridge/soloist \
+    --playing-socket %t/sanja-bridge-service/playing
 Restart=always
 RestartSec=5
 

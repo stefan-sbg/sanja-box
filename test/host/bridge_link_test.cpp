@@ -14,6 +14,7 @@
 #include "bridge_link/box_link.hpp"
 #include "bridge_link/frames.hpp"
 #include "bridge_link/link_keeper.hpp"
+#include "bridge_link/sound_stream.hpp"
 #include "cJSON.h"
 
 namespace sanja {
@@ -250,6 +251,26 @@ TEST_F(BridgeConnectionLink, LearnsWhetherTheBridgeIsLoggedInToSpotify) {
     EXPECT_EQ(link.spotifyLoggedIn(), true);
 }
 
+TEST_F(BridgeConnectionLink, LearnsHowManyDaysSoloistHasLeft) {
+    open();
+    EXPECT_EQ(link.soloistDaysLeft(), std::nullopt);
+    control(R"({"type":"spotify","loggedIn":false,"soloistDaysLeft":14})");
+    EXPECT_EQ(link.soloistDaysLeft(), 14);
+    control(R"({"type":"spotify","loggedIn":false,"soloistDaysLeft":0})");
+    EXPECT_EQ(link.soloistDaysLeft(), 0);
+    control(R"({"type":"spotify","loggedIn":false})");
+    EXPECT_EQ(link.soloistDaysLeft(), std::nullopt);
+}
+
+TEST_F(BridgeConnectionLink, DaysThatMakeNoSenseAreUnknown) {
+    open();
+    for (const char* days : {"-1", "\"3\"", "null", "1e30", "4000000000"}) {
+        control(std::string(R"({"type":"spotify","loggedIn":true,"soloistDaysLeft":)") + days + "}");
+        EXPECT_TRUE(link.isOpen()) << days;
+        EXPECT_EQ(link.soloistDaysLeft(), std::nullopt) << days;
+    }
+}
+
 TEST_F(BridgeConnectionLink, IgnoresWhatALaterBridgeMightSend) {
     open();
     control(R"({"type":"from-a-later-version","loggedIn":true})");
@@ -300,6 +321,115 @@ TEST_F(BridgeConnectionLink, SilentBridgeIsGivenUpAfterFifteenSeconds) {
     EXPECT_EQ(link.end(), LinkEnd::Lost);
 }
 
+// --- Sound over the link ---
+
+class SoundOverTheLink : public BridgeConnectionLink {
+protected:
+    const cJSON* messages = vectors("stream");
+    std::vector<std::uint8_t> memory = std::vector<std::uint8_t>(99225 * 4);
+    SoundStream sound{memory.data(), 99225};
+    std::int16_t pcm[2 * 22050];
+
+    void SetUp() override {
+        link.setSoundReceiver(&sound);
+        open();
+        sound.linkOpened();
+    }
+
+    std::string sent() {
+        for (const LinkFrame& frame : sound.takeFrames(now, -60)) link.send(frame);
+        return hexOf(link.takeOutput());
+    }
+
+    void receiveSound(std::uint32_t stream, std::size_t frames) {
+        receive(link, hexOf(encodeLinkFrame(LinkFrame{kLinkSound, stream, std::string(frames * 4, 'x')})));
+    }
+};
+
+TEST_F(SoundOverTheLink, StreamIsAskedForPlayedReportedAndStopped) {
+    EXPECT_EQ(sound.start(R"({"type":"tone"})", now), 1u);
+    EXPECT_EQ(sent(), text(messages, "tone") + text(messages, "credit"));
+
+    receive(link, text(messages, "track"));
+    for (int i = 0; i < 21; ++i) receiveSound(1, 1024);
+    receiveSound(1, 546);
+    EXPECT_EQ(sound.read(pcm, 22050, 0, now), 22050u);
+    sound.read(pcm, 512, 0, now);
+    const auto track = sound.nextHeard();
+    ASSERT_TRUE(track);
+    EXPECT_EQ(track->track.index, 4u);
+    EXPECT_EQ(track->track.offsetMs, 30000u);
+    EXPECT_EQ(track->track.durationMs, 60000u);
+    sent();
+
+    now += 700;
+    for (int i = 0; i < 21; ++i) receiveSound(1, 1024);
+    receiveSound(1, 546);
+    sound.read(pcm, 1, 0, now);
+    EXPECT_EQ(sent(), text(messages, "stats"));
+
+    sound.stop(now);
+    EXPECT_EQ(sent(), text(messages, "stop"));
+    EXPECT_TRUE(link.isOpen());
+}
+
+TEST_F(SoundOverTheLink, EndArrivesInLineWithTheSound) {
+    sound.start("{}", now);
+    sent();
+    receiveSound(1, 100);
+    receive(link, text(messages, "end"));
+    EXPECT_EQ(sound.read(pcm, 512, 0, now), 100u);
+    EXPECT_FALSE(sound.nextHeard());
+    sound.read(pcm, 512, 0, now);
+    ASSERT_TRUE(sound.isPlaying() == false);
+    EXPECT_TRUE(sound.nextHeard()->end);
+}
+
+TEST_F(SoundOverTheLink, SoundTheBoxHasNoRoomForEndsTheConnection) {
+    sound.start("{}", now);
+    receiveSound(1, 1);  // before any credit
+    EXPECT_EQ(link.end(), LinkEnd::Lost);
+}
+
+TEST_F(SoundOverTheLink, UnknownMarkersAndFieldsAreIgnored) {
+    sound.start("{}", now);
+    sent();
+    const auto marker = [this](const std::string& json) {
+        receive(link, hexOf(encodeLinkFrame(LinkFrame{kLinkMarker, 1, json})));
+    };
+    marker(R"({"type":"from-a-later-version"})");
+    marker("[]");
+    marker(R"({"type":"track","index":2,"name":"later"})");  // neither offset nor duration: 0
+    marker(R"({"type":"end"})");
+    EXPECT_TRUE(link.isOpen());
+    sound.read(pcm, 1, 0, now);
+    const auto track = sound.nextHeard();
+    ASSERT_TRUE(track);
+    EXPECT_EQ(track->track.index, 2u);
+    EXPECT_EQ(track->track.offsetMs, 0u);
+    EXPECT_TRUE(sound.nextHeard()->end);
+}
+
+TEST_F(SoundOverTheLink, BrokenMarkersEndTheConnection) {
+    for (const char* json : {R"({"type":"track")", "", R"({"type":"track"})", R"({"type":"track","index":-1})",
+                             R"({"type":"track","index":"1"})", R"({"type":"track","index":1e30})",
+                             R"({"type":"track","index":1,"offsetMs":-5})"}) {
+        BoxLink fresh = makeLink(text(shared, "code"));
+        fresh.setSoundReceiver(&sound);
+        receive(fresh, text(shared, "challenge"));
+        receive(fresh, text(shared, "welcome"));
+        receive(fresh, hexOf(encodeLinkFrame(LinkFrame{kLinkMarker, 1, json})));
+        EXPECT_EQ(fresh.end(), LinkEnd::Lost) << json;
+    }
+}
+
+TEST_F(SoundOverTheLink, NothingIsSentBeforeTheLinkIsOpen) {
+    BoxLink closed = makeLink(text(shared, "code"));
+    closed.takeOutput();
+    closed.send(LinkFrame{kLinkControl, 1, "{}"});
+    EXPECT_EQ(closed.takeOutput(), "");
+}
+
 // --- Staying connected ---
 
 class KeepingTheLink : public ::testing::Test {
@@ -327,6 +457,18 @@ TEST_F(KeepingTheLink, ShowsWhetherTheBridgeIsLoggedInToSpotify) {
     EXPECT_EQ(keeper.status(), BridgeConnection::NotLoggedIn);
     keeper.connected(true);
     EXPECT_EQ(keeper.status(), BridgeConnection::Ready);
+}
+
+TEST_F(KeepingTheLink, KnowsTheDaysSoloistHasLeftOnlyWhileConnected) {
+    EXPECT_EQ(keeper.soloistDaysLeft(), std::nullopt);
+    keeper.connected(true, 14);
+    EXPECT_EQ(keeper.soloistDaysLeft(), 14);
+    keeper.ended(LinkEnd::Lost, 0, now);
+    EXPECT_EQ(keeper.soloistDaysLeft(), std::nullopt);
+    keeper.connected(false, 0);
+    EXPECT_EQ(keeper.soloistDaysLeft(), 0);
+    keeper.start(now);  // another bridge
+    EXPECT_EQ(keeper.soloistDaysLeft(), std::nullopt);
 }
 
 TEST_F(KeepingTheLink, LostConnectionIsMadeAgainByItself) {

@@ -3,18 +3,28 @@
 import asyncio
 import hmac
 import ipaddress
-import json
 import logging
 import math
 import os
+import socket
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from . import link
 from .attempts import Attempts
+from .pace import Pace
+from .playing import Playing
+from .reports import Reports
+from .sound import SoundSource, Stream
+from .tone import tone
 
 log = logging.getLogger(__name__)
+
+# Sound the kernel holds for the box. More only delays a new stream, which has
+# to wait until the old one has gone through. About 0.4 s, far more than the
+# box's TCP window.
+SEND_BUFFER_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -42,7 +52,14 @@ def is_home_address(address: str) -> bool:
 class Service:
     """Serves exactly one box: a new authenticated connection replaces the old one."""
 
-    def __init__(self, code: str, limits: Limits = Limits(), clock: Callable[[], float] = time.monotonic):
+    def __init__(
+        self,
+        code: str,
+        limits: Limits = Limits(),
+        clock: Callable[[], float] = time.monotonic,
+        tone: Callable[[], SoundSource] = tone,
+        pace: Pace = Pace(),
+    ):
         self._code = code
         self._limits = limits
         self._clock = clock
@@ -50,6 +67,12 @@ class Service:
         self._waiting: list[asyncio.StreamWriter] = []  # not authenticated yet, oldest first
         self._box: asyncio.StreamWriter | None = None  # the authenticated connection
         self._spotify_logged_in = False
+        self._soloist_days_left: int | None = None
+        self.playing = Playing()  # every stream to the box counts
+        self._tone = tone
+        self._pace = pace
+        self._stream: Stream | None = None  # the box's latest; it may have ended
+        self._reports = Reports()
 
     async def start(self, host: str, port: int) -> None:
         self._server = await asyncio.start_server(self._serve, host, port)
@@ -68,6 +91,12 @@ class Service:
         """Whether the bridge is logged in to the Child's Spotify Account."""
         self._spotify_logged_in = logged_in
         self._send_spotify_state()
+
+    def set_soloist_days_left(self, days: int | None) -> None:
+        """Until the installed build of Soloist expires: 0 once it has, None if unknown."""
+        if days != self._soloist_days_left:
+            self._soloist_days_left = days
+            self._send_spotify_state()
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")  # None if it is gone already
@@ -93,6 +122,7 @@ class Service:
                 self._waiting.remove(writer)
             if self._box is writer:
                 self._box = None
+                self._stop_stream()
             writer.close()
 
     async def _authenticate(self, address: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -131,7 +161,10 @@ class Service:
         self._waiting.remove(writer)
         if self._box:
             self._box.transport.abort()
+            self._stop_stream()
         self._box = writer
+        writer.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, SEND_BUFFER_BYTES)
+        writer.transport.set_write_buffer_limits(high=0)  # drain() waits until the kernel has taken everything
         log.info("box connected from %s", address)
         self._send_spotify_state()
         heartbeats = asyncio.create_task(self._send_heartbeats(writer))
@@ -139,10 +172,37 @@ class Service:
             while True:
                 async with asyncio.timeout(self._limits.silence_s):
                     frame = await link.read_frame(reader, link.MAX_PAYLOAD)
+                if self._box is not writer:
+                    raise link.LinkError("replaced by a newer connection")
                 if frame.type == link.CONTROL:
-                    link.control_message(frame.payload)  # none known yet
+                    self._handle(link.control_message(frame.payload), frame.stream, writer)
+                elif frame.type == link.CREDIT:
+                    credit = link.credit_bytes(frame.payload)
+                    if self._stream and self._stream.number == frame.stream:
+                        self._stream.add_credit(credit)
         finally:
             heartbeats.cancel()
+
+    def _handle(self, message: dict, number: int, writer: asyncio.StreamWriter) -> None:
+        match message.get("type"):
+            case "tone":
+                self._start_stream(number, self._tone(), writer)
+            case "stop":
+                if self._stream and self._stream.number == number:
+                    self._stream.stop()
+            case "stats":
+                self._reports.log(message)
+
+    def _start_stream(self, number: int, source: SoundSource, writer: asyncio.StreamWriter) -> None:
+        if number <= (self._stream.number if self._stream else 0):
+            raise link.LinkError(f"stream number {number} is not a new one")
+        self._stop_stream()
+        self._stream = Stream(number, source, writer, self._pace.restarted(), self.playing.sound_sent)
+
+    def _stop_stream(self) -> None:
+        if self._stream:
+            self._stream.stop()
+        self._stream = None
 
     async def _send_heartbeats(self, writer: asyncio.StreamWriter) -> None:
         while True:
@@ -150,8 +210,11 @@ class Service:
             writer.write(link.frame(link.HEARTBEAT))
 
     def _send_spotify_state(self) -> None:
-        self._send_control({"type": "spotify", "loggedIn": self._spotify_logged_in})
+        message = {"type": "spotify", "loggedIn": self._spotify_logged_in}
+        if self._soloist_days_left is not None:
+            message["soloistDaysLeft"] = self._soloist_days_left
+        self._send_control(message)
 
     def _send_control(self, message: dict) -> None:
         if self._box:
-            self._box.write(link.frame(link.CONTROL, json.dumps(message).encode()))
+            self._box.write(link.control(message))

@@ -2,7 +2,8 @@
   "about": [
     "Test vectors of the link between the box and the Spotify Bridge (docs/bridge-link.md), checked by the box's side (test/host/bridge_link_test.cpp) and the bridge's (bridge/tests/test_vectors.py). Passing both means they speak the same format.",
     "The proofs were computed with openssl dgst -sha256 -hmac, not with either implementation.",
-    "All byte strings are hex. handshake holds whole frames, header included."
+    "All byte strings are hex. handshake and stream hold whole frames, header included.",
+    "stream: all in stream 1. The box sends tone, credit (396900 bytes, 2.25 s), stats and stop, the bridge track (Track 5 of the Content from 0:30, 1:00 long) and end."
   ],
   "frames": [
     { "name": "heartbeat: no payload", "type": 16, "stream": 0, "payload": "", "bytes": "1000000000000000" },
@@ -23,5 +24,13 @@
     { "name": "unknown version", "reason": 1, "retryAfterS": 0, "bytes": "0500000800000000534e4a4201010000" },
     { "name": "wrong code", "reason": 2, "retryAfterS": 0, "bytes": "0500000800000000534e4a4201020000" },
     { "name": "too many attempts, wait 300 s", "reason": 3, "retryAfterS": 300, "bytes": "0500000800000000534e4a420103012c" }
-  ]
+  ],
+  "stream": {
+    "tone": "1100000f000000017b2274797065223a22746f6e65227d",
+    "credit": "220000040000000100060e64",
+    "stats": "11000065000000017b2274797065223a227374617473222c2268656172644d73223a3530302c2262756666657265644d73223a3530302c226c6f776573744d73223a302c2264726f706f757473223a312c2273696c656e744d73223a3730302c227369676e616c223a2d36307d",
+    "stop": "1100000f000000017b2274797065223a2273746f70227d",
+    "track": "2100003e000000017b2274797065223a22747261636b222c22696e646578223a342c226f66667365744d73223a33303030302c226475726174696f6e4d73223a36303030307d",
+    "end": "2100000e000000017b2274797065223a22656e64227d"
+  }
 }

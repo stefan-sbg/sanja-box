@@ -13,6 +13,8 @@ const std::string kMagic = "SNJB";
 constexpr char kVersion = 1;
 constexpr std::size_t kNonceBytes = 32;
 
+constexpr std::uint32_t kMostDays = 1000;  // Soloist's builds last 90
+
 constexpr std::uint32_t kHandshakeMs = 5000;
 constexpr std::uint32_t kHeartbeatMs = 5000;
 constexpr std::uint32_t kSilenceMs = 15000;
@@ -29,12 +31,29 @@ bool startsWithMagic(const std::string& payload) {
 struct JsonDeleter {
     void operator()(cJSON* json) const { cJSON_Delete(json); }
 };
+using Json = std::unique_ptr<cJSON, JsonDeleter>;
+
+Json parse(const std::string& payload) { return Json(cJSON_ParseWithLength(payload.data(), payload.size())); }
+
+std::string typeOf(const Json& message) {
+    const cJSON* type = cJSON_GetObjectItemCaseSensitive(message.get(), "type");
+    return cJSON_IsString(type) ? type->valuestring : "";
+}
+
+// A field that is a whole number or, if optional, may be missing (0).
+bool readNumber(const Json& message, const char* name, bool optional, std::uint32_t& value) {
+    const cJSON* field = cJSON_GetObjectItemCaseSensitive(message.get(), name);
+    if (field == nullptr) return optional;
+    if (!cJSON_IsNumber(field) || !(field->valuedouble >= 0 && field->valuedouble <= UINT32_MAX)) return false;
+    value = static_cast<std::uint32_t>(field->valuedouble);
+    return true;
+}
 
 }  // namespace
 
 BoxLink::BoxLink(std::string code, const LinkNonce& nonce, std::uint32_t nowMs)
     : code_(std::move(code)), nonce_(nonce), startedMs_(nowMs), heardMs_(nowMs), heartbeatMs_(nowMs) {
-    send(kLinkHello, kMagic + kVersion + std::string(nonce_.begin(), nonce_.end()));
+    put(kLinkHello, kMagic + kVersion + std::string(nonce_.begin(), nonce_.end()));
 }
 
 void BoxLink::received(const std::uint8_t* data, std::size_t size, std::uint32_t nowMs) {
@@ -58,7 +77,7 @@ void BoxLink::tick(std::uint32_t nowMs) {
         end_ = LinkEnd::Lost;
     } else if (nowMs - heartbeatMs_ >= kHeartbeatMs) {
         heartbeatMs_ = nowMs;
-        send(kLinkHeartbeat, "");
+        put(kLinkHeartbeat, "");
     }
 }
 
@@ -70,7 +89,14 @@ std::string BoxLink::takeOutput() {
 
 void BoxLink::handle(const LinkFrame& frame) {
     if (open_) {
-        if (frame.type == kLinkControl) control(frame.payload);
+        if (frame.type == kLinkControl) {
+            control(frame.payload);
+        } else if (frame.type == kLinkSound && sound_ != nullptr) {
+            const auto* data = reinterpret_cast<const std::uint8_t*>(frame.payload.data());
+            if (!sound_->sound(frame.stream, data, frame.payload.size())) end_ = LinkEnd::Lost;
+        } else if (frame.type == kLinkMarker && sound_ != nullptr) {
+            marker(frame.stream, frame.payload);
+        }
         return;  // others are of a later bridge
     }
     if (frame.type == kLinkRefused) {
@@ -93,7 +119,7 @@ void BoxLink::answerChallenge(const std::string& payload) {
         end_ = LinkEnd::Lost;
     } else {
         bridgeNonce_ = payload.substr(kMagic.size() + 1);
-        send(kLinkProof, boxProof(code_, std::string(nonce_.begin(), nonce_.end()), bridgeNonce_));
+        put(kLinkProof, boxProof(code_, std::string(nonce_.begin(), nonce_.end()), bridgeNonce_));
     }
 }
 
@@ -126,18 +152,38 @@ void BoxLink::refused(const std::string& payload) {
 }
 
 void BoxLink::control(const std::string& payload) {
-    const std::unique_ptr<cJSON, JsonDeleter> json(cJSON_ParseWithLength(payload.data(), payload.size()));
-    if (!json) {
+    const Json message = parse(payload);
+    if (!message) {
         end_ = LinkEnd::Lost;
         return;
     }
-    const cJSON* type = cJSON_GetObjectItemCaseSensitive(json.get(), "type");
-    if (!cJSON_IsString(type) || std::string(type->valuestring) != "spotify") return;
-    const cJSON* loggedIn = cJSON_GetObjectItemCaseSensitive(json.get(), "loggedIn");
+    if (typeOf(message) != "spotify") return;
+    const cJSON* loggedIn = cJSON_GetObjectItemCaseSensitive(message.get(), "loggedIn");
     if (cJSON_IsBool(loggedIn)) spotifyLoggedIn_ = cJSON_IsTrue(loggedIn);
+    // Every message says all there is to know, so a missing number is unknown.
+    std::uint32_t days = 0;
+    const bool known = readNumber(message, "soloistDaysLeft", false, days) && days <= kMostDays;
+    soloistDaysLeft_ = known ? std::optional<int>(static_cast<int>(days)) : std::nullopt;
 }
 
-void BoxLink::send(std::uint8_t type, const std::string& payload) {
+void BoxLink::marker(std::uint32_t stream, const std::string& payload) {
+    const Json message = parse(payload);
+    const std::string type = typeOf(message);
+    if (message && type != "track" && type != "end") return;  // of a later bridge
+    SoundMarker marker;
+    marker.end = type == "end";
+    const bool understood =
+        message && (marker.end || (readNumber(message, "index", false, marker.track.index) &&
+                                   readNumber(message, "offsetMs", true, marker.track.offsetMs) &&
+                                   readNumber(message, "durationMs", true, marker.track.durationMs)));
+    if (!understood || !sound_->marker(stream, marker)) end_ = LinkEnd::Lost;
+}
+
+void BoxLink::send(const LinkFrame& frame) {
+    if (isOpen()) output_ += encodeLinkFrame(frame);
+}
+
+void BoxLink::put(std::uint8_t type, const std::string& payload) {
     output_ += encodeLinkFrame(LinkFrame{type, 0, payload});
 }
 

@@ -74,9 +74,19 @@ menu "Sanja Box"
                 The Spotify Bridge receives Spotify Contexts for the box and
                 sends it their sound (docs/adr/0005). Needs neither the cspot
                 submodule nor a Client Secret. Not finished: the box pairs
-                with the bridge, but gets no sound yet, so Spotify Cards
+                with the bridge and can play its test tone, but Spotify Cards
                 flash red.
     endchoice
+
+    config SANJA_BRIDGE_TEST_TONE
+        bool "Play the Spotify Bridge's test tone all the time (Wi-Fi test)"
+        depends on SANJA_SPOTIFY_BRIDGE
+        default n
+        help
+            The box plays the bridge's test tone whenever it is connected and
+            does not switch itself off when idle, to test the Wi-Fi
+            at some place in the house. Play/Pause pauses the tone. The bridge
+            logs how the box fares. Only for testing.
 
     config SANJA_SPOTIFY_REDIRECT_URI
         string "Spotify redirect URI (the relay page on GitHub Pages)"

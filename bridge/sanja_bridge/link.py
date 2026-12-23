@@ -18,6 +18,9 @@ WELCOME = 0x04
 REFUSED = 0x05
 HEARTBEAT = 0x10
 CONTROL = 0x11
+SOUND = 0x20
+MARKER = 0x21
+CREDIT = 0x22
 
 # Why the bridge refuses a connection.
 UNKNOWN_VERSION = 1
@@ -90,6 +93,30 @@ def _proof(label: bytes, code: str, box_nonce: bytes, bridge_nonce: bytes) -> by
     # The label differs per side, so neither can answer with the other's proof.
     message = label + bytes([VERSION]) + box_nonce + bridge_nonce
     return hmac.new(code.encode("ascii"), message, hashlib.sha256).digest()
+
+
+def control(message: dict, stream: int = 0) -> bytes:
+    return frame(CONTROL, _json(message), stream)
+
+
+def track_marker(stream: int, index: int, offset_ms: int, duration_ms: int) -> bytes:
+    message = {"type": "track", "index": index, "offsetMs": offset_ms, "durationMs": duration_ms}
+    return frame(MARKER, _json(message), stream)
+
+
+def end_marker(stream: int) -> bytes:
+    return frame(MARKER, _json({"type": "end"}), stream)
+
+
+def _json(message: dict) -> bytes:
+    return json.dumps(message, separators=(",", ":")).encode()
+
+
+def credit_bytes(payload: bytes) -> int:
+    """How many more bytes of sound the box takes, from a CREDIT frame."""
+    if len(payload) != 4:
+        raise LinkError(f"credit of {len(payload)} bytes")
+    return int.from_bytes(payload)
 
 
 def control_message(payload: bytes) -> dict:

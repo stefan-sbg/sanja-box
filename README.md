@@ -54,12 +54,12 @@ playlist, album or show on the box itself (see [Spotify Cards](#spotify-cards)).
 | `components/box_core/` | **Box Core**: all behaviour, no ESP-IDF dependencies. Events in (`handle(Event)`), commands out through ports (`include/box_core/ports.hpp`). |
 | `components/box_core/include/box_core/firmware_update.hpp` | **Firmware update**: streams an uploaded image into the inactive OTA slot (`FirmwareUpdate`) and decides whether a new image stays (`BootConfirmation`). Apart from the Box Core, so an upload never holds up playback. |
 | `components/http_api/` | **HTTP API**: thin JSON adapter from HTTP requests to the Box Core's configuration input (sessions, Parent Accounts, Wi-Fi, Cards, settings, status, SD Folders) and the firmware update. No ESP-IDF dependencies. |
-| `components/bridge_link/` | **Bridge link**: the box's end of the link to the Spotify Bridge ([format](docs/bridge-link.md)): frames, handshake, heartbeats, when to try again. No ESP-IDF dependencies. |
+| `components/bridge_link/` | **Bridge link**: the box's end of the link to the Spotify Bridge ([format](docs/bridge-link.md)): frames, handshake, heartbeats, when to try again, and the buffer for the sound (`SoundStream`). No ESP-IDF dependencies. |
 | `bridge/` | **Spotify Bridge service** (Python, standard library only) and its tests with a simulated box, and the installation on a Raspberry Pi (`install.sh`, `system/`, tested by `install_test/`), see [Spotify Bridge](#spotify-bridge). |
 | `components/web_app/` | The built Web App (`webapp/dist`), embedded in the app image, with a table from URL path to gzipped file. |
 | `api/contract.json` | **API contract**: request/response scenarios that both the box API and the mock server must satisfy. |
 | `api/bridge-link.json` | Test vectors of the bridge link, checked by the host tests and the bridge service's tests. |
-| `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto, OTA, and in the build variants with Spotify the Spotify Connect receiver, `cspot_receiver` or `bridge_receiver` with `bridge_client`, and the Spotify Web API) and the task that feeds events to the core. |
+| `main/` | Firmware: thin hardware adapters (RC522, LED ring, PCA9555 port expander, headphone detection, rotary encoder, SD card, MP3 audio player and audio output, Wi-Fi + setup access point + captive DNS, web server, NVS storage, crypto, OTA, and in the build variants with Spotify the Spotify Connect receiver, `cspot_receiver` or `bridge_receiver` with `bridge_client` and `bridge_sound`, and the Spotify Web API) and the task that feeds events to the core. |
 | `third_party/cspot/` | [cspot](https://github.com/philippe44/cspot) (philippe44's fork), the Spotify Connect receiver, as a git submodule pinned to a commit (GPL-3.0). |
 | `components/minimp3/` | [minimp3](https://github.com/lieff/minimp3) MP3 decoder (CC0), vendored unchanged. |
 | `pages/` | **Spotify relay page** (ADR 0002), published on GitHub Pages by `.github/workflows/pages.yml`; its logic is tested in `webapp/test/relay.test.js`. |
@@ -125,7 +125,8 @@ unless its password contains `falsch`. Open the printed URL, or use
 `npm run dev -- --host` to try it on a phone in the same network.
 `SANJA_MOCK_SPOTIFY=0 npm run dev` mocks a box built without Spotify,
 `SANJA_MOCK_BRIDGE=1 npm run dev` one built for the Spotify Bridge (a Pairing
-Code ending in 2, 3, 4 or 5 shows a problem, any other works).
+Code ending in 2, 3, 4 or 5 shows a problem, 6 a Soloist that expires soon, 7 an
+expired one, any other works).
 
 ## Build
 
@@ -151,7 +152,8 @@ defaults up.
 | --- | --- | --- | --- |
 | `mp3` (default) | none, SD Folders only ([ADR 0004](docs/adr/0004-spotify-off-by-default.md)) | | about 1.2 MB |
 | `cspot` | on the box itself through cspot | the cspot submodule and the receiver's client secret ([ADR 0003](docs/adr/0003-spotify-receiver-client-secret.md)) | about 1.9 MB |
-| `bridge` | through the Spotify Bridge ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)); not finished: the box pairs with the bridge, but Spotify Cards flash red | | about 1.4 MB |
+| `bridge` | through the Spotify Bridge ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)); not finished: Spotify Cards flash red | | about 1.4 MB |
+| `bridge-tone` | as `bridge`, but it only plays a test tone, see [Testing the Wi-Fi](#testing-the-wi-fi) | | about 1.4 MB |
 
 ```sh
 SANJA_VARIANT=bridge scripts/build-firmware.sh
@@ -459,7 +461,8 @@ episode order of shows, and that cspot reports a takeover by another device
 
 Only in the `bridge` build variant, and not finished
 ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)): the box
-and the bridge pair and stay connected, but no sound travels yet.
+and the bridge pair and stay connected, but the only sound so far is a test
+tone.
 
 ### Installing the bridge
 
@@ -498,17 +501,27 @@ Afterwards there is one command:
 | `sudo sanja-bridge code` | shows the Pairing Code again |
 | `sudo sanja-bridge spotify` | connects the bridge with the Child's Spotify Account; for up to 10 minutes nothing else runs on the bridge |
 | `sudo sanja-bridge key` | stores a new Soloist API key |
+| `sudo sanja-bridge update` | gets the newest Soloist now, unless something plays |
 | `sudo sanja-bridge uninstall` | removes the bridge; asks before it deletes the Pairing Code, the key and the login |
 
 Three systemd units run as the user `sanja-bridge` without any privileges:
 `sanja-pulseaudio` (the sound output), `sanja-soloist` and `sanja-bridge` (the
-service below). `sudo journalctl -u 'sanja-*'` shows what they log. A build of
-Soloist expires 90 days after its build date; until the bridge updates it by
-itself, run the installation script again.
+service below). `sudo journalctl -u 'sanja-*'` shows what they log.
+
+A build of Soloist expires 90 days after its build date. So every Sunday night
+between 3 and 4 `sanja-soloist-update`, the only part that runs as root,
+downloads the newest one from Spotify. While something plays, or has played in
+the last five minutes, it waits, until 6 at the latest. The new build has to
+start and be logged in; otherwise, and after a power cut in the middle, the old
+one returns with the key and the login as they were. `sudo sanja-bridge status`
+shows how the last update went. If it keeps failing, the Web App warns from 14
+days before the expiry. The bridge has to be on at that time: an update that was
+missed is not made up for by day.
 
 `scripts/test-install-bridge.sh` checks all this in a Debian container with
 systemd and a stand-in for Soloist (needs Docker and internet access, starts a
-privileged container, takes about two minutes).
+privileged container, takes about four minutes). It plays Spotify's download
+server itself, so the update is tested over real HTTPS.
 
 ### Running the service by hand
 
@@ -530,6 +543,28 @@ and restart the service to get a new one.
 The service listens on TCP port 24725 (`--port`), IPv4 only, and serves only
 addresses of private networks. The link is authenticated but not encrypted;
 [docs/bridge-link.md](docs/bridge-link.md) describes it.
+
+### Testing the Wi-Fi
+
+Shows whether the Wi-Fi carries the sound at some place in the house, without
+Spotify (test 2 of [ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)).
+No serial cable is needed:
+
+1. Build with `SANJA_VARIANT=bridge-tone scripts/build-firmware.sh` and install
+   `build-bridge-tone/sanja-box.bin` in the Web App under Firmware.
+2. Pair the box with an installed bridge; its log is
+   `sudo journalctl -u sanja-bridge`. Or run the service by hand and keep the
+   log: `python3 -m sanja_bridge serve 2>&1 | tee tone.log`.
+3. Put the box where the Wi-Fi is worst and leave it for 30 minutes. It plays
+   the tone by itself as soon as it is connected and does not switch itself off
+   when idle. The tone changes its pitch every minute; the encoder sets
+   the volume, Play/Pause pauses.
+
+Every 10 s the log gets a line with the lowest buffer level, the signal and the
+dropouts since the box was switched on. `grep DROPOUT` finds the
+dropouts; the test is passed if there is none and the box did not have to
+connect again (`box connected`). After 30 minutes the tone starts over.
+Afterwards install the usual firmware the same way.
 
 ## Licence
 

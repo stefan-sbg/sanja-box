@@ -2,3 +2,16 @@
 # "bridge" of scripts/build-firmware.sh.
 CONFIG_SANJA_SPOTIFY=y
 CONFIG_SANJA_SPOTIFY_BRIDGE=y
+
+# Uncompressed sound at 176 KB/s. The TCP window is what the bridge may send
+# before it hears from the box, so it must cover the time an answer takes: the
+# default (5760 bytes) lasts 33 ms, but one lost packet or an access point
+# that holds packets back takes longer. These values are ESP-IDF's
+# "High-performance" rank (Wi-Fi driver guide, "How to Configure Parameters"):
+# 24 KB last 139 ms; longer gaps are what the sound buffer is for.
+CONFIG_LWIP_TCP_WND_DEFAULT=24480
+# ESP-IDF recommends window / segment size (1440) + 2.
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=19
+# How many Wi-Fi frames the access point may send in one go; not more than
+# the static receive buffers (10 by default).
+CONFIG_ESP_WIFI_RX_BA_WIN=10

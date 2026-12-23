@@ -46,6 +46,17 @@ class Pairing(LinkTest):
         later = await self.box(service).connect()
         self.assertEqual(await later.control(), {"type": "spotify", "loggedIn": True})
 
+    async def test_box_learns_how_many_days_soloist_has_left(self):
+        service = await self.start()
+        service.set_soloist_days_left(14)
+        box = await self.box(service).connect()
+        self.assertEqual(await box.control(), {"type": "spotify", "loggedIn": False, "soloistDaysLeft": 14})
+        service.set_soloist_days_left(14)  # nothing new
+        service.set_soloist_days_left(0)
+        self.assertEqual(await box.control(), {"type": "spotify", "loggedIn": False, "soloistDaysLeft": 0})
+        service.set_soloist_days_left(None)
+        self.assertEqual(await box.control(), {"type": "spotify", "loggedIn": False})
+
     async def test_wrong_code_is_refused(self):
         service = await self.start()
         box = self.box(service, WRONG)

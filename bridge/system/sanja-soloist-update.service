@@ -1,0 +1,39 @@
+# Fetches the newest Soloist and puts it in use if it runs with the kept login;
+# started by its timer and by "sanja-bridge update". It is the only part that
+# runs as root, because Soloist must not be able to change its own program.
+[Unit]
+Description=Update of Soloist (Spotify Bridge)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# At night it waits for the end of what plays.
+TimeoutStartSec=4h
+WorkingDirectory=/opt/sanja-bridge/service
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m sanja_bridge.soloist_update run
+# If it was killed in the middle.
+ExecStopPost=/usr/bin/python3 -m sanja_bridge.soloist_update recover --restart
+# Not now, because something plays, for example.
+SuccessExitStatus=75
+
+UMask=0022
+NoNewPrivileges=yes
+# To ask and to act for the service user, and to stop what it started.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_KILL
+ProtectSystem=strict
+ReadWritePaths=/opt/sanja-bridge/soloist /var/lib/sanja-bridge
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

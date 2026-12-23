@@ -1,0 +1,4 @@
+# On top of sdkconfig.bridge: the box plays the bridge's test tone all the
+# time, to test the Wi-Fi (README, "Testing the Wi-Fi"). The build variant
+# "bridge-tone" of scripts/build-firmware.sh.
+CONFIG_SANJA_BRIDGE_TEST_TONE=y

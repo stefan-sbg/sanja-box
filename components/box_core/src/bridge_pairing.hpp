@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "box_core/configuration.hpp"
@@ -17,6 +18,7 @@ public:
     // Connects if the box is paired; at boot.
     void start();
     BridgeState state() const;
+    std::optional<int> soloistDaysLeft() const;
     // False if the code is malformed; an earlier pairing then stays.
     bool pair(const std::string& typedCode);
     void unpair();

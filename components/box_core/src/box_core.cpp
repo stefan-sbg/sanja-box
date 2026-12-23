@@ -403,6 +403,8 @@ bool BoxCore::bridgeAvailable() const { return impl_->ports.bridge != nullptr; }
 
 BridgeState BoxCore::bridgeState() const { return impl_->bridge.state(); }
 
+std::optional<int> BoxCore::bridgeSoloistDaysLeft() const { return impl_->bridge.soloistDaysLeft(); }
+
 bool BoxCore::pairBridge(const std::string& typedCode) { return impl_->bridge.pair(typedCode); }
 
 void BoxCore::unpairBridge() { impl_->bridge.unpair(); }

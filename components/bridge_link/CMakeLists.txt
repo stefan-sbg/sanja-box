@@ -9,6 +9,7 @@ set(BRIDGE_LINK_SOURCES
     src/frames.cpp
     src/link_keeper.cpp
     src/proofs.cpp
+    src/sound_stream.cpp
 )
 
 if(ESP_PLATFORM)

@@ -1,11 +1,14 @@
 #!/usr/bin/python3
-"""Stands in for Soloist in the installation test: its command line and exit codes, no Spotify.
+"""Stands in for Soloist in the tests: its command line, exit codes and login state, no Spotify.
 
-It follows Spotify's published command line. Files in the data directory that
-start with "test-" tell it what to do or what it did.
+It follows Spotify's published command line and WebSocket API, of which it only
+knows auth_state. Files in the data directory that start with "test-" tell it
+what to do or what it did.
 """
 
 import argparse
+import base64
+import hashlib
 import json
 import os
 import signal
@@ -15,6 +18,7 @@ import time
 from pathlib import Path
 
 VERSION = "stand-in 1"
+BUILT = 0  # seconds since 1970; set by the tests
 MDNS = ("0.0.0.0", 5353)
 
 
@@ -36,7 +40,8 @@ def arguments() -> argparse.Namespace:
 def main() -> int:
     given = arguments()
     if given.version:
-        print(VERSION)
+        date = time.strftime("%Y%m%d", time.gmtime(BUILT))
+        print(f"{VERSION} build {BUILT} ({date}) (gstandin) (linux/test)" if BUILT else VERSION)
         return 0
     data: Path = given.data_dir
     if given.command == "setup-api-key":
@@ -66,9 +71,31 @@ def main() -> int:
     draft = data / "test-started.new"
     draft.write_text(json.dumps(started))
     draft.replace(data / "test-started")
-    signal.pause()
-    api.close()
-    return 0
+    while True:
+        connection, _ = api.accept()
+        with connection:
+            tell_login(connection, (data / "session").exists())
+
+
+def tell_login(connection: socket.socket, logged_in: bool) -> None:
+    """The start of a WebSocket connection, and the message Soloist greets with."""
+    connection.settimeout(5)
+    try:
+        request = connection.makefile("rb")
+        key = b""
+        while (line := request.readline().strip()) != b"":
+            name, _, value = line.partition(b":")
+            if name.lower() == b"sec-websocket-key":
+                key = value.strip()
+        accept = base64.b64encode(hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
+        connection.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                           b"Sec-WebSocket-Accept: " + accept + b"\r\n\r\n")  # fmt: skip
+        state = {"type": "auth_state", "logged_in": logged_in, "is_active": False, "device_name": "Sanja Box"}
+        message = json.dumps(state).encode()
+        connection.sendall(bytes([0x81, len(message)]) + message)
+        request.read(1)  # until the other end closes
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":
