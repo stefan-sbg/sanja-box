@@ -177,6 +177,11 @@ public:
     void saveSpotifyConnection(const SpotifyConnection& c) override { spotify = c; }
 
     SpotifyConnection spotify;
+
+    std::string loadBridgeCode() override { return bridgeCode; }
+    void saveBridgeCode(const std::string& code) override { bridgeCode = code; }
+
+    std::string bridgeCode;
 };
 
 }  // namespace sanja

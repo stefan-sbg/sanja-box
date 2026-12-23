@@ -15,7 +15,8 @@
 // - The configuration (Parent Accounts, sessions, Wi-Fi networks) is one JSON
 //   string per list in the "sanja" namespace; the Spotify connection (Client
 //   ID, refresh token) is a one-element list there too, and the Settings are
-//   one JSON object there.
+//   one JSON object there. The Spotify Bridge's Pairing Code is a plain
+//   string there.
 // - The Cards are one JSON blob ("cards" in the "sanja" namespace); a blob,
 //   because a string holds at most 4000 bytes and 100 Cards need more.
 class NvsStorage : public sanja::Storage {
@@ -39,6 +40,8 @@ public:
     void saveWifiNetworks(const std::vector<sanja::WifiNetwork>& networks) override;
     sanja::SpotifyConnection loadSpotifyConnection() override;
     void saveSpotifyConnection(const sanja::SpotifyConnection& connection) override;
+    std::string loadBridgeCode() override;
+    void saveBridgeCode(const std::string& code) override;
 
     std::optional<sanja::Settings> loadSettings() override;
     void saveSettings(const sanja::Settings& settings) override;

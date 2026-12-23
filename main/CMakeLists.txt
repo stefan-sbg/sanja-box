@@ -1,12 +1,16 @@
 # The Spotify adapters only with CONFIG_SANJA_SPOTIFY (off by default,
 # docs/adr/0004), and of the receivers only the chosen one: cspot or the
 # Spotify Bridge (docs/adr/0005; bridge_receiver.hpp has no source file yet).
+# bridge_link compiles in every variant; only the bridge's links it in.
 set(spotify_srcs)
 if(CONFIG_SANJA_SPOTIFY)
     list(APPEND spotify_srcs spotify_accounts.cpp spotify_web_api.cpp)
 endif()
 if(CONFIG_SANJA_SPOTIFY_CSPOT)
     list(APPEND spotify_srcs cspot_receiver.cpp)
+endif()
+if(CONFIG_SANJA_SPOTIFY_BRIDGE)
+    list(APPEND spotify_srcs bridge_client.cpp)
 endif()
 
 idf_component_register(
@@ -32,7 +36,7 @@ idf_component_register(
         ${spotify_srcs}
     INCLUDE_DIRS .
     REQUIRES
-        box_core http_api minimp3 web_app
+        box_core bridge_link http_api minimp3 web_app
         esp_driver_gpio esp_driver_i2c esp_driver_i2s esp_driver_pcnt esp_driver_sdmmc esp_driver_spi
         esp_timer app_update esp_app_format fatfs sdmmc
         esp_wifi esp_netif esp_event esp_http_server esp_http_client nvs_flash mbedtls json lwip esp_adc

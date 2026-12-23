@@ -11,3 +11,4 @@ sdkconfig.*.local*
 dependencies.lock.bak
 webapp/node_modules/
 webapp/dist/
+__pycache__/

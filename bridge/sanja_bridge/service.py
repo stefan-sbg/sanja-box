@@ -1,0 +1,157 @@
+"""The Spotify Bridge's service: the box connects to it over the link (docs/bridge-link.md)."""
+
+import asyncio
+import hmac
+import ipaddress
+import json
+import logging
+import math
+import os
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from . import link
+from .attempts import Attempts
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Limits:
+    handshake_s: float = 5  # until a connection must be authenticated
+    waiting: int = 8  # connections that are not authenticated yet
+    heartbeat_s: float = 5
+    silence_s: float = 15  # without anything from the box until it is given up
+
+
+class Refusal(Exception):
+    def __init__(self, reason: int, text: str, retry_after_s: int = 0):
+        super().__init__(text)
+        self.answer = link.refused(reason, retry_after_s)
+
+
+def is_home_address(address: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_link_local or ip.is_loopback
+
+
+class Service:
+    """Serves exactly one box: a new authenticated connection replaces the old one."""
+
+    def __init__(self, code: str, limits: Limits = Limits(), clock: Callable[[], float] = time.monotonic):
+        self._code = code
+        self._limits = limits
+        self._clock = clock
+        self._attempts = Attempts()
+        self._waiting: list[asyncio.StreamWriter] = []  # not authenticated yet, oldest first
+        self._box: asyncio.StreamWriter | None = None  # the authenticated connection
+        self._spotify_logged_in = False
+
+    async def start(self, host: str, port: int) -> None:
+        self._server = await asyncio.start_server(self._serve, host, port)
+
+    @property
+    def port(self) -> int:
+        return self._server.sockets[0].getsockname()[1]
+
+    async def stop(self) -> None:
+        self._server.close()
+        for writer in [*self._waiting, self._box]:
+            if writer:
+                writer.transport.abort()
+
+    def set_spotify_logged_in(self, logged_in: bool) -> None:
+        """Whether the bridge is logged in to the Child's Spotify Account."""
+        self._spotify_logged_in = logged_in
+        self._send_spotify_state()
+
+    async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        peer = writer.get_extra_info("peername")  # None if it is gone already
+        address = peer[0] if peer else "unknown"
+        try:
+            if not is_home_address(address):
+                raise link.LinkError("not from the home network")
+            self._waiting.append(writer)
+            if len(self._waiting) > self._limits.waiting:
+                self._waiting.pop(0).transport.abort()
+            async with asyncio.timeout(self._limits.handshake_s):
+                await self._authenticate(address, reader, writer)
+            await self._talk(address, reader, writer)
+        except Refusal as refusal:
+            log.warning("refused %s: %s", address, refusal)
+            writer.write(refusal.answer)
+        except TimeoutError:
+            log.warning("%s fell silent", address)
+        except (OSError, EOFError, link.LinkError) as error:
+            log.info("connection to %s ended: %s", address, error)
+        finally:
+            if writer in self._waiting:
+                self._waiting.remove(writer)
+            if self._box is writer:
+                self._box = None
+            writer.close()
+
+    async def _authenticate(self, address: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        hello = await self._expect(link.HELLO, reader)
+        version = link.version_of(hello)
+        if version != link.VERSION:
+            raise Refusal(link.UNKNOWN_VERSION, f"it speaks version {version} of the link, not {link.VERSION}")
+        box_nonce = link.nonce_of(hello)
+        self._check_wait(address)
+        bridge_nonce = os.urandom(link.NONCE_BYTES)
+        writer.write(link.challenge(bridge_nonce))
+        proof = await self._expect(link.PROOF, reader)
+        # Again: another connection may have guessed wrong in the meantime.
+        self._check_wait(address)
+        if not hmac.compare_digest(proof, link.box_proof(self._code, box_nonce, bridge_nonce)):
+            self._attempts.wrong(address, self._clock())
+            raise Refusal(link.WRONG_CODE, "wrong code")
+        self._attempts.right(address)
+        writer.write(link.frame(link.WELCOME, link.bridge_proof(self._code, box_nonce, bridge_nonce)))
+
+    def _check_wait(self, address: str) -> None:
+        wait_s = self._attempts.wait_s(address, self._clock())
+        if wait_s > 0:
+            raise Refusal(link.TOO_MANY_ATTEMPTS, "too many wrong codes", math.ceil(wait_s))
+
+    @staticmethod
+    async def _expect(type: int, reader: asyncio.StreamReader) -> bytes:
+        frame = await link.read_frame(reader, link.MAX_HANDSHAKE_PAYLOAD)
+        if frame.type != type:
+            raise link.LinkError(f"frame type {frame.type} instead of {type}")
+        return frame.payload
+
+    async def _talk(self, address: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if writer not in self._waiting:
+            raise link.LinkError("displaced by newer connections")
+        self._waiting.remove(writer)
+        if self._box:
+            self._box.transport.abort()
+        self._box = writer
+        log.info("box connected from %s", address)
+        self._send_spotify_state()
+        heartbeats = asyncio.create_task(self._send_heartbeats(writer))
+        try:
+            while True:
+                async with asyncio.timeout(self._limits.silence_s):
+                    frame = await link.read_frame(reader, link.MAX_PAYLOAD)
+                if frame.type == link.CONTROL:
+                    link.control_message(frame.payload)  # none known yet
+        finally:
+            heartbeats.cancel()
+
+    async def _send_heartbeats(self, writer: asyncio.StreamWriter) -> None:
+        while True:
+            await asyncio.sleep(self._limits.heartbeat_s)
+            writer.write(link.frame(link.HEARTBEAT))
+
+    def _send_spotify_state(self) -> None:
+        self._send_control({"type": "spotify", "loggedIn": self._spotify_logged_in})
+
+    def _send_control(self, message: dict) -> None:
+        if self._box:
+            self._box.write(link.frame(link.CONTROL, json.dumps(message).encode()))

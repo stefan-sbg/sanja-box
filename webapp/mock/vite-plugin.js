@@ -7,13 +7,16 @@
 // 60 s, as on the box. After "Card hinzufügen", a Card with a new UID is
 // "placed" after 3 s. The SD card holds a few demo folders. The battery reads
 // as a little over half full. An uploaded firmware image "restarts" the box
-// after 4 s, which then reports the new version.
+// after 4 s, which then reports the new version. A Spotify Bridge answers a
+// Pairing Code after 3 s; a code ending in 2, 3, 4 or 5 shows a problem.
 
 import { createMockBox } from './box.js';
 
 const JOIN_DELAY_MS = 2000;
 const ACCESS_POINT_GRACE_MS = 60_000;
 const CARD_PLACED_AFTER_MS = 3000;
+const BRIDGE_ANSWERS_AFTER_MS = 3000;
+const BRIDGE_OUTCOMES = { 2: 'unreachable', 3: 'wrong-code', 4: 'incompatible', 5: 'not-logged-in' };
 
 const DEMO_SD = {
   '/Bobo Siebenschläfer': ['01 Bobo geht schlafen.mp3', '02 Bobo im Zoo.mp3'],
@@ -41,7 +44,12 @@ function readBody(req) {
 
 export function mockBox() {
   // SANJA_MOCK_SPOTIFY=0 npm run dev: a box built without Spotify.
-  const box = createMockBox({ sd: DEMO_SD, spotify: process.env.SANJA_MOCK_SPOTIFY !== '0' });
+  // SANJA_MOCK_BRIDGE=1 npm run dev: a box built for the Spotify Bridge.
+  const box = createMockBox({
+    sd: DEMO_SD,
+    spotify: process.env.SANJA_MOCK_SPOTIFY !== '0',
+    bridge: process.env.SANJA_MOCK_BRIDGE === '1',
+  });
   box.simulate('batteryMeasured', { millivolts: 3280 });
   let closeAccessPoint;
 
@@ -86,6 +94,12 @@ export function mockBox() {
         if (req.method === 'POST' && req.url === '/api/spotify/authorize' && response.status === 200) {
           const state = new URL(response.body.url).searchParams.get('state');
           response.body.url = `/api/spotify/callback?code=mock&state=${encodeURIComponent(state)}`;
+        }
+        // Pairing: the last character of the code picks the outcome.
+        if (req.method === 'PUT' && req.url === '/api/spotify/bridge' && response.status === 200) {
+          const last = JSON.parse(body).code.replace(/[ -]/g, '').at(-1);
+          const state = BRIDGE_OUTCOMES[last] ?? 'ready';
+          setTimeout(() => box.simulate('bridgeConnection', { state }), BRIDGE_ANSWERS_AFTER_MS);
         }
         if (req.method === 'POST' && req.url === '/api/cards/learning' && response.status === 200) {
           setTimeout(() => box.simulate('cardPlaced', { uid: randomUid() }), CARD_PLACED_AFTER_MS);

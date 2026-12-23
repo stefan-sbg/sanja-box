@@ -1,0 +1,27 @@
+{
+  "about": [
+    "Test vectors of the link between the box and the Spotify Bridge (docs/bridge-link.md), checked by the box's side (test/host/bridge_link_test.cpp) and the bridge's (bridge/tests/test_vectors.py). Passing both means they speak the same format.",
+    "The proofs were computed with openssl dgst -sha256 -hmac, not with either implementation.",
+    "All byte strings are hex. handshake holds whole frames, header included."
+  ],
+  "frames": [
+    { "name": "heartbeat: no payload", "type": 16, "stream": 0, "payload": "", "bytes": "1000000000000000" },
+    { "name": "control message", "type": 17, "stream": 0, "payload": "7b2274797065223a2278227d", "bytes": "1100000c000000007b2274797065223a2278227d" },
+    { "name": "two sample frames of sound in stream 258", "type": 32, "stream": 258, "payload": "0100feff0200fdff", "bytes": "20000008000001020100feff0200fdff" },
+    { "name": "highest stream number", "type": 33, "stream": 4294967295, "payload": "00", "bytes": "21000001ffffffff00" }
+  ],
+  "handshake": {
+    "code": "ABCDEFGH2345",
+    "boxNonce": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "bridgeNonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+    "hello": "0100002500000000534e4a4201000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "challenge": "0200002500000000534e4a4201a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+    "proof": "03000020000000003c37fce965748d79fd82d0f79bec68c11bbd5285a0b9e31bf386d75b9f91dd97",
+    "welcome": "0400002000000000d2c3062d99311120c50aae9428356d6abce1ec68df4ca9dd89e5c69667338f78"
+  },
+  "refusals": [
+    { "name": "unknown version", "reason": 1, "retryAfterS": 0, "bytes": "0500000800000000534e4a4201010000" },
+    { "name": "wrong code", "reason": 2, "retryAfterS": 0, "bytes": "0500000800000000534e4a4201020000" },
+    { "name": "too many attempts, wait 300 s", "reason": 3, "retryAfterS": 300, "bytes": "0500000800000000534e4a420103012c" }
+  ]
+}

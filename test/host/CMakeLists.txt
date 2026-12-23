@@ -31,6 +31,23 @@ target_include_directories(cjson PUBLIC ${cjson_SOURCE_DIR})
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../components/box_core box_core)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../components/http_api http_api)
 
+# HMAC-SHA256 from the mbedtls ESP-IDF ships, so the tests run the firmware's
+# own cryptography.
+set(MBEDTLS_DIR $ENV{IDF_PATH}/components/mbedtls/mbedtls)
+if(NOT EXISTS ${MBEDTLS_DIR}/library/md.c)
+    message(FATAL_ERROR "mbedtls not found below IDF_PATH: run scripts/test-host.sh")
+endif()
+add_library(mbedcrypto_hmac STATIC
+    ${MBEDTLS_DIR}/library/constant_time.c
+    ${MBEDTLS_DIR}/library/md.c
+    ${MBEDTLS_DIR}/library/platform_util.c
+    ${MBEDTLS_DIR}/library/sha256.c
+)
+target_include_directories(mbedcrypto_hmac PUBLIC ${MBEDTLS_DIR}/include)
+target_compile_definitions(mbedcrypto_hmac PUBLIC
+    MBEDTLS_CONFIG_FILE="${CMAKE_CURRENT_SOURCE_DIR}/mbedtls_config.h")
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../components/bridge_link bridge_link)
+
 add_executable(box_core_tests
     card_feedback_test.cpp
     sd_playback_test.cpp
@@ -50,6 +67,7 @@ add_executable(box_core_tests
     boot_confirmation_test.cpp
     settings_test.cpp
     sd_management_test.cpp
+    bridge_pairing_test.cpp
 )
 target_link_libraries(box_core_tests PRIVATE box_core GTest::gtest_main)
 target_compile_options(box_core_tests PRIVATE -Wall -Wextra -Werror)
@@ -67,7 +85,18 @@ target_compile_definitions(api_contract_tests PRIVATE
 set_source_files_properties(api_contract_test.cpp PROPERTIES
     OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../../api/contract.json")
 
+# The box's end of the link to the Spotify Bridge, against the test vectors
+# shared with the bridge service (api/bridge-link.json).
+add_executable(bridge_link_tests
+    bridge_link_test.cpp
+)
+target_link_libraries(bridge_link_tests PRIVATE bridge_link cjson GTest::gtest_main)
+target_compile_options(bridge_link_tests PRIVATE -Wall -Wextra -Werror)
+target_compile_definitions(bridge_link_tests PRIVATE
+    SANJA_BRIDGE_LINK_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/../../api/bridge-link.json")
+
 enable_testing()
 include(GoogleTest)
 gtest_discover_tests(box_core_tests)
 gtest_discover_tests(api_contract_tests)
+gtest_discover_tests(bridge_link_tests)
