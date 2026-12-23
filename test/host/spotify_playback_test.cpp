@@ -402,6 +402,58 @@ TEST_F(SpotifyPlayback, AfterATakeoverLateReportsOfTheReceiverDoNotMoveThePositi
     EXPECT_EQ(webApi.starts.back(), std::string("start ") + kPlaylist + " #2 @42000");
 }
 
+TEST_F(SpotifyPlayback, ATakeoverWhilePausedShowsTheHintAndPlayLeavesItAlone) {
+    handle(CardPlaced{kSpotifyUid});
+    handle(SpotifyStarted{webApi.lastPlayId});
+    handle(SpotifyTrackPlaying{2, 42000, 180000});
+    press(Button::PlayPause);
+    receiver.commands.clear();
+    clock.now += 1000;  // the Card's flash is over
+    handle(TimeTick{});
+
+    handle(SpotifyTakenOver{webApi.lastPlayId});
+    press(Button::PlayPause);
+
+    EXPECT_EQ(led.current(), LedPattern::TakenOver);
+    EXPECT_TRUE(receiver.commands.empty());
+    EXPECT_EQ(core->nowPlaying().state, NowPlaying::State::Paused);
+    handle(CardRemoved{});
+    handle(CardPlaced{kSpotifyUid});
+    EXPECT_EQ(webApi.starts.back(), std::string("start ") + kPlaylist + " #2 @42000");
+}
+
+TEST_F(SpotifyPlayback, ATakeoverThatOvertakesTheAnswerToTheStartCounts) {
+    storage.positions[FakeStorage::key(kSpotifyUid)] = Position{2, 42000};
+    handle(CardPlaced{kSpotifyUid});
+
+    handle(SpotifyTakenOver{webApi.lastPlayId});
+    handle(SpotifyStarted{webApi.lastPlayId});
+    clock.now += 1000;  // the Card's flash is over
+    handle(TimeTick{});
+
+    EXPECT_EQ(core->nowPlaying().state, NowPlaying::State::Paused);
+    EXPECT_EQ(led.current(), LedPattern::TakenOver);
+    EXPECT_EQ(storage.positions[FakeStorage::key(kSpotifyUid)], (Position{2, 42000}));
+
+    handle(CardPlaced{kSpotifyUid});  // the next start is free of it
+    handle(SpotifyStarted{webApi.lastPlayId});
+    EXPECT_EQ(core->nowPlaying().state, NowPlaying::State::Playing);
+}
+
+TEST_F(SpotifyPlayback, ATakeoverOfAnEarlierStartDoesNotHitTheNext) {
+    handle(CardPlaced{kSpotifyUid});
+    handle(SpotifyStarted{webApi.lastPlayId});
+    const std::uint32_t earlier = webApi.lastPlayId;
+    handle(CardPlaced{kBoboUid});
+    handle(CardPlaced{kSpotifyUid});
+
+    handle(SpotifyTakenOver{earlier});
+    handle(SpotifyStarted{webApi.lastPlayId});
+    handle(SpotifyTakenOver{earlier});
+
+    EXPECT_EQ(core->nowPlaying().state, NowPlaying::State::Playing);
+}
+
 TEST_F(SpotifyPlayback, ATakeoverWhileAnSdFolderPlaysChangesNothing) {
     handle(CardPlaced{kBoboUid});
 
@@ -576,6 +628,20 @@ TEST_F(SpotifyInterruption, ACardRemovedWhileItStartsAgainIsPausedOnceItPlaysAnd
 
     EXPECT_EQ(receiver.commands, (Commands{"stop", "pause", "resume"}));
     EXPECT_EQ(webApi.starts.size(), 2u);
+}
+
+TEST_F(SpotifyInterruption, ATakeoverWhileItStartsAgainIsATakeover) {
+    handle(SpotifySoundStayedAway{});
+    press(Button::PlayPause);
+    handle(SpotifyTakenOver{webApi.lastPlayId});
+    handle(SpotifyStarted{webApi.lastPlayId});
+
+    press(Button::PlayPause);
+
+    EXPECT_EQ(webApi.starts.size(), 2u);  // only the Card takes it back
+    handle(CardRemoved{});
+    handle(CardPlaced{kSpotifyUid});
+    EXPECT_EQ(webApi.starts.back(), kStartAtThePosition);
 }
 
 TEST_F(SpotifyInterruption, LateReportsOfTheReceiverChangeNothing) {

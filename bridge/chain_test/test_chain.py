@@ -204,6 +204,24 @@ class Chain(unittest.IsolatedAsyncioTestCase):
         runs = self.heard(since=size)
         self.assertEqual([(uri, first) for uri, first, _ in runs], [("spotify:track:album0", 0)], runs)
 
+    async def test_only_what_a_card_started_is_heard(self):
+        await self.soloist.start(OTHER)  # in a Spotify app
+        await asyncio.sleep(1)
+        self.assertEqual(self.soloist.status, "paused")
+        await self.play()
+        await self.heard_for(1)
+        await self.soloist.start(OTHER)
+        await self.box_says("taken-over")
+        size = HEARD.stat().st_size
+        await asyncio.sleep(1)
+        self.assertEqual(self.soloist.status, "paused")
+        self.assertEqual(HEARD.stat().st_size, size)
+        self.tell_box("resume")
+        await self.play(index=1)
+        await self.heard_for(1)
+        runs = self.heard()
+        self.assertEqual([uri for uri, *_ in runs], ["spotify:track:album0", "spotify:track:album1"], runs)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -59,7 +59,8 @@ public:
     // Another device took over the Child's Spotify Account: a Context
     // playing or paused on the box pauses and keeps its Position. The box
     // takes playback back only by starting the Context again.
-    void spotifyTakenOver();
+    // playId: the start this is about; 0: whatever plays or is paused.
+    void spotifyTakenOver(std::uint32_t playId);
     // The Context should sound but has not for too long: it pauses, keeps its
     // Position, and does not go on by itself. True if it was still wanted.
     bool spotifySoundStayedAway();
@@ -167,6 +168,7 @@ private:
     bool endedWhileStarting_ = false;  // the Context ran out before Spotify answered
     bool interrupted_ = false;  // paused because the sound stayed away: the receiver has let go of the Context
     bool startingAgain_ = false;  // the start of an interrupted Context: if it fails, it stays paused
+    bool takenOverWhileStarting_ = false;  // before Spotify answered
     bool takenOver_ = false;  // the paused Context plays on another device now
     TrackTime time_;  // of the current track, as last reported
 };

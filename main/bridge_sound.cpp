@@ -127,9 +127,21 @@ bool BridgeSound::marker(std::uint32_t stream, const sanja::SoundMarker& marker)
     return !stream_ || stream_->marker(stream, marker);
 }
 
-void BridgeSound::lost(std::uint32_t stream) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (stream_) stream_->lost(stream);
+void BridgeSound::lost(std::uint32_t stream, bool takenOver) {
+    bool silenced;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!stream_) return;
+        const bool wasPlaying = stream_->isPlaying();
+        stream_->lost(stream, takenOver);
+        silenced = wasPlaying && !stream_->isPlaying();
+    }
+    if (!takenOver) return;
+    if (silenced) {
+        std::lock_guard<std::mutex> output(output_);
+        if (!audio_.isPlayingTrack()) audio_.silence();
+    }
+    if (task_ != nullptr) xTaskNotifyGive(task_);  // to tell it
 }
 
 std::vector<sanja::LinkFrame> BridgeSound::takeFrames() {

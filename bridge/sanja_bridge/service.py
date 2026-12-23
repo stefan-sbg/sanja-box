@@ -19,10 +19,11 @@ from .context_sound import ContextSound
 from .pace import Pace
 from .playing import Playing
 from .reports import Reports
-from .soloist import Soloist
+from .soloist import FULL_VOLUME, Soloist
 from .sound import SoundSource, Stream
 from .sound_pipe import SoundPipe
 from .tone import tone
+from .uninvited import Uninvited
 
 log = logging.getLogger(__name__)
 
@@ -94,6 +95,8 @@ class Service:
         self._context: ContextSound | None = None  # what the stream carries, unless it is the tone
         self._soloist = soloist
         self._pipe = pipe
+        self._volume = FULL_VOLUME  # as Soloist reported it last
+        self._uninvited = Uninvited(soloist, self._wants_soloist) if soloist else None
         self._running: list[asyncio.Task] = []
         self._reports = Reports()
 
@@ -109,6 +112,8 @@ class Service:
 
     async def stop(self) -> None:
         self._server.close()
+        if self._uninvited:
+            self._uninvited.stop()
         for task in self._running:
             task.cancel()
         await asyncio.gather(*self._running, return_exceptions=True)
@@ -127,6 +132,19 @@ class Service:
             self.set_spotify_logged_in(logged_in)
         if self._context:
             self._context.reported(event)
+        self._uninvited.check()
+        self._keep_full_volume()
+
+    def _keep_full_volume(self) -> None:
+        """Only the box sets the volume. With --volume-passthrough Soloist's sound does not depend on it; this shows
+        in the Spotify app that it has no effect, and helps should the option not work."""
+        volume = self._soloist.reported.volume
+        if volume not in (FULL_VOLUME, self._volume):  # the same again: setting it back has not worked
+            self._soloist.send("set_volume", volume=FULL_VOLUME)
+        self._volume = volume
+
+    def _wants_soloist(self) -> bool:
+        return self._context is not None and self._context.playback.wants_soloist
 
     def set_soloist_days_left(self, days: int | None) -> None:
         """Until the installed build of Soloist expires: 0 once it has, None if unknown."""
@@ -234,6 +252,7 @@ class Service:
                 if self._stream and self._stream.number == number:
                     if self._context:
                         self._context.close()
+                        self._uninvited.check()
                     self._stream.stop()
             case "stats":
                 self._reports.log(message)
@@ -244,9 +263,11 @@ class Service:
             log.error("the box wants a Spotify Context, but the service runs without Soloist")
             return
         self._make_way(number)
-        self._context = ContextSound(
-            start, self._soloist, self._pipe, lambda: self._send_control({"type": "lost"}, number), self._clock
-        )
+
+        def lost(taken_over: bool) -> None:
+            self._send_control({"type": "lost"} | ({"reason": "takeover"} if taken_over else {}), number)
+
+        self._context = ContextSound(start, self._soloist, self._pipe, lost, self._clock)
         self._start_stream(number, self._context.sound(), writer)
 
     def _make_way(self, number: int) -> None:
@@ -265,6 +286,8 @@ class Service:
             self._context.close()
         self._stream = None
         self._context = None
+        if self._uninvited:
+            self._uninvited.check()
 
     async def _send_heartbeats(self, writer: asyncio.StreamWriter) -> None:
         while True:

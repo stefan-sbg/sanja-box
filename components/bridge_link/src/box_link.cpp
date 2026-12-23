@@ -35,10 +35,13 @@ using Json = std::unique_ptr<cJSON, JsonDeleter>;
 
 Json parse(const std::string& payload) { return Json(cJSON_ParseWithLength(payload.data(), payload.size())); }
 
-std::string typeOf(const Json& message) {
-    const cJSON* type = cJSON_GetObjectItemCaseSensitive(message.get(), "type");
-    return cJSON_IsString(type) ? type->valuestring : "";
+// Empty if it is missing or no string.
+std::string textOf(const Json& message, const char* name) {
+    const cJSON* field = cJSON_GetObjectItemCaseSensitive(message.get(), name);
+    return cJSON_IsString(field) ? field->valuestring : "";
 }
+
+std::string typeOf(const Json& message) { return textOf(message, "type"); }
 
 // A field that is a whole number or, if optional, may be missing (0).
 bool readNumber(const Json& message, const char* name, bool optional, std::uint32_t& value) {
@@ -158,7 +161,7 @@ void BoxLink::control(std::uint32_t stream, const std::string& payload) {
         return;
     }
     const std::string type = typeOf(message);
-    if (type == "lost" && sound_ != nullptr) sound_->lost(stream);
+    if (type == "lost" && sound_ != nullptr) sound_->lost(stream, textOf(message, "reason") == "takeover");
     if (type != "spotify") return;
     const cJSON* loggedIn = cJSON_GetObjectItemCaseSensitive(message.get(), "loggedIn");
     if (cJSON_IsBool(loggedIn)) spotifyLoggedIn_ = cJSON_IsTrue(loggedIn);

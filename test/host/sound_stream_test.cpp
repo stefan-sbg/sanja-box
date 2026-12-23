@@ -555,7 +555,7 @@ TEST_F(SoundStaysAway, ItIsTheSameAfterALostLinkAndWhenTheBridgeCannotGoOn) {
         start();
         stream.expectSound(now);
         send(kTwoSeconds);
-        link ? stream.linkClosed() : stream.lost(current);
+        link ? stream.linkClosed() : stream.lost(current, false);
 
         EXPECT_NEAR(staysAwayAfter(), 12000u, 100u);
         stream.linkOpened();
@@ -613,6 +613,14 @@ TEST_F(SoundStaysAway, NeitherTheEndNorAStoppedStreamIsAnInterruption) {
     EXPECT_EQ(staysAwayAfter(), 60000u);
 }
 
+TEST_F(SoundStaysAway, TakeoverIsNoInterruption) {
+    start();
+    stream.expectSound(now);
+    send(kTwoSeconds);
+    stream.lost(current, true);
+    EXPECT_EQ(staysAwayAfter(), 60000u);
+}
+
 TEST_F(SoundStaysAway, TrackWhoseSoundStaysAwayCountsAsReached) {
     // The bridge has moved the place back to where the silence began, or the
     // next Track never sounds: that is where to start again.
@@ -639,7 +647,7 @@ TEST_F(SoundStaysAway, PausedStreamCanResumeUnlessTheRestCannotCome) {
         send(kTwoSeconds);
         stream.pause(now);
         EXPECT_TRUE(stream.canResume());
-        link ? stream.linkClosed() : stream.lost(current);
+        link ? stream.linkClosed() : stream.lost(current, false);
         EXPECT_FALSE(stream.canResume());
         stream.linkOpened();
     }

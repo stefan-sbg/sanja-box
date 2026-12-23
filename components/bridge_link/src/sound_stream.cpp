@@ -61,6 +61,7 @@ void SoundStream::discard() {
     paused_ = false;
     expected_ = away_ = false;
     heardThen_ = 0;
+    takenOver_ = false;
     lowest_.reset();
 }
 
@@ -91,10 +92,14 @@ bool SoundStream::marker(std::uint32_t stream, const SoundMarker& marker) {
     return true;
 }
 
-void SoundStream::lost(std::uint32_t stream) {
+void SoundStream::lost(std::uint32_t stream, bool takenOver) {
     if (stream != number_ || !fed_) return;
     fed_ = false;
     requests_.clear();
+    if (!takenOver) return;
+    silentSinceMs_.reset();  // this silence is no dropout
+    discard();
+    takenOver_ = true;
 }
 
 std::size_t SoundStream::read(std::int16_t* pcm, std::size_t maxFrames, std::size_t inOutput, std::uint32_t nowMs) {
@@ -178,6 +183,12 @@ void SoundStream::endDropout(std::uint32_t nowMs) {
 }
 
 std::optional<SoundMarker> SoundStream::nextHeard() {
+    if (takenOver_) {
+        takenOver_ = false;
+        SoundMarker marker;
+        marker.takenOver = true;
+        return marker;
+    }
     if (markers_.empty()) return std::nullopt;
     const Placed next = markers_.front();
     // A Track is heard with its first sound; at the end of the stream there

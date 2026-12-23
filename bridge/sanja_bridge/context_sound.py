@@ -15,7 +15,7 @@ MOST_WAITING_BYTES = SAMPLE_RATE * FRAME_BYTES
 
 
 class ContextSound:
-    def __init__(self, start: Start, soloist: Soloist, pipe: SoundPipe, on_lost: Callable[[], None],
+    def __init__(self, start: Start, soloist: Soloist, pipe: SoundPipe, on_lost: Callable[[bool], None],
                  clock: Callable[[], float]):  # fmt: skip
         self.playback = ContextPlayback(start, soloist, on_lost, clock)
         self._pipe = pipe

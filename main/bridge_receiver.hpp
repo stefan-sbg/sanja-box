@@ -51,4 +51,5 @@ private:
     BridgeSound& sound_;
     std::mutex mutex_;  // from the check of wantedPlayId_ until the stream has started
     std::uint32_t wantedPlayId_ = 0;  // the start that is still wanted; 0: none
+    std::uint32_t startedPlayId_ = 0;  // the last one the bridge was asked for
 };

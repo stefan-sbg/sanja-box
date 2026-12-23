@@ -23,7 +23,7 @@
 class BridgeSound : public sanja::SoundReceiver {
 public:
     // Something was heard: a Track change, another half second of the Track,
-    // or the end. Called on the playback task without any lock.
+    // or the end; or the Context was taken over. Called on the playback task without any lock.
     using HeardListener = std::function<void(const sanja::SoundMarker& marker)>;
     // The sound stays away (SoundStream::soundStaysAway()). Called likewise,
     // after what was heard before it.
@@ -54,7 +54,7 @@ public:
     void linkClosed();
     bool sound(std::uint32_t stream, const std::uint8_t* data, std::size_t size) override;
     bool marker(std::uint32_t stream, const sanja::SoundMarker& marker) override;
-    void lost(std::uint32_t stream) override;
+    void lost(std::uint32_t stream, bool takenOver) override;
     std::vector<sanja::LinkFrame> takeFrames();
 
 private:

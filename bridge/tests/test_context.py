@@ -40,6 +40,14 @@ class ContextTest(unittest.IsolatedAsyncioTestCase):
         self.sink.numbers.track_uri = lambda: self.soloist.current.uri
         await self.soloist.serve("127.0.0.1", 0)
         self.addAsyncCleanup(self.soloist.close)
+        await self.start_service(pace, clock)
+        self.box = await SimulatedBox(self.service.port, CODE).connect()
+        self.addCleanup(self.box.close)
+        async with asyncio.timeout(PATIENCE_S):
+            while not (await self.box.control())["loggedIn"]:
+                pass
+
+    async def start_service(self, pace: Pace | None = None, clock=time.monotonic) -> None:
         self.service = Service(
             CODE,
             clock=clock,
@@ -49,11 +57,6 @@ class ContextTest(unittest.IsolatedAsyncioTestCase):
         )
         await self.service.start("127.0.0.1", 0)
         self.addAsyncCleanup(self.service.stop)
-        self.box = await SimulatedBox(self.service.port, CODE).connect()
-        self.addCleanup(self.box.close)
-        async with asyncio.timeout(PATIENCE_S):
-            while not (await self.box.control())["loggedIn"]:
-                pass
 
     def ask(self, stream: int = 1, context: str = ALBUM, index: int = 0, offset_ms: int = 0, credit: int = PLENTY):
         self.box.ask(stream, type="play", context=context, index=index, offsetMs=offset_ms)
@@ -87,10 +90,10 @@ class Start(ContextTest):
         self.assertEqual(heard.streams, {1})
 
 
-    async def test_same_context_that_still_plays_does_not_count_as_started(self):
+    async def test_same_context_that_somebody_played_before_does_not_count_as_started(self):
         await self.start()
-        await self.soloist.start(ALBUM, 0, 5000)  # somebody plays it already
-        await self.soloist_becomes("playing")
+        await self.soloist.start(ALBUM, 0, 5000)
+        await self.soloist_becomes("paused")
         self.ask(index=2, offset_ms=10_000)
         await self.box.silence(0.3)
         await self.soloist.start(ALBUM, 2, 10_000)
@@ -312,6 +315,19 @@ class Interruption(ContextTest):
         heard = await self.box.hear(SECOND)
         self.assertEqual(heard.markers[0][1]["offsetMs"], 1000)
 
+    async def test_pause_in_a_spotify_app_is_left_to_the_box(self):
+        await self.start(clock=hurried_clock)
+        await self.play()
+        await self.box.hear(SECOND)
+        await self.soloist.press("pause")
+        await self.soloist_becomes("paused")
+        with self.assertRaises(TimeoutError):  # until nothing comes any more
+            while True:
+                async with asyncio.timeout(0.5):
+                    await self.box.receive_in_stream()
+        await asyncio.sleep(1)  # 20 s for the bridge
+        self.assertEqual(self.soloist.statuses, ["buffering", "playing", "paused"])
+
     async def test_context_that_begins_after_the_box_gave_up_is_paused_and_not_heard(self):
         await self.start()
         self.ask()
@@ -319,7 +335,6 @@ class Interruption(ContextTest):
         await self.box.silence(0.1)
         await self.soloist.start(ALBUM)
         await self.soloist_becomes("paused")
-        self.assertEqual(self.soloist.statuses, ["buffering", "playing", "paused"])
         await self.box.silence(0.2)
 
     async def test_context_starts_again_at_the_position_after_the_link_was_lost(self):
@@ -378,6 +393,125 @@ class Around(ContextTest):
                 await asyncio.sleep(0.01)
         await self.play(stream=2)
         await self.box.hear(SECOND)
+
+
+class SpotifyApp(ContextTest):
+    """Whatever happens in a Spotify app, the box plays only what a Card started."""
+
+    async def test_music_nobody_asked_for_is_paused(self):
+        await self.start()
+        await self.soloist.start(OTHER)
+        await self.soloist_becomes("paused")
+        await self.box.silence(0.3)
+
+    async def test_music_is_paused_without_a_box_too(self):
+        await self.start()
+        self.box.close()
+        await self.soloist.start(OTHER)
+        await self.soloist_becomes("paused")
+
+    async def test_music_that_plays_when_the_service_starts_is_paused(self):
+        await self.start()
+        await self.service.stop()
+        await self.soloist.start(OTHER)
+        await self.soloist_becomes("playing")
+        await asyncio.sleep(0.2)
+        self.assertEqual(self.soloist.status, "playing")
+        await self.start_service()
+        await self.soloist_becomes("paused")
+
+    async def test_whoever_keeps_pressing_play_gets_an_answer_only_now_and_then(self):
+        await self.start()
+        await self.soloist.start(OTHER)
+        await self.soloist_becomes("paused")
+        for _ in range(5):
+            await self.soloist.press("play")
+            await asyncio.sleep(0.1)
+        self.assertEqual(self.soloist.statuses.count("paused"), 1)
+        await self.soloist_becomes("paused")
+
+    async def test_start_that_nobody_waits_for_any_more_is_paused(self):
+        """The box has given up on it, but Spotify carries it out all the same."""
+        await self.start(Behaviour(loading_s=0.2))
+        self.ask()
+        await self.soloist.start(ALBUM)
+        self.box.ask(1, type="stop")
+        await self.soloist_becomes("paused")
+        await self.box.silence(0.2)
+
+    async def test_what_plays_while_the_box_waits_is_paused_once_it_stops_waiting(self):
+        await self.start()
+        self.ask()
+        await self.soloist.start(OTHER)
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.soloist.status, "playing")  # a pause might hit the box's own start
+        self.box.ask(1, type="stop")
+        await self.soloist_becomes("paused")
+
+    async def test_another_context_while_the_card_plays_is_a_takeover(self):
+        await self.start()
+        await self.play()
+        await self.box.hear(SECOND)
+        await self.soloist.start(OTHER)
+        self.assertEqual(await self.box.control_in_stream(), (1, {"type": "lost", "reason": "takeover"}))
+        await self.soloist_becomes("paused")
+        self.assertEqual(self.soloist.current.uri, "spotify:track:other0")
+        await self.box.silence(0.2)
+
+    async def test_another_device_while_the_card_is_paused_is_a_takeover(self):
+        await self.start()
+        await self.play()
+        await self.box.hear(SECOND)
+        self.box.ask(1, type="pause")
+        await self.soloist_becomes("paused")
+        await self.soloist.take_over()
+        self.assertEqual(await self.box.control_in_stream(), (1, {"type": "lost", "reason": "takeover"}))
+
+    async def test_after_a_takeover_only_a_new_start_brings_the_card_back(self):
+        await self.start()
+        await self.play()
+        await self.box.hear(SECOND)
+        await self.soloist.take_over()
+        await self.box.control_in_stream()
+        await self.soloist.start(ALBUM)  # somebody moves it back to the bridge
+        await self.soloist_becomes("paused")
+        self.box.ask(1, type="resume")
+        await self.box.silence(0.3)
+        self.assertEqual(self.soloist.status, "paused")
+        await self.play(stream=2, index=1)
+        heard = await self.box.hear(SECOND)
+        self.assertEqual((heard.streams, heard.markers[0][1]["index"]), ({2}, 1))
+
+    async def test_volume_is_set_back(self):
+        await self.start()
+        await self.play()
+        for volume in (30, 0, 30):
+            await self.soloist.press("set_volume", volume=volume)
+            async with asyncio.timeout(PATIENCE_S):
+                while self.soloist.volume != 100:
+                    await asyncio.sleep(0.01)
+        await self.box.hear(SECOND)
+
+    async def test_going_back_within_the_cards_context_is_no_takeover(self):
+        await self.start()
+        await self.play(index=1)
+        await self.box.hear(SECOND)
+        await self.soloist.press("skip_prev")
+        heard = await self.box.hear(2 * SECOND)
+        self.assertEqual([marker["index"] for _, marker in heard.markers], [0])
+
+    async def test_pause_in_the_app_lasts_until_somebody_presses_play(self):
+        await self.start()
+        await self.play()
+        sound = (await self.box.hear(SECOND)).sound
+        await self.soloist.press("pause")
+        await asyncio.sleep(0.5)
+        self.assertEqual(self.soloist.status, "paused")
+        self.box.ask(1, type="pause")  # what the box does once nothing comes any more
+        self.box.ask(1, type="resume")
+        await self.soloist_becomes("playing")
+        sound += (await self.box.hear(SECOND)).sound
+        self.assertEqual(self.songs_in(sound), [("spotify:track:album0", 0, len(sound) // 4)])
 
 
 if __name__ == "__main__":

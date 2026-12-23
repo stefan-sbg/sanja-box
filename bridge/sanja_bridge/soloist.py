@@ -20,6 +20,7 @@ RETRY_S = 1
 PLAYING = "playing"
 BUFFERING = "buffering"
 STOPPED = ("paused", "idle")
+FULL_VOLUME = 100
 
 
 @dataclass
@@ -36,6 +37,11 @@ class Reported:
     # Where what comes next is from ("context", "queue" or "autoplay"), next
     # first; None while unknown.
     upcoming: list[str] | None = None
+    volume: int = FULL_VOLUME  # as the Spotify apps show it
+    # The Context's Tracks around the current one, nearest first, as the queue
+    # was last reported: before or after the current Track was.
+    _next: list[str] = field(default_factory=list)
+    _previous: list[str] = field(default_factory=list)
     _sources: dict[str, str] = field(default_factory=dict)  # of the Tracks seen in the queue lately
 
     def update(self, event: dict) -> None:
@@ -45,6 +51,7 @@ class Reported:
         self.status = _get(event, str, self.status, "status")
         self.context = _get(event, str, self.context, "context", "uri")
         self.position_ms = _get(event, int, self.position_ms, "position", "position_ms")
+        self.volume = _get(event, int, self.volume, "volume")
         if (item := _get(event, str, None, "item", "uri")) is not None:
             known = self.duration_ms if item == self.item else 0
             self.item = item
@@ -52,6 +59,8 @@ class Reported:
         if event.get("type") == "queue_changed":
             entries = [entry for entry in _get(event, list, [], "upcoming") if isinstance(entry, dict)]
             self.upcoming = [_get(entry, str, "", "source") for entry in entries]
+            self._next = _tracks_of_context(entries)
+            self._previous = _tracks_of_context(_get(event, list, [], "previous"))
             # The queue may be reported before or after the Track that leaves it.
             former = dict(list(self._sources.items())[-20:])
             self._sources = former | {
@@ -62,6 +71,21 @@ class Reported:
     def item_source(self) -> str:
         """Where the current Track is from, as the queue had it; empty if unknown."""
         return self._sources.get(self.item, "")
+
+    def steps_from(self, former: str) -> int:
+        """How far the current Track is behind this former one in the Context, negative if before it; 1 if unknown."""
+        if self._next[:1] == [self.item] or self._previous[:1] == [former]:
+            return 1  # it may be there before, too
+        for track, behind, before in ((self.item, self._next, self._previous), (former, self._previous, self._next)):
+            if track in behind:
+                return behind.index(track) + 1
+            if track in before:
+                return -before.index(track) - 1
+        return 1
+
+
+def _tracks_of_context(entries: list) -> list[str]:
+    return [_get(entry, str, "", "item", "uri") for entry in entries if _get(entry, str, "", "source") == "context"]
 
 
 def _get(value, kind: type, default, *path: str):
@@ -87,6 +111,16 @@ class Soloist:
     def may_play(self) -> bool:
         """It plays, or will because it was asked to."""
         return self.reported.status in (PLAYING, BUFFERING) or self._asked == "play"
+
+    @property
+    def plays_here(self) -> bool:
+        """It says that it plays, and not that another device does."""
+        return self.reported.is_active and self.reported.status in (PLAYING, BUFFERING)
+
+    @property
+    def is_pausing(self) -> bool:
+        """It was asked to pause and has not said yet that it did."""
+        return self._asked == "pause"
 
     def pause(self) -> None:
         self.send("pause")
