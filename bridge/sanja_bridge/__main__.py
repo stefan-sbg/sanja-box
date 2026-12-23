@@ -73,7 +73,9 @@ def main() -> None:
         print(pairing_code.for_people(code))
         return
 
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    # The journal knows the time itself.
+    time = "" if "JOURNAL_STREAM" in os.environ else "%(asctime)s "
+    logging.basicConfig(level=logging.INFO, format=f"{time}%(levelname)s %(message)s")
     # Only on a terminal: under systemd the output ends up in the journal.
     if created and sys.stdout.isatty():
         print(f"Pairing Code for the Web App: {pairing_code.for_people(code)}")

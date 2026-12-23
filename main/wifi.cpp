@@ -94,6 +94,16 @@ void Wifi::join(const std::vector<sanja::WifiNetwork>& networks) {
     }
 }
 
+void Wifi::setPowerSaving(bool on) {
+    const esp_err_t err = esp_wifi_set_ps(on ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
+    if (err != ESP_OK) ESP_LOGW(kTag, "cannot switch power saving: %s", esp_err_to_name(err));
+}
+
+int Wifi::signalDbm() const {
+    int dbm = 0;
+    return esp_wifi_sta_get_rssi(&dbm) == ESP_OK ? dbm : 0;
+}
+
 void Wifi::scan() {
     esp_timer_stop(retryTimer_);
     const esp_err_t err = esp_wifi_scan_start(nullptr, false);

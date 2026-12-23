@@ -30,6 +30,12 @@ public:
     void closeSetupAccessPoint() override;
     void join(const std::vector<sanja::WifiNetwork>& networks) override;
 
+    // Power saving (on by default) lets the access point hold packets back
+    // until the box listens again, 100 ms or more: too long for a stream.
+    void setPowerSaving(bool on);
+    // The signal of the joined network in dBm; 0 without one.
+    int signalDbm() const;
+
 private:
     static void onEvent(void* arg, esp_event_base_t base, int32_t id, void* data);
     static void onRetryTimer(void* arg);

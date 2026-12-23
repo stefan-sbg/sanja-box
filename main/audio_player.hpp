@@ -26,7 +26,8 @@
 // at an offset (a Card's Position). stop() waits until the decoder task has
 // closed the file, so the Box Core can delete it right after.
 // It is also the one output stage for Spotify: the Spotify Connect receiver
-// writes its PCM through writePcm(), so the volume applies the same way.
+// (cspot, or the sound from the Spotify Bridge) writes its PCM through
+// writePcm(), so the volume applies the same way.
 class AudioPlayer : public sanja::Player {
 public:
     using EventSink = void (*)(const sanja::Event& event);
@@ -47,7 +48,18 @@ public:
     // Only while no SD track plays; may be called from any task.
     void writePcm(std::int16_t* pcm, std::size_t frames, int hz);
 
+    // Whether an SD track plays (not paused): the output is taken.
+    bool isPlayingTrack() const { return playingTrack_.load(std::memory_order_relaxed); }
+    // How many of the sample frames given to I2S have not been heard yet, up
+    // to about 93 ms.
+    std::size_t framesInOutput() const;
+    // Silences what I2S still holds, at once instead of after 93 ms. Call
+    // it while nobody writes. Returns framesInOutput() of that moment.
+    std::size_t silence();
+
 private:
+    static constexpr std::size_t kDmaBuffers = 8;
+    static constexpr std::size_t kDmaBufferFrames = 512;
     static constexpr std::size_t kMaxPathLength = 256;
 
     struct Command {
@@ -69,10 +81,12 @@ private:
     void closeTrack();
     // Decodes one frame and writes it to I2S; false when the track is over.
     bool decodeFrame();
-    // Scales by the volume and writes to I2S at hz.
+    // Scales by the volume and writes to I2S at hz. Needs output_.
     void output(std::int16_t* pcm, std::size_t frames, int hz);
     void refill();
     void setSampleRate(int hz);
+    void write(const std::int16_t* pcm, std::size_t frames);
+    static bool onDmaBufferSent(i2s_chan_handle_t channel, i2s_event_data_t* event, void* arg);
     void trackEnded();
     void countFrame(std::size_t frameBytes, std::size_t frames, int hz);
 
@@ -82,7 +96,15 @@ private:
     i2s_chan_handle_t tx_ = nullptr;
     int sampleRate_ = 44100;
     std::atomic<std::int32_t> gainQ15_{0};  // PCM scale factor, 32768 = 1.0
-    std::mutex output_;  // the I2S channel and its sample rate
+    std::atomic<bool> playingTrack_{false};
+    std::mutex output_;  // the I2S channel, its sample rate and written_
+
+    // What the DMA holds. The interrupt handler counts the buffers played.
+    std::size_t written_ = 0;  // sample frames since the channel was enabled
+    std::atomic<void*> dmaBuffers_[kDmaBuffers] = {};
+    std::atomic<std::uint32_t> framesInDma_{0};
+    std::atomic<std::uint32_t> bufferSentUs_{0};  // when the DMA went on to its current buffer
+    std::atomic<bool> dmaWasIdle_{true};  // the buffer being played was not written by us
 
     // Decoder task state
     mp3dec_t* decoder_ = nullptr;
