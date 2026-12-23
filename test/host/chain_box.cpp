@@ -144,6 +144,11 @@ int main(int argc, char** argv) {
             output.put(block, frames);
         }
         while (const auto marker = stream.nextHeard()) {
+            if (marker->takenOver) {
+                output.silence();
+                say("taken-over");
+                continue;
+            }
             const auto& track = marker->track;
             say(marker->end ? "ended"
                             : "track " + std::to_string(track.index) + " " + std::to_string(track.offsetMs) + " " +

@@ -63,6 +63,7 @@ void Playback::placeSpotifyContext(const Card& card, const SpotifyContext& conte
     trackFinished_ = false;
     removedWhileStarting_ = false;
     endedWhileStarting_ = false;
+    takenOverWhileStarting_ = false;
     state_ = State::Starting;
     if (!spotifyReceiver_->isRegistered()) spotifyReceiver_->registerDevice();
     spotifyWebApi_->startContext(SpotifyStart{++playId_, context.uri, position});
@@ -147,6 +148,11 @@ void Playback::spotifyStarted(std::uint32_t playId) {
         contentEnded();
         return;
     }
+    if (takenOverWhileStarting_) {
+        removedWhileStarting_ = false;
+        spotifyTakenOver(playId);
+        return;
+    }
     if (removedWhileStarting_) {
         removedWhileStarting_ = false;
         pause();
@@ -178,7 +184,12 @@ void Playback::spotifyContextEnded() {
     contentEnded();
 }
 
-void Playback::spotifyTakenOver() {
+void Playback::spotifyTakenOver(std::uint32_t playId) {
+    if (playId != 0 && playId != playId_) return;  // about a start we moved away from
+    if (state_ == State::Starting && playId != 0) {
+        takenOverWhileStarting_ = true;
+        return;
+    }
     if (!from(spotifySource_)) return;
     if (state_ == State::Playing) positionKeeper_.keep(position());
     state_ = State::Paused;
