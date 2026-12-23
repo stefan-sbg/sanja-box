@@ -200,6 +200,24 @@ class Beginning(ContextPlaybackTest):
         self.assertEqual(self.playback.phase, Phase.PLAYING)
 
 
+    def test_silence_before_the_first_sound_after_a_pause_is_left_out(self):
+        """Soloist says that it plays a moment before PulseAudio has its sound again."""
+        self.play()
+        self.sound(300)
+        self.playback.pause()
+        self.state("paused", "a", position_ms=500)
+        self.sound(100)  # was under way
+        self.silence(50)
+        self.playback.resume()
+        self.state("playing", "a", position_ms=500)
+        self.silence(20)
+        self.sound(100)
+        self.silence(30)  # music again
+        self.state("playing", "a", position_ms=600)  # no news
+        self.silence(30)
+        self.assertEqual(self.out(), [Track(0, 0, 10_000), 560])
+
+
 class Tracks(ContextPlaybackTest):
     def test_change_is_placed_where_the_track_before_ends(self):
         self.play(position_ms=9000)
@@ -265,6 +283,17 @@ class End(ContextPlaybackTest):
         self.sound(1200)
         self.sound(50)
         self.assertEqual(self.out(), [Track(0, 9900, 10_000), 1250])
+
+    def test_silence_left_out_in_an_earlier_track_does_not_shorten_the_last(self):
+        self.play(position_ms=9000)
+        self.silence(200)
+        self.sound(1000)
+        self.event("track_changed", item=item("b"))
+        self.queue(("x", "autoplay"))
+        self.sound(9900)
+        self.event("track_changed", item=item("x"))
+        self.sound(300)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 1000, Track(1, 0, 10_000), 10_000])
 
     def test_last_track_that_is_longer_than_it_should_be_goes_on(self):
         self.play(position_ms=9000)

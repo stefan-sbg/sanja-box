@@ -66,10 +66,12 @@ class ContextPlayback:
         self._old_sound = PIPE_BYTES
         self._early = b""  # captured before it was clear whether the box is to hear it
 
-        # Silence before the first sound: filled up by PulseAudio until
-        # Soloist delivers, or the beginning of the Track.
-        self._left_out = 0  # bytes
+        # Silence before the first sound after a start or a pause: filled up by
+        # PulseAudio until Soloist delivers, or part of the Track.
         self._begun = False  # the first sound has come
+        self._skipped = 0  # bytes of silence before it
+        self._left_out = 0  # bytes, of the Track being captured
+        self._was_playing = False
 
         # Whether the box's index can be right. If not, no Track is claimed, so
         # that the box keeps the Position it has.
@@ -116,6 +118,10 @@ class ContextPlayback:
     def reported(self, event: str) -> None:
         """Soloist.reported has changed with an event of this type."""
         now = self._soloist.reported
+        if now.status == PLAYING and not self._was_playing:
+            self._begun = False
+            self._skipped = 0
+        self._was_playing = now.status == PLAYING
         if event == "disconnected":
             if self.phase in (Phase.WAITING, Phase.PLAYING):
                 self._lose()
@@ -224,7 +230,8 @@ class ContextPlayback:
                 self._early = (self._early + sound)[:EARLY_BYTES]
                 return True
         elif self.phase in (Phase.PLAYING, Phase.DRAINING):
-            if silent and not self._begun and self._left_out < EARLY_BYTES:
+            if silent and not self._begun and self._skipped < EARLY_BYTES:
+                self._skipped += len(sound)
                 self._left_out += len(sound)
                 return False
             self._begun = True
@@ -317,6 +324,7 @@ class ContextPlayback:
         self._offset_ms = track.offset_ms
         self._duration_ms = track.duration_ms
         self._captured = 0
+        self._left_out = 0
         self._waited_for_next = False
         if self._place_known:
             self._out.append(track)
