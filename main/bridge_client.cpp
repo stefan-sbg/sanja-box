@@ -1,13 +1,16 @@
 #include "bridge_client.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <optional>
 
 #include <esp_log.h>
 #include <esp_random.h>
 #include <esp_timer.h>
+#include <esp_vfs_eventfd.h>
 #include <fcntl.h>
 #include <mdns.h>
+#include <unistd.h>
 
 namespace {
 
@@ -18,6 +21,7 @@ constexpr std::size_t kMaxBridges = 4;
 constexpr int kConnectTimeoutS = 3;
 constexpr int kSendTimeoutS = 5;
 constexpr int kReceiveWaitMs = 200;  // then heartbeats and a changed pairing get their turn
+constexpr std::size_t kReceiveBytes = 4096;
 constexpr TickType_t kIdleWait = pdMS_TO_TICKS(500);
 
 std::uint32_t nowMs() { return static_cast<std::uint32_t>(esp_timer_get_time() / 1000); }
@@ -49,11 +53,9 @@ public:
             if (getsockopt(fd_, SOL_SOCKET, SO_ERROR, &error, &length) != 0 || error != 0) return false;
         }
         fcntl(fd_, F_SETFL, flags);
-        const timeval receiveWait{0, kReceiveWaitMs * 1000};
         const timeval sendWait{kSendTimeoutS, 0};
         const int on = 1;
-        return setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &receiveWait, sizeof(receiveWait)) == 0 &&
-               setsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &sendWait, sizeof(sendWait)) == 0 &&
+        return setsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &sendWait, sizeof(sendWait)) == 0 &&
                setsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on)) == 0;
     }
 
@@ -67,10 +69,22 @@ public:
         return true;
     }
 
-    // The number of bytes received, 0 if none came for a while, -1 if the
-    // connection is over.
-    int receive(std::uint8_t* buffer, std::size_t capacity) {
-        const int n = recv(fd_, buffer, capacity, 0);
+    // The number of bytes received, 0 if none came for a while or something
+    // was written to wakeFd, -1 if the connection is over.
+    int receive(std::uint8_t* buffer, std::size_t capacity, int wakeFd) {
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(fd_, &readable);
+        if (wakeFd >= 0) FD_SET(wakeFd, &readable);
+        timeval timeout{0, kReceiveWaitMs * 1000};
+        const int ready = select(std::max(fd_, wakeFd) + 1, &readable, nullptr, nullptr, &timeout);
+        if (ready < 0) return -1;
+        if (ready > 0 && wakeFd >= 0 && FD_ISSET(wakeFd, &readable)) {
+            std::uint64_t wakes;
+            read(wakeFd, &wakes, sizeof(wakes));
+        }
+        if (ready == 0 || !FD_ISSET(fd_, &readable)) return 0;
+        const int n = recv(fd_, buffer, capacity, MSG_DONTWAIT);
         if (n > 0) return n;
         return n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) ? 0 : -1;
     }
@@ -92,11 +106,22 @@ const char* nameOf(sanja::LinkEnd end) {
 
 }  // namespace
 
-esp_err_t BridgeClient::start() {
+esp_err_t BridgeClient::start(std::function<void()> onOpened) {
+    onOpened_ = std::move(onOpened);
+    esp_vfs_eventfd_config_t eventfds = ESP_VFS_EVENTD_CONFIG_DEFAULT();
+    eventfds.max_fds = 1;
+    // Without it commands just wait for up to kReceiveWaitMs.
+    if (esp_vfs_eventfd_register(&eventfds) == ESP_OK) wakeFd_ = eventfd(0, 0);
+    if (wakeFd_ < 0) ESP_LOGW(kTag, "no eventfd");
     // JSON, HMAC and mDNS queries; no TLS.
     return xTaskCreatePinnedToCore(&BridgeClient::taskEntry, "bridge", 6144, this, 3, &task_, 0) == pdPASS
                ? ESP_OK
                : ESP_ERR_NO_MEM;
+}
+
+void BridgeClient::wake() {
+    const std::uint64_t one = 1;
+    if (wakeFd_ >= 0) write(wakeFd_, &one, sizeof(one));
 }
 
 void BridgeClient::connect(const std::string& code) { setCode(code); }
@@ -186,21 +211,34 @@ sanja::LinkEnd BridgeClient::talkTo(const sockaddr_in& address, const std::strin
     sanja::LinkNonce nonce;
     esp_fill_random(nonce.data(), nonce.size());
     sanja::BoxLink link(code, nonce, nowMs());
-    std::vector<std::uint8_t> buffer(1460);
+    link.setSoundReceiver(&sound_);
+    std::vector<std::uint8_t> buffer(kReceiveBytes);
     bool wasOpen = false;
+    // Whatever way the connection ends, the sound learns of it.
+    struct LinkGuard {
+        BridgeSound& sound;
+        ~LinkGuard() { sound.linkClosed(); }
+    } guard{sound_};
     while (isCurrent(generation)) {
         link.tick(nowMs());
+        if (link.isOpen()) {
+            if (!wasOpen) {
+                ESP_LOGI(kTag, "connected to the Spotify Bridge");
+                wasOpen = true;
+                sound_.linkOpened();
+                if (onOpened_) onOpened_();
+            }
+            for (const sanja::LinkFrame& frame : sound_.takeFrames()) link.send(frame);
+        }
         if (!socket.sendAll(link.takeOutput())) return sanja::LinkEnd::Lost;
         if (link.end()) {
             retryAfterMs = link.retryAfterMs();
             return *link.end();
         }
-        const int received = socket.receive(buffer.data(), buffer.size());
+        const int received = socket.receive(buffer.data(), buffer.size(), wakeFd_);
         if (received < 0) return sanja::LinkEnd::Lost;
         if (received > 0) link.received(buffer.data(), received, nowMs());
         if (link.isOpen() && link.spotifyLoggedIn()) {
-            if (!wasOpen) ESP_LOGI(kTag, "connected to the Spotify Bridge");
-            wasOpen = true;
             std::lock_guard<std::mutex> lock(mutex_);
             if (generation == generation_) keeper_.connected(*link.spotifyLoggedIn());
         }

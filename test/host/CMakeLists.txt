@@ -89,6 +89,7 @@ set_source_files_properties(api_contract_test.cpp PROPERTIES
 # shared with the bridge service (api/bridge-link.json).
 add_executable(bridge_link_tests
     bridge_link_test.cpp
+    sound_stream_test.cpp
 )
 target_link_libraries(bridge_link_tests PRIVATE bridge_link cjson GTest::gtest_main)
 target_compile_options(bridge_link_tests PRIVATE -Wall -Wextra -Werror)

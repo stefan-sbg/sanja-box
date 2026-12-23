@@ -10,6 +10,8 @@
 #   mp3     SD Folders only
 #   cspot   Spotify on the box itself through cspot (docs/adr/0004)
 #   bridge  Spotify through the Spotify Bridge (docs/adr/0005)
+#   bridge-tone  the same, but it only plays the bridge's test tone (README,
+#           "Testing the Wi-Fi")
 # Each has its own build directory (build-<variant>/) and configuration
 # (sdkconfig.<variant>.local, made from the defaults by the first build), so
 # they can be built side by side. Without SANJA_VARIANT the build uses build/
@@ -30,8 +32,9 @@ if [[ -n "$VARIANT" ]]; then
         mp3) SDKCONFIG_DEFAULTS="sdkconfig.defaults" ;;
         cspot) SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.spotify" ;;
         bridge) SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.bridge" ;;
+        bridge-tone) SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.bridge;sdkconfig.bridge-tone" ;;
         *)
-            echo "unknown SANJA_VARIANT '$VARIANT': use mp3, cspot or bridge" >&2
+            echo "unknown SANJA_VARIANT '$VARIANT': use mp3, cspot, bridge or bridge-tone" >&2
             exit 1
             ;;
     esac

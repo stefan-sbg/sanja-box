@@ -1,8 +1,7 @@
 # The link between the box and the Spotify Bridge
 
 One TCP connection carries everything between the box and the Spotify Bridge
-(ADR 0005): control messages in both directions and, once supported, the
-sound. The box finds the bridge over mDNS (`_sanja-bridge._tcp`) and opens the
+(ADR 0005): control messages in both directions and the sound. The box finds the bridge over mDNS (`_sanja-bridge._tcp`) and opens the
 connection. It is authenticated but not encrypted, and meant for the home
 network only.
 
@@ -34,9 +33,9 @@ most 4096 bytes after. Whoever receives a longer one closes the connection.
 | 0x05 | REFUSED | bridge | `SNJB`, version, reason (1 byte), seconds to wait (2 bytes) |
 | 0x10 | HEARTBEAT | both | empty |
 | 0x11 | CONTROL | both | a JSON object with a `type` |
-| 0x20 | SOUND | bridge | planned: 16-bit little-endian stereo samples, 44.1 kHz |
-| 0x21 | MARKER | bridge | planned: a JSON object, in line with the sound (Track change, end) |
-| 0x22 | CREDIT | box | planned: how many more bytes of sound the box takes (4 bytes) |
+| 0x20 | SOUND | bridge | whole sample frames: 16-bit little-endian, left and right, 44.1 kHz |
+| 0x21 | MARKER | bridge | a JSON object with a `type`, in line with the sound |
+| 0x22 | CREDIT | box | how many more bytes of sound the box takes (4 bytes) |
 
 After the handshake, a receiver ignores frame types, control messages and JSON
 fields it does not know. New ones therefore need no new version; changing the
@@ -92,10 +91,63 @@ and blocking heartbeats and control messages behind it.
 | `type` | From | Fields |
 | --- | --- | --- |
 | `spotify` | bridge | `loggedIn` (boolean): whether the bridge is logged in to the Child's Spotify Account. Sent right after WELCOME and on every change. |
+| `tone` | box | Starts a stream with the bridge's test tone: 30 Tracks of a minute, then the end. |
+| `stop` | box | The box wants nothing more of this stream. |
+| `stats` | box | How playback goes, for the bridge's log, see [Reports](#reports). |
 
-## Streams (planned)
+## Streams
 
 The box chooses the stream number: a new, higher one with every start and skip
-it asks for. The number is in the header of the control message that asks, of
-every SOUND and MARKER frame that answers it, and of CREDIT. Sound with
-another number than the current one is thrown away.
+it asks for, counted from 1 on every connection or simply counted on. The
+number is in the header of the control message that asks, of every SOUND and
+MARKER frame that answers it, and of CREDIT, `stop` and `stats`. A new stream
+replaces the one before. The box throws away sound and markers with another
+number than the current one, so nothing of the old stream is heard however much
+of it is still under way. A stream ends with its connection; the box asks anew
+on the next one.
+
+### Credit
+
+A stream starts without credit. The box sends CREDIT right after asking and
+then whenever it has room again, at least 16 KB at a time; the amounts add up.
+Only the payload of SOUND counts, not markers. The bridge never sends more than
+that; the box closes the connection if it does, and also if sound comes after
+the end marker or is not made of whole sample frames. The bridge closes it on
+a stream number that is not a new one.
+
+The box counts room by what was *heard*: sound stays in the buffer until the
+output has played it, so that pausing can silence the output at once and
+resuming continues with exactly the next sound.
+
+### Markers
+
+They stand between the SOUND frames they belong between and count when the
+sound before them has been heard.
+
+| `type` | Fields |
+| --- | --- |
+| `track` | `index` (0 = first in the Content), `offsetMs` and `durationMs` (both 0 if missing): the sound from here on belongs to this Track, from this offset. Every stream starts with one. |
+| `end` | The Content is over; nothing follows. |
+
+Unknown types are ignored; markers that are not JSON, or lack a number, close
+the connection.
+
+### Pace and buffer
+
+The box plays once 0.5 s is buffered (or the end has come) and holds 2.25 s:
+2 s for gaps, the rest for what is in its output and under way. The bridge
+sends the first 0.5 s at up to 4 times the speed of playback and the rest at
+1.1 times, until the credit, and thus the box's clock, sets the pace. After a
+dropout the box waits for 0.5 s again.
+
+### Reports
+
+The box sends `stats` every 10 s while it plays, after a dropout and at the end
+of a stream. All fields are whole numbers:
+
+| Field | |
+| --- | --- |
+| `heardMs` | heard of this stream |
+| `bufferedMs`, `lowestMs` | sound left before silence: now, and the least since the last report |
+| `dropouts`, `silentMs` | how often the sound ran out and how long it was silent altogether, since the box was switched on |
+| `signal` | the Wi-Fi signal in dBm |

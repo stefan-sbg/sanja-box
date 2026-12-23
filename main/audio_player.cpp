@@ -7,6 +7,7 @@
 #include <esp_check.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
+#include <esp_timer.h>
 
 #include "board.hpp"
 #include "box_core/settings.hpp"
@@ -51,8 +52,8 @@ esp_err_t AudioPlayer::start(EventSink sink) {
 
     i2s_chan_config_t channelConfig = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     channelConfig.auto_clear = true;  // silence instead of a buzz when no PCM comes (pause)
-    channelConfig.dma_desc_num = 8;
-    channelConfig.dma_frame_num = 512;
+    channelConfig.dma_desc_num = kDmaBuffers;
+    channelConfig.dma_frame_num = kDmaBufferFrames;
     ESP_RETURN_ON_ERROR(i2s_new_channel(&channelConfig, &tx_, nullptr), kTag, "i2s channel");
 
     i2s_std_config_t stdConfig = {};
@@ -65,6 +66,9 @@ esp_err_t AudioPlayer::start(EventSink sink) {
     stdConfig.gpio_cfg.dout = board::kI2sDout;
     stdConfig.gpio_cfg.din = I2S_GPIO_UNUSED;
     ESP_RETURN_ON_ERROR(i2s_channel_init_std_mode(tx_, &stdConfig), kTag, "i2s std mode");
+    i2s_event_callbacks_t callbacks = {};
+    callbacks.on_sent = &AudioPlayer::onDmaBufferSent;
+    ESP_RETURN_ON_ERROR(i2s_channel_register_event_callback(tx_, &callbacks, this), kTag, "i2s callback");
     ESP_RETURN_ON_ERROR(i2s_channel_enable(tx_), kTag, "i2s enable");
 
     decoder_ = static_cast<mp3dec_t*>(heap_caps_malloc(sizeof(mp3dec_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
@@ -147,9 +151,11 @@ void AudioPlayer::apply(const Command& command) {
             break;
         case Command::Type::Pause:
             paused_ = true;
+            playingTrack_ = false;
             break;
         case Command::Type::Resume:
             paused_ = false;
+            playingTrack_ = file_ != nullptr;
             break;
         case Command::Type::Stop:
             closeTrack();
@@ -172,6 +178,7 @@ void AudioPlayer::openTrack(const char* path, std::uint32_t playId, std::uint32_
         trackEnded();
         return;
     }
+    playingTrack_ = true;
     ESP_LOGI(kTag, "playing %s at %lu ms", path, static_cast<unsigned long>(offsetMs));
     const long size = fileSize(file_);
     restartInputAt(0);
@@ -265,6 +272,7 @@ void AudioPlayer::closeTrack() {
         file_ = nullptr;
     }
     paused_ = false;
+    playingTrack_ = false;
 }
 
 void AudioPlayer::refill() {
@@ -304,6 +312,7 @@ bool AudioPlayer::decodeFrame() {
                 pcm_[2 * i + 1] = pcm_[i];
             }
         }
+        std::lock_guard<std::mutex> lock(output_);
         output(pcm_, frames, info.hz);
         return true;
     }
@@ -325,6 +334,14 @@ void AudioPlayer::countFrame(std::size_t frameBytes, std::size_t frames, int hz)
 
 void AudioPlayer::writePcm(std::int16_t* pcm, std::size_t frames, int hz) {
     if (tx_ == nullptr) return;
+    std::lock_guard<std::mutex> lock(output_);
+    const std::size_t begun = written_ % kDmaBufferFrames;
+    if (framesInDma_.load() == 0 && begun > 0) {
+        // The last writer left a buffer half full, and the DMA has passed it
+        // since: what goes into its rest would be heard after what follows.
+        static constexpr std::int16_t kSilence[kDmaBufferFrames * 2] = {};
+        write(kSilence, kDmaBufferFrames - begun);
+    }
     output(pcm, frames, hz);
 }
 
@@ -333,10 +350,66 @@ void AudioPlayer::output(std::int16_t* pcm, std::size_t frames, int hz) {
     for (std::size_t i = 0; i < frames * 2; ++i) {
         pcm[i] = static_cast<std::int16_t>((pcm[i] * gain) >> 15);
     }
-    std::lock_guard<std::mutex> lock(output_);
     setSampleRate(hz);
-    std::size_t written = 0;
-    i2s_channel_write(tx_, pcm, frames * 2 * sizeof(std::int16_t), &written, portMAX_DELAY);
+    write(pcm, frames);
+}
+
+void AudioPlayer::write(const std::int16_t* pcm, std::size_t frames) {
+    // Buffer by buffer, so that framesInDma_ is never far off while a long
+    // block waits for room.
+    while (frames > 0) {
+        const std::size_t part = std::min(frames, kDmaBufferFrames - written_ % kDmaBufferFrames);
+        if (framesInDma_.load() == 0) dmaWasIdle_ = true;
+        std::size_t bytes = 0;
+        i2s_channel_write(tx_, pcm, part * 2 * sizeof(std::int16_t), &bytes, portMAX_DELAY);
+        // Never more than the DMA can hold: while the flash is written, the
+        // interrupt is held up and may miss buffers.
+        std::uint32_t held = framesInDma_.load();
+        while (!framesInDma_.compare_exchange_weak(
+            held, std::min<std::uint32_t>(held + part, kDmaBuffers * kDmaBufferFrames))) {
+        }
+        written_ += part;
+        pcm += part * 2;
+        frames -= part;
+    }
+}
+
+// In an interrupt: the DMA has played one buffer and goes on to the next.
+bool AudioPlayer::onDmaBufferSent(i2s_chan_handle_t, i2s_event_data_t* event, void* arg) {
+    auto* self = static_cast<AudioPlayer*>(arg);
+    for (auto& known : self->dmaBuffers_) {
+        void* buffer = known.load(std::memory_order_relaxed);
+        if (buffer == event->dma_buf) break;
+        if (buffer == nullptr) {
+            known.store(event->dma_buf, std::memory_order_relaxed);
+            break;
+        }
+    }
+    self->bufferSentUs_.store(static_cast<std::uint32_t>(esp_timer_get_time()), std::memory_order_relaxed);
+    if (self->dmaWasIdle_.exchange(false)) return false;  // it was silence from before the sound
+    std::uint32_t held = self->framesInDma_.load();
+    while (!self->framesInDma_.compare_exchange_weak(held, held > kDmaBufferFrames ? held - kDmaBufferFrames : 0)) {
+    }
+    return false;
+}
+
+std::size_t AudioPlayer::framesInOutput() const {
+    const std::uint32_t held = framesInDma_.load();
+    if (held == 0 || dmaWasIdle_.load()) return held;
+    // Part of the current buffer has been played already.
+    const std::uint32_t us = static_cast<std::uint32_t>(esp_timer_get_time()) - bufferSentUs_.load();
+    const std::uint64_t played = std::uint64_t{us} * static_cast<std::uint32_t>(sampleRate_) / 1000000;
+    return held - static_cast<std::uint32_t>(
+                      std::min<std::uint64_t>({played, std::uint64_t{kDmaBufferFrames}, std::uint64_t{held}}));
+}
+
+std::size_t AudioPlayer::silence() {
+    std::lock_guard<std::mutex> lock(output_);
+    const std::size_t held = framesInOutput();
+    for (auto& known : dmaBuffers_) {
+        if (void* buffer = known.load()) std::memset(buffer, 0, kDmaBufferFrames * 2 * sizeof(std::int16_t));
+    }
+    return held;
 }
 
 void AudioPlayer::setSampleRate(int hz) {
@@ -347,6 +420,8 @@ void AudioPlayer::setSampleRate(int hz) {
     if (i2s_channel_reconfig_std_clock(tx_, &clock) != ESP_OK) {
         ESP_LOGE(kTag, "cannot switch to %d Hz", hz);
     }
+    written_ = 0;  // the channel starts over with an empty buffer
+    framesInDma_ = 0;
     i2s_channel_enable(tx_);
     sampleRate_ = hz;  // also on failure, so it is not retried every frame
 }

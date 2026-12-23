@@ -10,7 +10,7 @@ if(CONFIG_SANJA_SPOTIFY_CSPOT)
     list(APPEND spotify_srcs cspot_receiver.cpp)
 endif()
 if(CONFIG_SANJA_SPOTIFY_BRIDGE)
-    list(APPEND spotify_srcs bridge_client.cpp)
+    list(APPEND spotify_srcs bridge_client.cpp bridge_sound.cpp)
 endif()
 
 idf_component_register(
@@ -39,7 +39,7 @@ idf_component_register(
         box_core bridge_link http_api minimp3 web_app
         esp_driver_gpio esp_driver_i2c esp_driver_i2s esp_driver_pcnt esp_driver_sdmmc esp_driver_spi
         esp_timer app_update esp_app_format fatfs sdmmc
-        esp_wifi esp_netif esp_event esp_http_server esp_http_client nvs_flash mbedtls json lwip esp_adc
+        esp_wifi esp_netif esp_event esp_http_server esp_http_client nvs_flash mbedtls json lwip esp_adc vfs
 )
 
 # card_reader.cpp sets the RC522 up again after a reset of the chip, which
