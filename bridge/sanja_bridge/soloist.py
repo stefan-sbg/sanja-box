@@ -195,6 +195,7 @@ class Soloist:
         type = event.get("type")
         if type == "error":
             log.warning("Soloist: %s", event.get("message"))
+            self.on_report("error")
             return
         self.reported.update(event)
         if "status" in event and (self.reported.status in STOPPED) == (self._asked == "pause"):

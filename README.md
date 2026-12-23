@@ -162,7 +162,7 @@ defaults up.
 | --- | --- | --- | --- |
 | `mp3` (default) | none, SD Folders only ([ADR 0004](docs/adr/0004-spotify-off-by-default.md)) | | about 1.2 MB |
 | `cspot` | on the box itself through cspot | the cspot submodule and the receiver's client secret ([ADR 0003](docs/adr/0003-spotify-receiver-client-secret.md)) | about 1.9 MB |
-| `bridge` | through the Spotify Bridge ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)); not finished: Spotify Cards play, pause and skip, but recovery from faults is missing | | about 1.4 MB |
+| `bridge` | through the Spotify Bridge ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)); not finished: Spotify Cards play, pause, skip and recover from interruptions, but the hardware tests are still to come | | about 1.4 MB |
 | `bridge-tone` | as `bridge`, but it only plays a test tone, see [Testing the Wi-Fi](#testing-the-wi-fi) | | about 1.4 MB |
 
 ```sh
@@ -472,7 +472,13 @@ episode order of shows, and that cspot reports a takeover by another device
 Only in the `bridge` build variant, and not finished
 ([ADR 0005](docs/adr/0005-spotify-through-a-bridge-with-soloist.md)): the box
 and the bridge pair and stay connected, and Spotify Cards play, with Next and
-Previous. Going on after a fault is still missing. There is also a test tone.
+Previous. The tests with the hardware are still to come. There is also a test
+tone.
+
+If the sound stays away for 10 s, whatever the reason, the box pauses, keeps its
+Position and flashes red. It does not go on by itself; Play or placing the Card
+again starts the Context there, Next and Previous do nothing until then. Shorter gaps close by themselves, and if
+Soloist hangs, the bridge sets it going again once.
 
 ### Installing the bridge
 

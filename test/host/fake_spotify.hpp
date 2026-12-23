@@ -16,13 +16,17 @@ class FakeSpotifyReceiver : public SpotifyReceiver {
 public:
     bool isReady() const override { return ready; }
     bool isRegistered() const override { return registered; }
+    bool canResume() const override { return resumable; }
     void registerDevice() override { commands.push_back("register"); }
     void pause() override { commands.push_back("pause"); }
     void resume() override { commands.push_back("resume"); }
     void next() override { skip("next"); }
     void previous() override { skip("previous"); }
     void restartTrack() override { skip("restart"); }
-    void stop() override { commands.push_back("stop"); }
+    void stop() override {
+        commands.push_back("stop");
+        if (isBridge) heard.reset();
+    }
 
     std::optional<HeardTrack> heardTrack() const override { return heard; }
     bool skipsByItself() const override { return isBridge; }
@@ -33,6 +37,7 @@ public:
     std::optional<HeardTrack> heard;
     bool ready = true;
     bool registered = true;
+    bool resumable = true;
     std::vector<std::string> commands;
 
 private:

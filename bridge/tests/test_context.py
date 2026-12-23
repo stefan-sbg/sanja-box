@@ -3,6 +3,7 @@
 import asyncio
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from sanja_bridge.soloist import Soloist
 from sanja_bridge.sound_pipe import SoundPipe
 
 from .numbered_sound import NumberedPipe
-from .simulated_box import MARKER, PATIENCE_S, SOUND, SimulatedBox
+from .simulated_box import CONTROL, MARKER, PATIENCE_S, SOUND, SimulatedBox
 
 CODE = "ABCDEFGH2345"
 SECOND = 44100 * 4  # bytes
@@ -29,7 +30,8 @@ def songs(name: str, count: int, duration_ms: int) -> list[Song]:
 
 
 class ContextTest(unittest.IsolatedAsyncioTestCase):
-    async def start(self, behaviour: Behaviour | None = None, pace: Pace | None = None, song_ms: int = 60_000):
+    async def start(self, behaviour: Behaviour | None = None, pace: Pace | None = None, song_ms: int = 60_000,
+                    clock=time.monotonic):  # fmt: skip
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.sink = NumberedPipe(Path(directory.name) / "soloist.pcm")
@@ -39,16 +41,17 @@ class ContextTest(unittest.IsolatedAsyncioTestCase):
         self.sink.numbers.track_uri = lambda: self.soloist.current.uri
         await self.soloist.serve("127.0.0.1", 0)
         self.addAsyncCleanup(self.soloist.close)
-        await self.start_service(pace)
+        await self.start_service(pace, clock)
         self.box = await SimulatedBox(self.service.port, CODE).connect()
         self.addCleanup(self.box.close)
         async with asyncio.timeout(PATIENCE_S):
             while not (await self.box.control())["loggedIn"]:
                 pass
 
-    async def start_service(self, pace: Pace | None = None) -> None:
+    async def start_service(self, pace: Pace | None = None, clock=time.monotonic) -> None:
         self.service = Service(
             CODE,
+            clock=clock,
             pace=pace or Pace(start_speed=20, speed=20),
             soloist=Soloist(f"ws://127.0.0.1:{self.soloist.port}"),
             pipe=SoundPipe(self.sink.path),
@@ -329,6 +332,30 @@ class Skipping(ContextTest):
         self.assertEqual({index for index, _ in tracks}, {1})
         self.assertEqual({uri for uri, *_ in heard}, {"spotify:track:album1"})
 
+    async def test_after_a_skip_that_is_never_carried_out_the_context_starts_again_where_it_was_to_go(self):
+        await self.start()
+        await self.play()
+        await self.box.hear(SECOND)
+
+        async def nothing(message: dict) -> None:
+            pass
+
+        self.soloist._do_skip_next = nothing
+        self.skip(2, "next", (0, 900))
+        async with asyncio.timeout(8):
+            while True:
+                type, stream, payload = await self.box.receive_in_stream()
+                self.assertFalse(type == SOUND and stream == 2)
+                if type == CONTROL and stream == 2:
+                    break
+        self.assertEqual(json.loads(payload), {"type": "lost"})
+        self.box.ask(2, type="stop")  # after the box's 10 s
+        await self.soloist_becomes("paused")
+        await self.play(stream=3, index=1)
+        tracks, heard = await self.hear_stream(3, SECOND)
+        self.assertEqual(tracks, [(1, 0)])
+        self.assertEqual({uri for uri, *_ in heard}, {"spotify:track:album1"})
+
     async def test_malformed_skip_closes_the_connection(self):
         await self.start()
         for wrong in ({"to": "there"}, {"to": "next", "heardIndex": 1}, {"to": "next", "heardIndex": -1, "heardMs": 0}):
@@ -370,6 +397,105 @@ class Switching(ContextTest):
         await self.box.hear(SECOND)
         self.box.close()
         await self.soloist_becomes("paused")
+
+
+def hurried_clock() -> float:
+    """As fast as the sound of these tests."""
+    return time.monotonic() * 20
+
+
+class Interruption(ContextTest):
+    async def hear_songs(self, seconds: float):
+        """Until that much sound that is not silent has come: the songs in it, and the markers with their places."""
+        sound, markers = b"", []
+        while True:
+            heard = await self.box.hear(1)
+            markers += [(len(sound) + at, marker) for at, marker in heard.markers]
+            sound += heard.sound
+            runs = [run for run in self.songs_in(sound) if run[0]]
+            if sum(length for *_, length in runs) >= seconds * 44100:
+                return runs, markers
+
+    async def test_hanging_soloist_goes_on_where_it_stopped_with_nothing_lost_or_repeated(self):
+        for silence in (True, False):
+            with self.subTest(silence=silence):
+                await self.start(Behaviour(loading_s=0.05, stalls=[[1, 1000]]), clock=hurried_clock)
+                if silence:
+                    self.sink.insert_silence.set()
+                await self.play(offset_ms=10_000)
+                runs, markers = await self.hear_songs(2)
+                heard = 0
+                for uri, first, length in runs:
+                    self.assertEqual((uri, first), ("spotify:track:album0", heard))
+                    heard += length
+                stopped = 1024 * 44  # Soloist's first whole chunk after a second
+                self.assertEqual([marker["index"] for _, marker in markers], [0, 0])
+                self.assertEqual(markers[0][1]["offsetMs"], 10_000)
+                self.assertAlmostEqual(markers[1][1]["offsetMs"], 10_000 + stopped / 44.1, delta=1)
+
+    async def test_next_track_that_stays_silent_is_started_again(self):
+        await self.start(Behaviour(loading_s=0.05, silent_track_ends=[1]), song_ms=20_000, clock=hurried_clock)
+        await self.play(offset_ms=19_000)
+        runs, markers = await self.hear_songs(1.5)
+        self.assertEqual([uri for uri, *_ in runs], ["spotify:track:album0", "spotify:track:album1"])
+        self.assertEqual([marker["index"] for _, marker in markers], [0, 1, 1])
+        # The simulated Tracks may be a chunk longer than they say.
+        self.assertAlmostEqual(markers[-1][1]["offsetMs"], 0, delta=1024 / 44.1)
+
+    async def test_soloist_that_keeps_hanging_is_left_to_the_box(self):
+        await self.start(Behaviour(loading_s=0.05, stalls=[[1, 1000], [1, 1000]]), clock=hurried_clock)
+        await self.play()
+        await self.box.hear(SECOND)
+        self.sink.insert_silence.set()
+        async with asyncio.timeout(PATIENCE_S):
+            while self.soloist.statuses.count("playing") < 2:
+                await self.box.receive_in_stream()
+        with self.assertRaises(TimeoutError):  # until nothing comes any more
+            while True:
+                async with asyncio.timeout(0.5):
+                    await self.box.receive_in_stream()
+        self.assertEqual(self.soloist.statuses, ["buffering", "playing"] * 2)
+        self.box.ask(1, type="stop")  # after its 10 s
+        await self.soloist_becomes("paused")
+        self.sink.insert_silence.clear()
+        await self.play(stream=2, offset_ms=1000)
+        heard = await self.box.hear(SECOND)
+        self.assertEqual(heard.markers[0][1]["offsetMs"], 1000)
+
+    async def test_pause_in_a_spotify_app_is_left_to_the_box(self):
+        await self.start(clock=hurried_clock)
+        await self.play()
+        await self.box.hear(SECOND)
+        await self.soloist.press("pause")
+        await self.soloist_becomes("paused")
+        with self.assertRaises(TimeoutError):  # until nothing comes any more
+            while True:
+                async with asyncio.timeout(0.5):
+                    await self.box.receive_in_stream()
+        await asyncio.sleep(1)  # 20 s for the bridge
+        self.assertEqual(self.soloist.statuses, ["buffering", "playing", "paused"])
+
+    async def test_context_that_begins_after_the_box_gave_up_is_paused_and_not_heard(self):
+        await self.start()
+        self.ask()
+        self.box.ask(1, type="stop")
+        await self.box.silence(0.1)
+        await self.soloist.start(ALBUM)
+        await self.soloist_becomes("paused")
+        await self.box.silence(0.2)
+
+    async def test_context_starts_again_at_the_position_after_the_link_was_lost(self):
+        await self.start()
+        await self.play()
+        await self.box.hear(SECOND)
+        self.box.close()
+        await self.soloist_becomes("paused")
+        self.box = await SimulatedBox(self.service.port, CODE).connect()
+        self.addCleanup(self.box.close)
+        await self.box.silence(0.2)
+        await self.play(stream=2, offset_ms=800)
+        heard = await self.box.hear(SECOND)
+        self.assertEqual(heard.markers[0][1], {"type": "track", "index": 0, "offsetMs": 800, "durationMs": 60_000})
 
 
 class Around(ContextTest):

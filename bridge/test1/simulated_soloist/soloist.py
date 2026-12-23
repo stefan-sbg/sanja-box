@@ -272,6 +272,7 @@ class SimulatedSoloist:
         playing = self._pump is not None
         await self._halt()
         self._position_ms = position
+        self._mute_track = False
         self._send(self._position_sync())
         if playing:
             self._set_status("buffering")

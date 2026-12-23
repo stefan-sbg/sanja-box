@@ -115,10 +115,15 @@ struct SpotifyTakenOver {
     std::uint32_t playId = 0;
 };
 
+// The Context should be playing, but nothing has been heard of it for 10 s,
+// whatever the cause: it never began, the Spotify Bridge or the link to it is
+// gone, or it stays silent. Neither a pause nor the end of the Context.
+struct SpotifySoundStayedAway {};
+
 using Event = std::variant<Booted, CardPlaced, CardRemoved, TimeTick, TrackEnded, ButtonPressed, ButtonReleased,
                            TrackProgress, EncoderTurned, HeadphonesPlugged, HeadphonesUnplugged, NetworkConnected,
                            NetworkConnectFailed, NetworkDisconnected, EncoderPressed, EncoderReleased,
                            BatteryMeasured, SpotifyStarted, SpotifyStartFailed, SpotifyTrackPlaying,
-                           SpotifyContextEnded, SpotifyTakenOver>;
+                           SpotifyContextEnded, SpotifyTakenOver, SpotifySoundStayedAway>;
 
 }  // namespace sanja

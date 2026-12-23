@@ -62,6 +62,13 @@ public:
     // takes playback back only by starting the Context again.
     // playId: the start this is about; 0: whatever plays or is paused.
     void spotifyTakenOver(std::uint32_t playId);
+    // The Context should sound but has not for too long: it pauses, keeps its
+    // Position, and does not go on by itself. True if it was still wanted.
+    bool spotifySoundStayedAway();
+    // A paused Context that cannot simply be resumed: Play and its Card start
+    // it again, at its Position; Next and Prev do nothing. The caller first
+    // checks whether the box is ready for Spotify, as for cardPlaced().
+    bool mustStartAgain() const;
     // Whether the Context of the Card was taken over by another device.
     bool isTakenOver() const { return takenOver_; }
 
@@ -126,6 +133,8 @@ private:
 
     void placeSdFolder(const Card& card, const SdFolder& folder);
     void placeSpotifyContext(const Card& card, const SpotifyContext& context);
+    // Starts the Context of the current Card through the Web API.
+    void startContext(const Position& from);
     // Lets go of what plays or is paused, keeping its Position if it plays,
     // before other Content from `next` starts.
     void leave(Source& next);
@@ -142,6 +151,9 @@ private:
     // Takes over what the receiver hears at this moment; false if it does
     // not know.
     bool hear();
+    // What is shown and kept is the Position again, also during a skip that
+    // nobody knows where it goes: it will not get there any more.
+    void returnToPosition();
     // The receiver skips by itself and this is where it should go.
     void skipTo(std::size_t trackIndex);
 
@@ -155,6 +167,7 @@ private:
     Source* source_ = &sdSource_;
     State state_ = State::Stopped;
     CardUid cardUid_;  // the Card whose Content is playing or paused
+    std::string contextUri_;  // the Spotify Context starting, playing or paused
     std::string folderPath_;  // the SD Folder playing or paused
     std::vector<std::string> tracks_;  // full paths, in play order; empty for a Spotify Context
     std::size_t trackIndex_ = 0;
@@ -162,6 +175,8 @@ private:
     bool trackFinished_ = false;  // the current track ended while paused
     bool removedWhileStarting_ = false;  // the Card came off before Spotify answered
     bool endedWhileStarting_ = false;  // the Context ran out before Spotify answered
+    bool interrupted_ = false;  // paused because the sound stayed away: the receiver has let go of the Context
+    bool startingAgain_ = false;  // the start of an interrupted Context: if it fails, it stays paused
     bool takenOverWhileStarting_ = false;  // before Spotify answered
     bool takenOver_ = false;  // the paused Context plays on another device now
     // During a skip in a Spotify Context: the Position until it is known where

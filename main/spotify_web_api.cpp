@@ -141,6 +141,7 @@ bool EspSpotifyWebApi::play(const Request& request) {
         ESP_LOGW(kTag, "Spotify did not start %s (%d): %s", request.contextUri, played.status, played.body.c_str());
         return false;
     }
+    receiver_.contextStarted(request.playId);
     // Before the requests below, which take another second or two: until it
     // is told, the core cannot pause.
     if (sink_ != nullptr) sink_(sanja::SpotifyStarted{request.playId});

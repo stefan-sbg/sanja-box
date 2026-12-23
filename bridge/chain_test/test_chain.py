@@ -67,10 +67,10 @@ class Chain(unittest.IsolatedAsyncioTestCase):
             while not ((RUN / "native").exists() and (RUN / "soloist.pcm").exists()):
                 await asyncio.sleep(0.05)
 
-    async def start_soloist(self, port: int = 24726, song_ms: int = 5000) -> None:
+    async def start_soloist(self, port: int = 24726, song_ms: int = 5000, **behaviour) -> None:
         self.sound = PulseSound()
         library = {ALBUM: songs("album", 3, song_ms), OTHER: songs("other", 3, song_ms)}
-        self.soloist = SimulatedSoloist("Sanja Box", self.sound, Behaviour(loading_s=0.1), library)
+        self.soloist = SimulatedSoloist("Sanja Box", self.sound, Behaviour(loading_s=0.1, **behaviour), library)
         self.sound.numbers.track_uri = lambda: self.soloist.current.uri
         await self.soloist.serve("127.0.0.1", port)
         self.addAsyncCleanup(self.soloist.close)
@@ -151,6 +151,32 @@ class Chain(unittest.IsolatedAsyncioTestCase):
         stats = [json.loads(line[2]) for line in self.said if line[1] == "stats"]
         self.assertEqual(stats[-1]["dropouts"], 0, stats)
         self.assertEqual(self.soloist.status, "paused")
+
+    async def test_soloist_that_hangs_goes_on_and_one_that_stays_silent_is_started_again(self):
+        await self.soloist.close()
+        said = len(self.said)
+        await self.start_soloist(song_ms=20_000, stalls=[[1, 1000], [3, 1000], [3, 1000]])
+        await self.box_says("ready", said)
+        await self.play()
+        away = await self.box_says("away")
+        runs = [run for run in self.sound.numbers.songs_in(HEARD.read_bytes()) if run[0]]
+        heard = 0
+        for uri, first, length in runs:  # nothing lost or repeated around the first gap
+            self.assertEqual((uri, first), ("spotify:track:album0", heard), runs)
+            heard += length
+        self.assertAlmostEqual(heard / 44100, 3, delta=0.1)
+        places = [line for line in self.said if line[1] in ("track", "progress")]
+        *_, before, last = places  # the place where the silence began, although it was heard for a while
+        # PulseAudio may fill in a little more, which counts as part of the Track.
+        self.assertAlmostEqual(int(last[2].split()[1]), heard / 44.1, delta=200)
+        self.assertAlmostEqual(int(away[0]) - int(before[0]), 10_000, delta=600)
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.soloist.status, "paused")
+
+        size = HEARD.stat().st_size
+        await self.play(offset_ms=3000)
+        await self.heard_for(1)
+        self.assertEqual({uri for uri, *_ in self.heard(since=size)}, {"spotify:track:album0"})
 
     async def test_skips(self):
         await self.play()

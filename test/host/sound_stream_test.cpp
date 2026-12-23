@@ -15,6 +15,7 @@ namespace {
 
 constexpr std::size_t kCapacity = 99225;  // sample frames: 2.25 s, as in the firmware
 constexpr std::size_t kHalfASecond = 22050;
+constexpr std::size_t kTwoSeconds = 88200;
 constexpr std::size_t kInDma = 4096;  // what the output holds after taking it, about 93 ms
 
 class BridgeSoundStream : public ::testing::Test {
@@ -579,6 +580,166 @@ TEST_F(BridgeSoundStream, RequestThatCouldNotBeSentIsNotMadeUpForLater) {
     stream.linkClosed();
     stream.linkOpened();
     EXPECT_TRUE(takeFrames().empty());
+}
+
+// --- Sound that stays away ---
+
+class SoundStaysAway : public BridgeSoundStream {
+protected:
+    // The output asks every 50 ms, as long as it is not told that the sound
+    // stays away. Returns after how many milliseconds it was, or limitMs.
+    std::uint32_t staysAwayAfter(std::uint32_t limitMs = 60000) {
+        for (std::uint32_t waited = 0; waited < limitMs; waited += 50) {
+            play(2205);
+            if (stream.soundStaysAway(now)) return waited;
+            now += 50;
+        }
+        return limitMs;
+    }
+};
+
+TEST_F(SoundStaysAway, StreamThatNeverSoundsIsReportedTenSecondsAfterItsStartWasAccepted) {
+    start();
+    EXPECT_EQ(staysAwayAfter(30000), 30000u);  // Spotify has not answered yet
+
+    stream.expectSound(now);
+
+    EXPECT_EQ(staysAwayAfter(), 10000u);
+}
+
+TEST_F(SoundStaysAway, SoundThatRunsOutIsReportedTenSecondsAfterTheLastWasHeard) {
+    start();
+    stream.expectSound(now);
+    send(kTwoSeconds);
+
+    EXPECT_NEAR(staysAwayAfter(), 12000u, 100u);
+}
+
+TEST_F(SoundStaysAway, ItIsTheSameAfterALostLinkAndWhenTheBridgeCannotGoOn) {
+    for (const bool link : {true, false}) {
+        start();
+        stream.expectSound(now);
+        send(kTwoSeconds);
+        link ? stream.linkClosed() : stream.lost(current, false);
+
+        EXPECT_NEAR(staysAwayAfter(), 12000u, 100u);
+        stream.linkOpened();
+    }
+}
+
+TEST_F(SoundStaysAway, GapOfNineSecondsGoesOnByItself) {
+    start();
+    stream.expectSound(now);
+    send(kTwoSeconds);
+    EXPECT_EQ(staysAwayAfter(11000), 11000u);
+
+    takeFrames();  // there is room for more
+    send(kTwoSeconds);
+
+    EXPECT_NEAR(staysAwayAfter(), 12000u, 100u);
+}
+
+TEST_F(SoundStaysAway, PauseIsNoInterruptionAndResumingCountsAnew) {
+    start();
+    stream.expectSound(now);
+    send(kTwoSeconds);
+    staysAwayAfter(9000);
+    EXPECT_TRUE(stream.pause(now));
+    EXPECT_EQ(staysAwayAfter(), 60000u);
+
+    stream.resume();
+
+    EXPECT_NEAR(staysAwayAfter(), 10000u, 100u);
+}
+
+TEST_F(SoundStaysAway, StreamThatHasRunOutWithoutItsLinkCanStillBePaused) {
+    start();
+    stream.expectSound(now);
+    send(kTwoSeconds);
+    stream.linkClosed();
+    staysAwayAfter(5000);
+
+    EXPECT_TRUE(stream.pause(now));
+
+    EXPECT_EQ(staysAwayAfter(), 60000u);
+}
+
+TEST_F(SoundStaysAway, NeitherTheEndNorAStoppedStreamIsAnInterruption) {
+    start();
+    stream.expectSound(now);
+    send(kTwoSeconds);
+    EXPECT_TRUE(end());
+    EXPECT_EQ(staysAwayAfter(), 60000u);
+    EXPECT_FALSE(stream.pause(now));
+
+    start();
+    stream.expectSound(now);
+    stream.stop(now);
+    EXPECT_EQ(staysAwayAfter(), 60000u);
+}
+
+TEST_F(SoundStaysAway, SkipThatNeverSoundsIsReportedTenSecondsAfterThePress) {
+    for (const bool lost : {false, true}) {
+        start();
+        stream.expectSound(now);
+        send(kTwoSeconds);
+        staysAwayAfter(1500);
+        ASSERT_TRUE(stream.skip("next", now));
+        ++current;
+        EXPECT_TRUE(track(3));
+        if (lost) stream.lost(current, false);
+
+        EXPECT_NEAR(staysAwayAfter(), 10000u, 100u);
+        EXPECT_EQ(stream.nextHeard()->track.index, 3u);
+        EXPECT_EQ(stream.heardTrack()->index, 3u);
+    }
+}
+
+TEST_F(SoundStaysAway, TakeoverIsNoInterruption) {
+    start();
+    stream.expectSound(now);
+    send(kTwoSeconds);
+    stream.lost(current, true);
+    EXPECT_EQ(staysAwayAfter(), 60000u);
+}
+
+TEST_F(SoundStaysAway, TrackWhoseSoundStaysAwayCountsAsReached) {
+    // The bridge has moved the place back to where the silence began, or the
+    // next Track never sounds: that is where to start again.
+    start();
+    stream.expectSound(now);
+    EXPECT_TRUE(track(1, 5000));
+    send(kTwoSeconds);
+    EXPECT_TRUE(track(2, 0));
+    staysAwayAfter(3000);
+    EXPECT_EQ(stream.nextHeard()->track.index, 1u);
+    EXPECT_FALSE(stream.nextHeard().has_value());
+
+    staysAwayAfter();
+
+    const auto reached = stream.nextHeard();
+    ASSERT_TRUE(reached.has_value());
+    EXPECT_EQ(reached->track.index, 2u);
+}
+
+TEST_F(SoundStaysAway, PausedStreamCanResumeUnlessTheRestCannotCome) {
+    EXPECT_FALSE(stream.canResume());
+    for (const bool link : {true, false}) {
+        start();
+        send(kTwoSeconds);
+        stream.pause(now);
+        EXPECT_TRUE(stream.canResume());
+        link ? stream.linkClosed() : stream.lost(current, false);
+        EXPECT_FALSE(stream.canResume());
+        stream.linkOpened();
+    }
+
+    start();
+    send(kTwoSeconds);
+    EXPECT_TRUE(end());  // all of it is here
+    stream.pause(now);
+    stream.linkClosed();
+    EXPECT_TRUE(stream.canResume());
 }
 
 }  // namespace

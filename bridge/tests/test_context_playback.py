@@ -23,9 +23,12 @@ class CommandedSoloist(Soloist):
     def __init__(self):
         super().__init__("")
         self.commands: list[str] = []
+        self.seeks: list[int] = []
 
     def send(self, command: str, **fields) -> None:
         self.commands.append(command)
+        if command == "seek":
+            self.seeks.append(fields["position_ms"])
 
 
 class ContextPlaybackTest(unittest.TestCase):
@@ -33,6 +36,7 @@ class ContextPlaybackTest(unittest.TestCase):
         self.soloist = CommandedSoloist()
         self.soloist.reported.update({"type": "auth_state", "logged_in": True})
         self.playback: ContextPlayback | None = None
+        self.now = 0.0
 
     def event(self, type: str, **fields) -> None:
         self.soloist.reported.update({"type": type, **fields})
@@ -53,7 +57,7 @@ class ContextPlaybackTest(unittest.TestCase):
     def ask(self, index: int = 0, offset_ms: int = 0) -> None:
         self.lost = 0
         self.takeovers = 0
-        self.playback = ContextPlayback(Start(ALBUM, index, offset_ms), self.soloist, self.lose)
+        self.playback = ContextPlayback(Start(ALBUM, index, offset_ms), self.soloist, self.lose, lambda: self.now)
 
     def lose(self, taken_over: bool) -> None:
         self.lost += 1
@@ -67,11 +71,18 @@ class ContextPlaybackTest(unittest.TestCase):
 
     def sound(self, ms: int) -> None:
         for _ in range(ms // BLOCK_MS):
+            self.now += BLOCK_MS / 1000
             self.playback.captured(BLOCK)
 
     def silence(self, ms: int) -> None:
         for _ in range(ms // BLOCK_MS):
+            self.now += BLOCK_MS / 1000
             self.playback.captured(bytes(len(BLOCK)))
+
+    def no_data(self, ms: int) -> None:
+        for _ in range(ms // 300):
+            self.now += 0.3
+            self.playback.pipe_stayed_empty()
 
     def out(self) -> list:
         """What the box gets: Tracks, and the milliseconds of sound between them."""
@@ -379,6 +390,187 @@ class End(ContextPlaybackTest):
         self.state("paused", "a", position_ms=800)
         self.playback.nothing_captured()
         self.assertEqual(self.playback.phase, Phase.PLAYING)
+
+
+class Hanging(ContextPlaybackTest):
+    """Soloist claims to play, but nothing is to be heard."""
+
+    def test_five_seconds_of_silence_set_it_going_again_where_the_silence_began(self):
+        self.play(position_ms=2000)
+        self.sound(1000)
+        self.silence(4900)
+        self.assertEqual(self.soloist.seeks, [])
+        self.silence(200)
+        self.assertEqual(self.soloist.seeks, [3000])
+        self.event("position_sync", position={"position_ms": 3000})
+        self.sound(500)
+        track, heard, again, rest = self.out()
+        self.assertEqual((track, again, rest), (Track(0, 2000, 10_000), Track(0, 3000, 10_000), 500))
+        self.assertAlmostEqual(heard, 6000, delta=20)
+
+    def test_no_data_at_all_counts_like_silence(self):
+        self.play()
+        self.sound(1000)
+        self.silence(2000)
+        self.no_data(3300)
+        self.assertEqual(self.soloist.seeks, [1000])
+
+    def test_place_is_exact_when_the_sound_breaks_off_within_a_block(self):
+        self.play()
+        self.sound(1000)
+        self.playback.captured(BLOCK[: 4 * 221] + bytes(4 * 220))  # 5 ms of each
+        self.silence(5100)
+        self.assertEqual(self.soloist.seeks, [1005])
+
+    def test_it_is_tried_once_and_the_silence_after_it_is_not_passed_on(self):
+        self.play()
+        self.sound(1000)
+        self.silence(5100)
+        self.event("command_result", command="seek")
+        self.out()
+        self.silence(60_000)
+        self.no_data(60_000)
+        self.assertEqual(self.soloist.seeks, [1000])
+        self.assertEqual(self.out(), [])
+
+    def test_sound_that_comes_back_later_is_heard_and_may_hang_again(self):
+        self.play()
+        self.sound(1000)
+        self.silence(5100)
+        self.event("command_result", command="seek")
+        self.silence(3000)
+        self.out()
+        self.sound(1000)
+        self.assertEqual(self.out(), [1000])
+        self.silence(5100)
+        self.assertEqual(self.soloist.seeks, [1000, 2000])
+
+    def test_sound_from_before_the_jump_is_not_heard_twice(self):
+        self.play()
+        self.sound(1000)
+        self.silence(5100)
+        self.out()
+        self.sound(100)  # it recovers by itself just then, but the jump goes back to before this
+        self.assertEqual(self.out(), [])
+        self.event("command_result", command="seek")
+        self.sound(200)
+        self.assertEqual(self.out(), [200])
+
+    def test_sound_goes_on_if_soloist_refuses_to_jump(self):
+        self.play()
+        self.sound(1000)
+        self.silence(5100)
+        self.out()
+        self.event("error", message="no")
+        self.sound(200)
+        self.assertEqual(self.out(), [200])
+
+    def test_track_that_never_sounds_starts_from_its_beginning(self):
+        """spotify/soloist#15."""
+        self.play(position_ms=9000)
+        self.queue(("b", "context"))
+        self.sound(1000)
+        self.event("track_changed", item=item("b"))
+        self.silence(5100)
+        self.assertEqual(self.soloist.seeks, [0])
+        self.event("command_result", command="seek")
+        self.sound(100)
+        self.assertEqual(self.out()[-2:], [Track(1, 0, 10_000), 100])
+
+    def test_context_that_begins_silent_starts_where_it_was_asked_to(self):
+        self.play(position_ms=3000)
+        self.silence(5100)
+        self.assertEqual(self.soloist.seeks, [3000])
+
+    def test_nobody_is_set_going_while_loading_or_paused(self):
+        self.play()
+        self.sound(1000)
+        self.state("buffering", "a", position_ms=1000)
+        self.silence(20_000)
+        self.no_data(20_000)
+        self.state("paused", "a", position_ms=1000)
+        self.no_data(20_000)
+        self.state("playing", "a", position_ms=1000)
+        self.playback.pause()
+        self.no_data(20_000)
+        self.silence(20_000)
+        self.assertEqual(self.soloist.seeks, [])
+
+    def test_pause_in_a_spotify_app_is_no_hang(self):
+        self.play()
+        self.sound(1000)
+        self.state("paused", "a", position_ms=1000)
+        self.no_data(20_000)
+        self.assertEqual(self.soloist.seeks, [])
+        self.assertTrue(self.playback.wants_soloist)
+
+    def test_soloist_stays_wanted_while_it_hangs(self):
+        """Or the bridge would pause it as something nobody asked for."""
+        self.play()
+        self.silence(30_000)
+        self.assertEqual(self.soloist.seeks, [0])
+        self.assertTrue(self.playback.wants_soloist)
+
+    def test_skip_has_a_rule_of_its_own(self):
+        """See test_skipping.py; and silence from before it does not count after it."""
+        self.play()
+        self.queue(("b", "context"), ("c", "context"))
+        self.sound(1000)
+        self.silence(4500)
+        self.playback.skip(1, None)
+        self.silence(20_000)
+        self.no_data(20_000)
+        self.assertEqual(self.soloist.seeks, [])
+        self.event("track_changed", item=item("b"))
+        self.state("playing", "b")
+        self.out()
+        self.silence(4500)
+        self.assertEqual(self.soloist.seeks, [])
+        self.silence(600)
+        self.assertEqual(self.soloist.seeks, [0])
+
+    def test_skip_out_of_a_hang(self):
+        self.play()
+        self.queue(("b", "context"), ("c", "context"))
+        self.sound(1000)
+        self.silence(5100)  # and Soloist has not answered yet
+        self.playback.skip(1, None)
+        self.out()
+        self.event("track_changed", item=item("b"))
+        self.state("playing", "b")
+        self.playback.pipe_is_empty()
+        self.sound(200)
+        self.assertEqual(self.out()[-2:], [Track(1, 0, 10_000), 200])
+
+    def test_silence_before_a_pause_does_not_count_after_it(self):
+        self.play()
+        self.sound(1000)
+        self.silence(4000)
+        self.playback.pause()
+        self.state("paused", "a", position_ms=5000)
+        self.now += 100
+        self.playback.resume()
+        self.state("playing", "a", position_ms=5000)
+        self.silence(4000)
+        self.assertEqual(self.soloist.seeks, [])
+
+    def test_time_in_which_the_box_took_nothing_does_not_count(self):
+        self.play()
+        self.sound(1000)
+        self.silence(100)
+        self.now += 60  # its Wi-Fi was gone
+        self.silence(100)
+        self.assertEqual(self.soloist.seeks, [])
+
+    def test_end_that_was_known_already_comes_without_the_rest(self):
+        self.play(position_ms=9000)
+        self.queue(("x", "autoplay"))
+        self.sound(800)
+        self.event("track_changed", item=item("x"))
+        self.no_data(5400)
+        self.assertEqual(self.soloist.seeks, [])
+        self.assertEqual(self.playback.phase, Phase.OVER)
+        self.assertEqual(self.soloist.commands[-1], "pause")
 
 
 class SomethingElse(ContextPlaybackTest):

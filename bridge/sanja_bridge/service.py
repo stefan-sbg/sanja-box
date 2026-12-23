@@ -284,7 +284,7 @@ class Service:
             message = {"type": "lost"} | ({"reason": "takeover"} if taken_over else {})
             self._send_control(message, self._stream.number)
 
-        self._context = ContextSound(start, self._soloist, self._pipe, lost)
+        self._context = ContextSound(start, self._soloist, self._pipe, lost, self._clock)
         self._start_stream(number, self._context.sound(), writer)
 
     def _skip(self, message: dict, number: int, writer: asyncio.StreamWriter) -> None:

@@ -152,5 +152,64 @@ TEST_F(SpotifySkip, PausingKeepsExactlyWhatWasHeard) {
     EXPECT_EQ(saved(), (Position{1, 10480}));
 }
 
+// --- A skip that never sounds ---
+
+TEST_F(SpotifySkip, SkipThatNeverSoundsPausesWhereItWasToGo) {
+    hears(2, 50000, 50000);
+    press(Button::Next);
+    goesTo(3);
+
+    handle(SpotifySoundStayedAway{});
+
+    EXPECT_EQ(led.current(), LedPattern::CannotPlay);
+    EXPECT_EQ(core->nowPlaying().state, NowPlaying::State::Paused);
+    EXPECT_EQ(core->nowPlaying().trackNumber, 4u);
+    EXPECT_EQ(saved(), (Position{3, 0}));
+    press(Button::PlayPause);
+    EXPECT_NE(webApi.starts.back().find(" #3 @0"), std::string::npos) << webApi.starts.back();
+}
+
+TEST_F(SpotifySkip, SkipThatNeverSoundsAndGoesNobodyKnowsWherePausesWhereItWasBefore) {
+    hears(2, 50000, 50200);
+    press(Button::Next);
+
+    handle(SpotifySoundStayedAway{});
+
+    EXPECT_EQ(core->nowPlaying().trackNumber, 3u);
+    EXPECT_EQ(core->nowPlaying().time.elapsedMs, 50200u);
+    EXPECT_EQ(saved(), (Position{2, 50200}));
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        press(Button::PlayPause);
+        EXPECT_NE(webApi.starts.back().find(" #2 @50200"), std::string::npos) << webApi.starts.back();
+        handle(SpotifyStartFailed{webApi.lastPlayId});
+        EXPECT_EQ(saved(), (Position{2, 50200}));
+    }
+    press(Button::PlayPause);
+    handle(SpotifyStarted{webApi.lastPlayId});
+    hears(2, 50700, 50700);
+    press(Button::PlayPause);
+    EXPECT_EQ(saved(), (Position{2, 50700}));
+}
+
+TEST_F(SpotifySkip, SkipLostWhilePausedStartsWhereItWasBefore) {
+    hears(2, 50000, 50200);
+    press(Button::Next);
+    press(Button::PlayPause);
+    receiver.resumable = false;
+
+    press(Button::PlayPause);
+
+    EXPECT_NE(webApi.starts.back().find(" #2 @50200"), std::string::npos) << webApi.starts.back();
+    EXPECT_EQ(core->nowPlaying().trackNumber, 3u);
+}
+
+TEST_F(SpotifySkip, SoundThatStaysAwayKeepsWhatWasHeardToTheMillisecond) {
+    hears(2, 50000, 50400);
+
+    handle(SpotifySoundStayedAway{});
+
+    EXPECT_EQ(saved(), (Position{2, 50400}));
+}
+
 }  // namespace
 }  // namespace sanja

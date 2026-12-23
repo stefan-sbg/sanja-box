@@ -137,7 +137,8 @@ with a new start through the Web API, brings more. There are two cases:
   once, throws away what it has buffered, keeps the Position and shows the purple
   hint. Only the Card starts the Context again.
 - Without a reason, Soloist was restarted or logged out. The box plays what it
-  has and asks for nothing more in this stream.
+  has (its 10 s begin then, see [Interruptions](#interruptions)) and asks for
+  nothing more in this stream.
 
 What follows the last Track by itself is the end and not a takeover.
 
@@ -187,11 +188,40 @@ Within the Card's Context a Spotify app may be used, and that is no takeover:
 - Another Track: the box plays it and counts its Position from there.
 - Seeking: the sound follows, but the Position is off until the next Track,
   because it counts what was heard.
-- Pausing: Soloist stays paused, and the box runs out of sound. `resume` goes on.
+- Pausing: Soloist stays paused, and the box runs out of sound. If nobody lets
+  it go on within 10 s, the box pauses, see [Interruptions](#interruptions).
 - Play while the box is paused: Soloist is paused again.
 
 The volume in a Spotify app has no effect: Soloist runs with
 `--volume-passthrough`, and the bridge sets the volume it shows back to 100.
+
+### Interruptions
+
+Two rules, one on each side:
+
+- **The bridge, after 5 s:** Soloist says that it plays, but only digital
+  silence or nothing at all comes. The bridge sends it back (`seek`) to where
+  the silence began, once until something is heard again. A `track` marker with
+  the same `index` tells the box that the place has moved back. The first 5 s of
+  silence are sent like any sound, as they may be music; what is still silent
+  after the `seek` is not.
+- **The box, after 10 s:** nothing was heard although it should have been:
+  since the last sound (silence that is sent counts as sound), since Spotify
+  accepted the start, or since `resume` or `skip`. The cause does not matter. A pause and
+  the end of the Context do not count, and neither does waiting for the Web
+  API's answer. The box sends `stop`, if the link is still there, pauses, keeps
+  its Position and flashes red.
+
+Nothing starts by itself after that. Play or the Card starts the Context anew
+at the Position, as a new stream, and also if the stream was lost while paused;
+Next and Prev do nothing until then. During a skip the Position is where it
+goes, or the one before it if the bridge has not said that yet. The bridge's
+rule does not apply on the way there; a skip has its own, see
+[Skipping](#skipping).
+A `track` marker that nothing followed counts for the Position then.
+
+So music that is completely silent for longer than about 15 s may pause
+(ADR 0005).
 
 ### Credit
 

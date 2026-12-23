@@ -13,6 +13,7 @@ constexpr std::uint64_t kStartFrames = SoundStream::kSampleRate / 2;
 constexpr std::uint64_t kCreditStep = 4096;
 constexpr std::uint64_t kProgressFrames = SoundStream::kSampleRate / 2;
 constexpr std::uint32_t kReportEveryMs = 10000;
+constexpr std::uint32_t kStaysAwayAfterMs = 10000;
 constexpr std::size_t kMaxMarkers = 64;  // within the buffer's two seconds
 
 std::string bigEndian(std::uint32_t value) {
@@ -56,8 +57,10 @@ bool SoundStream::skip(const std::string& to, std::uint32_t nowMs) {
         request += R"(,"heardIndex":)" + std::to_string(heard->index) + R"(,"heardMs":)" +
                    std::to_string(heard->offsetMs);
     }
+    const bool expected = expected_;
     start(request + "}", nowMs);
     skipped_ = true;
+    if (expected) expectSound(nowMs);
     return true;
 }
 
@@ -71,6 +74,8 @@ void SoundStream::discard() {
     track_.reset();
     filling_ = true;
     paused_ = false;
+    expected_ = away_ = false;
+    heardThen_ = 0;
     takenOver_ = false;
     lowest_.reset();
 }
@@ -148,17 +153,36 @@ void SoundStream::heard(std::size_t inOutput) {
     if (heard_ == endAt_) reportDue_ = true;
 }
 
-void SoundStream::pause(std::uint32_t nowMs) {
-    if (number_ == 0 || paused_) return;
+bool SoundStream::pause(std::uint32_t nowMs) {
+    if (number_ == 0 || paused_ || heard_ == endAt_) return false;
     endDropout(nowMs);
     paused_ = true;
     if (fed_) requests_.push_back(LinkFrame{kLinkControl, number_, R"({"type":"pause"})"});
+    return true;
 }
 
 void SoundStream::resume() {
     if (!paused_) return;
     paused_ = false;
     if (fed_) requests_.push_back(LinkFrame{kLinkControl, number_, R"({"type":"resume"})"});
+}
+
+void SoundStream::expectSound(std::uint32_t nowMs) {
+    if (number_ == 0) return;
+    expected_ = true;
+    quietSinceMs_ = nowMs;
+}
+
+bool SoundStream::soundStaysAway(std::uint32_t nowMs) {
+    if (!expected_ || paused_ || heard_ == endAt_ || heard_ != heardThen_) {
+        heardThen_ = heard_;
+        quietSinceMs_ = nowMs;
+        return false;
+    }
+    if (nowMs - quietSinceMs_ < kStaysAwayAfterMs) return false;
+    quietSinceMs_ = nowMs;
+    away_ = true;
+    return true;
 }
 
 void SoundStream::silenced(std::size_t inOutput) {
@@ -185,7 +209,7 @@ std::optional<SoundMarker> SoundStream::nextHeard() {
     // A Track is heard with its first sound; at the end of the stream there
     // may be none. Where a skip goes is known before.
     const bool announced = skipped_ && next.at == 0;
-    if (heard_ < next.at || (heard_ == next.at && next.at != endAt_ && !announced)) return std::nullopt;
+    if (heard_ < next.at || (heard_ == next.at && next.at != endAt_ && !announced && !away_)) return std::nullopt;
     markers_.pop_front();
     if (!next.marker.end) track_ = next;
     progressAt_ = next.at;

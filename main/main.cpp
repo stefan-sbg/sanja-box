@@ -133,7 +133,8 @@ void startBridge() {
             playTestTone();  // again
         }
     };
-    if (bridgeSound.start(heard, [] { bridgeClient.wake(); }) != ESP_OK) {
+    const auto away = [] { spotifyReceiver.soundStaysAway(postEvent); };
+    if (bridgeSound.start(heard, away, [] { bridgeClient.wake(); }) != ESP_OK) {
         ESP_LOGE(kTag, "the sound of the Spotify Bridge did not start");
     }
     const auto opened = [] {

@@ -18,8 +18,9 @@ std::uint32_t nowMs() { return static_cast<std::uint32_t>(esp_timer_get_time() /
 
 }  // namespace
 
-esp_err_t BridgeSound::start(HeardListener onHeard, std::function<void()> onFrames) {
+esp_err_t BridgeSound::start(HeardListener onHeard, AwayListener onAway, std::function<void()> onFrames) {
     onHeard_ = std::move(onHeard);
+    onAway_ = std::move(onAway);
     onFrames_ = std::move(onFrames);
     auto* memory = static_cast<std::uint8_t*>(
         heap_caps_malloc(kBufferFrames * sanja::SoundStream::kFrameBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
@@ -64,8 +65,8 @@ bool BridgeSound::skip(const std::string& to) {
 void BridgeSound::pause() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (!stream_ || !stream_->isPlaying()) return;
-        stream_->pause(nowMs());  // the task takes nothing more, so output_ is free soon
+        if (!stream_ || !stream_->pause(nowMs())) return;
+        // The task takes nothing more, so output_ is free soon.
         paused_ = true;
     }
     std::lock_guard<std::mutex> output(output_);
@@ -107,6 +108,16 @@ void BridgeSound::silenceOutput() {
 bool BridgeSound::isPaused() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return paused_;
+}
+
+bool BridgeSound::canResume() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return stream_ && stream_->canResume();
+}
+
+void BridgeSound::expectSound() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (stream_) stream_->expectSound(nowMs());
 }
 
 std::optional<sanja::SoundTrack> BridgeSound::heardTrack() const {
@@ -173,16 +184,21 @@ void BridgeSound::run() {
         // Room in the buffer: about when the stream makes a credit of it.
         if (played && ++blocks % 8 == 0 && onFrames_) onFrames_();
 
-        bool playing;
+        bool playing, away;
         std::vector<sanja::SoundMarker> reached;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             playing = stream_->isPlaying();
+            away = stream_->soundStaysAway(nowMs());
             while (const auto marker = stream_->nextHeard()) reached.push_back(*marker);
             if (const auto track = stream_->nextProgress()) reached.push_back(sanja::SoundMarker{false, *track});
         }
         for (const sanja::SoundMarker& marker : reached) {
             if (onHeard_) onHeard_(marker);
+        }
+        if (away) {
+            ESP_LOGW(kTag, "the sound stays away");
+            if (onAway_) onAway_();
         }
         if (playing == powerSaving_) {
             powerSaving_ = !playing;

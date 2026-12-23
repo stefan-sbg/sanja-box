@@ -146,6 +146,10 @@ struct BoxCore::Impl {
     }
     void on(const ButtonPressed& e) {
         if (!controlMapping.pressed(e.button, now())) return;
+        if (e.button == Button::PlayPause && playback.mustStartAgain() && !readyForSpotify()) {
+            ledPresenter.overlay(LedPattern::CannotPlay, now(), kCardFlashMs);
+            return;
+        }
         switch (e.button) {
             case Button::PlayPause: playback.playPause(); break;
             case Button::Prev: playback.previous(); break;
@@ -172,6 +176,10 @@ struct BoxCore::Impl {
     }
     void on(const SpotifyTakenOver& e) {
         playback.spotifyTakenOver(e.playId);
+        showPlayback();
+    }
+    void on(const SpotifySoundStayedAway&) {
+        if (playback.spotifySoundStayedAway()) ledPresenter.overlay(LedPattern::CannotPlay, now(), kCardFlashMs);
         showPlayback();
     }
     void on(const SpotifyContextEnded&) {
