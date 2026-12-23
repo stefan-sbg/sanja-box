@@ -24,6 +24,9 @@ constexpr std::uint32_t kBootAnimationMs = 1500;
 constexpr std::uint32_t kCardFlashMs = 600;
 constexpr std::uint32_t kVolumeShownMs = 2000;  // after the last encoder turn
 constexpr std::uint32_t kAcknowledgeMs = 600;
+// After power-on Wi-Fi and the Spotify Bridge take a few seconds: until then
+// a Card with a Spotify Context waits for them.
+constexpr std::uint32_t kStartingUpMs = 60 * 1000;
 
 // What the Child does with the box: each restarts the idle time.
 bool isChildInput(const Event& event) {
@@ -72,10 +75,13 @@ struct BoxCore::Impl {
     SdFolders sdFolders;
     PowerPolicy power;
     bool poweredOff = false;
+    std::uint32_t bootedAtMs = 0;
+    std::optional<CardUid> waitingCard;  // starts once Spotify is ready
 
     std::uint32_t now() const { return ports.clock.nowMs(); }
 
     void on(const Booted&) {
+        bootedAtMs = now();
         ports.led.setBrightness(settings.led.brightnessPercent);
         ledPresenter.overlay(LedPattern::Boot, now(), kBootAnimationMs);
         ledPresenter.setBase(LedPattern::Idle);
@@ -85,6 +91,7 @@ struct BoxCore::Impl {
         power.booted(now());
     }
     void on(const CardPlaced& e) {
+        waitingCard.reset();
         const Card* card = cardRegistry.find(e.uid);
         if (learning.cardPlaced(e.uid, card)) {
             // Held for the Parent to assign; it does not play.
@@ -92,12 +99,39 @@ struct BoxCore::Impl {
             return;
         }
         if (card && std::holds_alternative<SpotifyContext>(card->content) && !readyForSpotify()) {
-            ledPresenter.overlay(LedPattern::CannotPlay, now(), kCardFlashMs);
+            if (spotifyIsStartingUp()) waitingCard = e.uid;
+            ledPresenter.overlay(waitingCard ? LedPattern::KnownCard : LedPattern::CannotPlay, now(), kCardFlashMs);
+            showPlayback();
             return;
         }
         ledPresenter.overlay(card ? LedPattern::KnownCard : LedPattern::UnknownCard, now(), kCardFlashMs);
         if (card) playback.cardPlaced(*card);
         showPlayback();
+    }
+    // Starts the waiting Card once Spotify is ready, or gives up.
+    void checkWaitingCard() {
+        if (!waitingCard) return;
+        const bool ready = readyForSpotify();
+        if (!ready && spotifyIsStartingUp()) return;
+        const Card* card = cardRegistry.find(*waitingCard);
+        waitingCard.reset();
+        if (ready && card) {
+            playback.cardPlaced(*card);
+        } else {
+            ledPresenter.overlay(LedPattern::CannotPlay, now(), kCardFlashMs);
+        }
+        showPlayback();
+    }
+    // The box has just been switched on, and nothing but time is missing for
+    // Spotify: a Parent has set everything up.
+    bool spotifyIsStartingUp() const {
+        if (now() - bootedAtMs >= kStartingUpMs) return false;
+        if (!ports.spotify || spotify.status().state != SpotifyConnectionState::Connected) return false;
+        if (networking.ssids().empty()) return false;
+        if (ports.bridge == nullptr) return true;
+        const std::optional<BridgeConnection> connection = bridge.connection();
+        return connection && *connection != BridgeConnection::WrongCode &&
+               *connection != BridgeConnection::Incompatible;
     }
     // A Spotify Context needs Wi-Fi, the Child's Spotify Account, the
     // Spotify ports and a receiver that is ready.
@@ -107,7 +141,10 @@ struct BoxCore::Impl {
                spotify.status().state == SpotifyConnectionState::Connected && ports.spotify->receiver.isReady();
     }
     void on(const CardRemoved&) {
-        if (settings.playback.pauseOnCardRemoved) playback.cardRemoved();
+        if (settings.playback.pauseOnCardRemoved) {
+            waitingCard.reset();
+            playback.cardRemoved();
+        }
         showPlayback();
     }
     void on(const TimeTick&) {
@@ -124,6 +161,7 @@ struct BoxCore::Impl {
             case ControlMapping::Gesture::None: break;
         }
         networking.tick(now());
+        checkWaitingCard();
         learning.tick(now());
         if (power.tick(now(), inUse(), settings.power.autoOffMinutes)) powerOff();
     }
@@ -206,6 +244,7 @@ struct BoxCore::Impl {
     // The Card's Content changed or the Card is gone: it starts from the
     // beginning, also if it was paused.
     void forgetPosition(const CardUid& uid) {
+        if (waitingCard == uid) waitingCard.reset();
         playback.cardForgotten(uid);
         ports.storage.erasePosition(uid);
         showPlayback();
@@ -252,10 +291,13 @@ struct BoxCore::Impl {
     }
 
     // The ring shows the track progress while a track is playing or paused,
-    // and a hint while another device has taken the Spotify Context over.
+    // and a hint while a Card waits for Spotify or another device has taken
+    // the Spotify Context over.
     void showPlayback() {
         ledPresenter.setProgress(playback.progressPerMille());
-        if (playback.isTakenOver()) {
+        if (waitingCard) {
+            ledPresenter.setBase(LedPattern::Waiting);
+        } else if (playback.isTakenOver()) {
             ledPresenter.setBase(LedPattern::TakenOver);
         } else {
             ledPresenter.setBase(playback.hasTrack() ? LedPattern::Progress : LedPattern::Idle);

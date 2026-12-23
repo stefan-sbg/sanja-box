@@ -436,7 +436,11 @@ Context's name. Placing the Card starts the Context on the box from the
 Card's Position, in its original order (no shuffle, no repeat); removing it
 pauses. Buttons, volume, the progress ring and the Position work as for SD
 Folders. Without Wi-Fi or a connected Spotify Account the Card flashes red;
-SD Cards still play.
+SD Cards still play. Only in the first minute after switching the box on, while
+Wi-Fi and the Spotify Bridge are still coming up, a Spotify Card waits instead:
+it flashes green, the ring breathes green, and the Context starts by itself as
+soon as it can. Taking the Card off cancels that; after the minute it flashes
+red.
 
 When another device (a tablet, a phone) starts playing on the Child's
 Spotify Account while the box has a Context, the box keeps the Position,

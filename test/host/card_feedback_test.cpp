@@ -24,6 +24,7 @@ void PrintTo(LedPattern pattern, std::ostream* os) {
         case LedPattern::Battery: *os << "Battery"; return;
         case LedPattern::BatteryLow: *os << "BatteryLow"; return;
         case LedPattern::TakenOver: *os << "TakenOver"; return;
+        case LedPattern::Waiting: *os << "Waiting"; return;
     }
 }
 

@@ -13,7 +13,7 @@ constexpr std::uint32_t kMaxBrightness = CONFIG_SANJA_LED_MAX_BRIGHTNESS;
 constexpr std::uint32_t kBootRevolutionMs = 750;
 constexpr std::uint32_t kBootTailLength = 6;
 constexpr std::uint32_t kLowBatteryBlinkMs = 250;  // on, then off as long
-constexpr std::uint32_t kTakenOverBreathMs = 2400;  // dim, bright, dim again
+constexpr std::uint32_t kBreathMs = 2400;  // dim, bright, dim again
 // Idle: a faint dot with a short tail, one slow revolution, so the box is
 // visibly on without playing.
 constexpr std::uint32_t kIdleRevolutionMs = 4000;
@@ -87,7 +87,11 @@ void LedRing::render(std::uint32_t nowMs) {
             led_strip_refresh(strip_);
             return;
         case LedPattern::TakenOver:
-            drawTakenOverFrame(nowMs - patternStartMs_);
+            drawBreathFrame(nowMs - patternStartMs_, 160, 0, 255);
+            led_strip_refresh(strip_);
+            return;
+        case LedPattern::Waiting:
+            drawBreathFrame(nowMs - patternStartMs_, 0, 255, 0);
             led_strip_refresh(strip_);
             return;
         case LedPattern::Idle:
@@ -201,12 +205,12 @@ void LedRing::drawIdleFrame(std::uint32_t elapsedMs) {
     }
 }
 
-// The whole ring breathes slowly in purple: another device took the Spotify
-// Context over; placing the Card again brings it back.
-void LedRing::drawTakenOverFrame(std::uint32_t elapsedMs) {
-    const std::uint32_t phase = elapsedMs % kTakenOverBreathMs;
-    const std::uint32_t half = kTakenOverBreathMs / 2;
-    const std::uint32_t rising = phase < half ? phase : kTakenOverBreathMs - phase;
+// The whole ring breathes slowly in a colour: purple while another device has
+// taken the Spotify Context over, green while a Card waits for Spotify.
+void LedRing::drawBreathFrame(std::uint32_t elapsedMs, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+    const std::uint32_t phase = elapsedMs % kBreathMs;
+    const std::uint32_t half = kBreathMs / 2;
+    const std::uint32_t rising = phase < half ? phase : kBreathMs - phase;
     const std::uint32_t level = 40 + 215 * rising / half;
-    fill(level * 160 / 255, 0, level);
+    fill(level * r / 255, level * g / 255, level * b / 255);
 }

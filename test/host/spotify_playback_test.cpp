@@ -10,6 +10,7 @@
 
 #include "box_core/box_core.hpp"
 #include "fake_audio_output.hpp"
+#include "fake_bridge.hpp"
 #include "fake_playback.hpp"
 #include "fake_spotify.hpp"
 #include "fakes.hpp"
@@ -22,6 +23,7 @@ using Commands = std::vector<std::string>;
 
 constexpr const char* kPlaylist = "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd";
 const CardUid kSpotifyUid{0x04, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56};
+constexpr std::uint32_t kStartingUpMs = 60 * 1000;  // so long a Card waits for Spotify after power-on
 const CardUid kBoboUid{0x04, 0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0x80};
 
 class FakePower : public Power {
@@ -44,6 +46,8 @@ protected:
     FakeSpotifyReceiver receiver;
     FakeSpotifyWebApi webApi;
     FakePower power;
+    FakeBridge fakeBridge;
+    BridgePort* bridge = nullptr;  // a box built without it
     std::unique_ptr<BoxCore> core;
 
     void SetUp() override {
@@ -56,7 +60,7 @@ protected:
 
     void powerOn() {
         BoxCore::Ports ports{led, clock, sd, player, audio, storage, network, crypto, &power,
-                             SpotifyPorts{accounts, receiver, webApi}};
+                             SpotifyPorts{accounts, receiver, webApi}, bridge};
         core = std::make_unique<BoxCore>(ports, std::vector<Card>{Card{kSpotifyUid, "Lieder", SpotifyContext{kPlaylist}},
                                                                   Card{kBoboUid, "Bobo", SdFolder{"/bobo"}}});
         core->handle(Booted{});
@@ -86,6 +90,7 @@ TEST_F(SpotifyPlayback, AnUnregisteredReceiverIsRegisteredBeforeTheContextStarts
 }
 
 TEST_F(SpotifyPlayback, WithoutWifiTheCardFlashesRedAndNothingStarts) {
+    clock.now += kStartingUpMs;
     handle(NetworkDisconnected{});
 
     handle(CardPlaced{kSpotifyUid});
@@ -114,6 +119,7 @@ TEST_F(SpotifyPlayback, WithoutTheChildsSpotifyAccountTheCardFlashesRed) {
 }
 
 TEST_F(SpotifyPlayback, WhileTheReceiverIsNotReadyTheCardFlashesRedAtOnceAndNothingStarts) {
+    clock.now += kStartingUpMs;
     receiver.ready = false;
 
     handle(CardPlaced{kSpotifyUid});
@@ -707,6 +713,151 @@ TEST_F(SpotifyInterruption, AnotherCardPlaysAsUsualAfterIt) {
     press(Button::PlayPause);
     press(Button::PlayPause);
     EXPECT_EQ(player.commands, (Commands{"play /bobo/01.mp3", "pause", "resume"}));
+}
+
+// Just switched on: Wi-Fi and the Spotify Bridge take a few seconds. A Card
+// placed meanwhile is held and starts by itself.
+class SpotifyStartingUp : public SpotifyPlayback {
+protected:
+    void SetUp() override {
+        SpotifyPlayback::SetUp();
+        receiver.ready = false;
+        clock.now = 5000;
+        powerOn();
+    }
+    void pass(std::uint32_t ms) {
+        clock.now += ms;
+        handle(TimeTick{});
+    }
+    void becomeReady() {
+        handle(NetworkConnected{});
+        receiver.ready = true;
+        handle(TimeTick{});
+    }
+    const std::string kStart = std::string("start ") + kPlaylist + " #0 @0";
+};
+
+TEST_F(SpotifyStartingUp, TheCardFlashesGreenAndTheRingShowsThatItWaits) {
+    handle(CardPlaced{kSpotifyUid});
+
+    EXPECT_EQ(led.current(), LedPattern::KnownCard);
+    pass(1000);
+    EXPECT_EQ(led.current(), LedPattern::Waiting);
+    pass(10000);
+    EXPECT_EQ(led.current(), LedPattern::Waiting);
+    EXPECT_TRUE(webApi.starts.empty());
+}
+
+TEST_F(SpotifyStartingUp, TheContextStartsOnceWhenSpotifyIsReady) {
+    handle(CardPlaced{kSpotifyUid});
+    handle(NetworkConnected{});
+    pass(2000);
+    EXPECT_TRUE(webApi.starts.empty()) << "the receiver is not ready yet";
+
+    becomeReady();
+    pass(1000);
+
+    EXPECT_EQ(webApi.starts, (Commands{kStart}));
+    EXPECT_EQ(led.current(), LedPattern::Progress);
+}
+
+TEST_F(SpotifyStartingUp, AMinuteAfterPowerOnItGivesUpAndFlashesRed) {
+    pass(20000);
+    handle(CardPlaced{kSpotifyUid});
+    pass(39999);
+    EXPECT_EQ(led.current(), LedPattern::Waiting);
+
+    pass(1);
+
+    EXPECT_EQ(led.current(), LedPattern::CannotPlay);
+    pass(1000);
+    EXPECT_EQ(led.current(), LedPattern::Idle);
+    becomeReady();
+    EXPECT_TRUE(webApi.starts.empty());
+}
+
+TEST_F(SpotifyStartingUp, ACardTakenOffAgainDoesNotStart) {
+    handle(CardPlaced{kSpotifyUid});
+    handle(CardRemoved{});
+    pass(1000);
+    EXPECT_EQ(led.current(), LedPattern::Idle);
+
+    becomeReady();
+
+    EXPECT_TRUE(webApi.starts.empty());
+}
+
+TEST_F(SpotifyStartingUp, IfTakingTheCardOffDoesNotPauseItStillStarts) {
+    Settings settings = core->settings();
+    settings.playback.pauseOnCardRemoved = false;
+    ASSERT_EQ(core->updateSettings(settings), UpdateSettingsOutcome::Ok);
+    handle(CardPlaced{kSpotifyUid});
+    handle(CardRemoved{});
+
+    becomeReady();
+
+    EXPECT_EQ(webApi.starts, (Commands{kStart}));
+}
+
+TEST_F(SpotifyStartingUp, AnotherCardTakesItsPlace) {
+    handle(CardPlaced{kSpotifyUid});
+    handle(CardPlaced{kBoboUid});
+
+    becomeReady();
+
+    EXPECT_EQ(player.commands, (Commands{"play /bobo/01.mp3"}));
+    EXPECT_TRUE(webApi.starts.empty());
+}
+
+TEST_F(SpotifyStartingUp, ACardDeletedMeanwhileDoesNotStart) {
+    handle(CardPlaced{kSpotifyUid});
+    ASSERT_TRUE(core->deleteCard(kSpotifyUid));
+    pass(1000);
+    EXPECT_EQ(led.current(), LedPattern::Idle);
+
+    becomeReady();
+
+    EXPECT_TRUE(webApi.starts.empty());
+}
+
+TEST_F(SpotifyStartingUp, WithoutASavedNetworkThereIsNothingToWaitFor) {
+    storage.networks.clear();
+    powerOn();
+
+    handle(CardPlaced{kSpotifyUid});
+
+    EXPECT_EQ(led.current(), LedPattern::CannotPlay);
+}
+
+TEST_F(SpotifyStartingUp, WithoutTheChildsSpotifyAccountThereIsNothingToWaitFor) {
+    core->disconnectSpotify();
+
+    handle(CardPlaced{kSpotifyUid});
+
+    EXPECT_EQ(led.current(), LedPattern::CannotPlay);
+}
+
+TEST_F(SpotifyStartingUp, ABoxThatIsNotPairedWithTheBridgeDoesNotWait) {
+    bridge = &fakeBridge;
+    powerOn();
+
+    handle(CardPlaced{kSpotifyUid});
+
+    EXPECT_EQ(led.current(), LedPattern::CannotPlay);
+}
+
+TEST_F(SpotifyStartingUp, ItWaitsForAPairedBridgeUntilTheBridgeRefuses) {
+    bridge = &fakeBridge;
+    storage.bridgeCode = "ABCDEFGH2345";
+    powerOn();
+    handle(CardPlaced{kSpotifyUid});
+    pass(1000);
+    EXPECT_EQ(led.current(), LedPattern::Waiting);
+
+    fakeBridge.connection = BridgeConnection::WrongCode;
+    pass(1000);
+
+    EXPECT_EQ(led.current(), LedPattern::CannotPlay);
 }
 
 }  // namespace
