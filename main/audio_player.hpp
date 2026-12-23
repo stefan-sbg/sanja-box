@@ -24,7 +24,8 @@
 // (or cannot be read) it posts TrackEnded with the track's playId; while a
 // track plays it posts TrackProgress about twice a second. A track can start
 // at an offset (a Card's Position). stop() waits until the decoder task has
-// closed the file, so the Box Core can delete it right after.
+// closed the file, so the Box Core can delete it right after; what I2S holds
+// by then (up to 93 ms) is still heard, see silence().
 // It is also the one output stage for Spotify: the Spotify Connect receiver
 // (cspot, or the sound from the Spotify Bridge) writes its PCM through
 // writePcm(), so the volume applies the same way.

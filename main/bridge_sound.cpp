@@ -37,6 +37,7 @@ esp_err_t BridgeSound::start(HeardListener onHeard, AwayListener onAway, std::fu
 
 void BridgeSound::play(const std::string& request) {
     stop();
+    silenceOutput();  // also of an SD track before it: from here on the stream counts what the output holds
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!stream_) return;

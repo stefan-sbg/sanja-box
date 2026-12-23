@@ -159,7 +159,8 @@ void AudioPlayer::apply(const Command& command) {
             break;
         case Command::Type::Stop:
             closeTrack();
-            silence();  // other Content may follow at once
+            // What I2S holds plays out: the Box Core also stops after the last
+            // track was decoded, whose end is still to be heard.
             xSemaphoreGive(stopped_);
             break;
     }
