@@ -48,6 +48,7 @@ public:
     void linkClosed();
     bool sound(std::uint32_t stream, const std::uint8_t* data, std::size_t size) override;
     bool marker(std::uint32_t stream, const sanja::SoundMarker& marker) override;
+    void lost(std::uint32_t stream) override;
     std::vector<sanja::LinkFrame> takeFrames();
 
 private:

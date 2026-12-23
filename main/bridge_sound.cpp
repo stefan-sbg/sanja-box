@@ -116,6 +116,11 @@ bool BridgeSound::marker(std::uint32_t stream, const sanja::SoundMarker& marker)
     return !stream_ || stream_->marker(stream, marker);
 }
 
+void BridgeSound::lost(std::uint32_t stream) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (stream_) stream_->lost(stream);
+}
+
 std::vector<sanja::LinkFrame> BridgeSound::takeFrames() {
     const std::uint32_t now = nowMs();
     if (signalDbm_ == 0 || now - signalAtMs_ >= 1000) {  // not with every packet

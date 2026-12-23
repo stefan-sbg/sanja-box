@@ -1,6 +1,7 @@
 """Moves the sound of a Spotify Context from the pipe to its stream, as ContextPlayback decides."""
 
 import asyncio
+from collections.abc import Callable
 
 from .context_playback import ContextPlayback, Phase, Start
 from .pace import SAMPLE_RATE
@@ -14,8 +15,8 @@ MOST_WAITING_BYTES = SAMPLE_RATE * FRAME_BYTES
 
 
 class ContextSound:
-    def __init__(self, start: Start, soloist: Soloist, pipe: SoundPipe):
-        self.playback = ContextPlayback(start, soloist)
+    def __init__(self, start: Start, soloist: Soloist, pipe: SoundPipe, on_lost: Callable[[], None]):
+        self.playback = ContextPlayback(start, soloist, on_lost)
         self._pipe = pipe
         self._changed = asyncio.Event()  # there may be something to take or to do
         self._wanted = asyncio.Event()  # as well, for what captures
@@ -62,6 +63,8 @@ class ContextSound:
                 self._wanted.clear()
                 await self._wanted.wait()
                 continue
+            if self._pipe.is_empty():
+                playback.pipe_is_empty()
             sound = b""
             try:
                 async with asyncio.timeout(QUIET_S):

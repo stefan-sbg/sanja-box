@@ -170,8 +170,8 @@ class Pause(ContextTest):
         await self.start(Behaviour(loading_s=0.3))
         await self.play()
         self.box.ask(1, type="pause")
-        await self.soloist_becomes("playing")
         await self.soloist_becomes("paused")
+        self.assertEqual(self.soloist.statuses, ["buffering", "playing", "paused"])
         sound = await self.rest()
         self.box.ask(1, type="resume")
         sound += (await self.box.hear(SECOND)).sound
@@ -247,6 +247,16 @@ class Switching(ContextTest):
 
 
 class Around(ContextTest):
+    async def test_box_learns_that_a_paused_context_is_gone_with_its_soloist(self):
+        await self.start()
+        await self.play()
+        await self.box.hear(SECOND)
+        self.box.ask(1, type="pause")
+        await self.soloist_becomes("paused")
+        await self.soloist.close()  # as an update at night does
+        messages = [await self.box.control_in_stream() for _ in range(2)]
+        self.assertIn((1, {"type": "lost"}), messages)
+
     async def test_box_learns_when_soloist_is_away_and_back(self):
         await self.start()
         port = self.soloist.port

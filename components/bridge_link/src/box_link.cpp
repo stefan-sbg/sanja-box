@@ -13,6 +13,8 @@ const std::string kMagic = "SNJB";
 constexpr char kVersion = 1;
 constexpr std::size_t kNonceBytes = 32;
 
+constexpr std::uint32_t kMostDays = 1000;  // Soloist's builds last 90
+
 constexpr std::uint32_t kHandshakeMs = 5000;
 constexpr std::uint32_t kHeartbeatMs = 5000;
 constexpr std::uint32_t kSilenceMs = 15000;
@@ -88,7 +90,7 @@ std::string BoxLink::takeOutput() {
 void BoxLink::handle(const LinkFrame& frame) {
     if (open_) {
         if (frame.type == kLinkControl) {
-            control(frame.payload);
+            control(frame.stream, frame.payload);
         } else if (frame.type == kLinkSound && sound_ != nullptr) {
             const auto* data = reinterpret_cast<const std::uint8_t*>(frame.payload.data());
             if (!sound_->sound(frame.stream, data, frame.payload.size())) end_ = LinkEnd::Lost;
@@ -149,15 +151,21 @@ void BoxLink::refused(const std::string& payload) {
     }
 }
 
-void BoxLink::control(const std::string& payload) {
+void BoxLink::control(std::uint32_t stream, const std::string& payload) {
     const Json message = parse(payload);
     if (!message) {
         end_ = LinkEnd::Lost;
         return;
     }
-    if (typeOf(message) != "spotify") return;
+    const std::string type = typeOf(message);
+    if (type == "lost" && sound_ != nullptr) sound_->lost(stream);
+    if (type != "spotify") return;
     const cJSON* loggedIn = cJSON_GetObjectItemCaseSensitive(message.get(), "loggedIn");
     if (cJSON_IsBool(loggedIn)) spotifyLoggedIn_ = cJSON_IsTrue(loggedIn);
+    // Every message says all there is to know, so a missing number is unknown.
+    std::uint32_t days = 0;
+    const bool known = readNumber(message, "soloistDaysLeft", false, days) && days <= kMostDays;
+    soloistDaysLeft_ = known ? std::optional<int>(static_cast<int>(days)) : std::nullopt;
 }
 
 void BoxLink::marker(std::uint32_t stream, const std::string& payload) {

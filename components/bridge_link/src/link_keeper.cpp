@@ -26,7 +26,8 @@ bool LinkKeeper::isDue(std::uint32_t nowMs) const {
     return !connected_ && static_cast<std::int32_t>(nowMs - dueMs_) >= 0;
 }
 
-void LinkKeeper::connected(bool loggedIn) {
+void LinkKeeper::connected(bool loggedIn, std::optional<int> soloistDaysLeft) {
+    soloistDaysLeft_ = soloistDaysLeft;
     connected_ = true;
     status_ = loggedIn ? BridgeConnection::Ready : BridgeConnection::NotLoggedIn;
 }

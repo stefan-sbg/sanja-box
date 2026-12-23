@@ -112,6 +112,12 @@ class SimulatedBox:
             if type == CONTROL:
                 return json.loads(payload)
 
+    async def control_in_stream(self) -> tuple[int, dict]:
+        while True:
+            type, stream, payload = await self.receive_in_stream()
+            if type == CONTROL:
+                return stream, json.loads(payload)
+
     async def closed(self) -> None:
         """Returns once the bridge has closed the connection."""
         try:

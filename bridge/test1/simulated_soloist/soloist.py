@@ -57,6 +57,7 @@ class SimulatedSoloist:
         self._closed = False
         self._pump: asyncio.Task | None = None
         self._status = "idle"
+        self.statuses: list[str] = []  # all so far, also those too short to be seen
         self._context = ""
         self._queue: list[tuple[Track, str]] = []
         self._index = 0
@@ -295,6 +296,7 @@ class SimulatedSoloist:
 
     def _set_status(self, status: str) -> None:
         self._status = status
+        self.statuses.append(status)
         self._send({"type": "playback_changed", "status": status})
         self._send(self._position_sync())
         self._send(self._playback_state())

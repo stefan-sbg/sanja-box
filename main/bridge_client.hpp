@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,7 @@ public:
     void connect(const std::string& code) override;
     void disconnect() override;
     sanja::BridgeConnection status() const override;
+    std::optional<int> soloistDaysLeft() const override;
 
 private:
     static void taskEntry(void* arg);

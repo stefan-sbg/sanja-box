@@ -251,6 +251,26 @@ TEST_F(BridgeConnectionLink, LearnsWhetherTheBridgeIsLoggedInToSpotify) {
     EXPECT_EQ(link.spotifyLoggedIn(), true);
 }
 
+TEST_F(BridgeConnectionLink, LearnsHowManyDaysSoloistHasLeft) {
+    open();
+    EXPECT_EQ(link.soloistDaysLeft(), std::nullopt);
+    control(R"({"type":"spotify","loggedIn":false,"soloistDaysLeft":14})");
+    EXPECT_EQ(link.soloistDaysLeft(), 14);
+    control(R"({"type":"spotify","loggedIn":false,"soloistDaysLeft":0})");
+    EXPECT_EQ(link.soloistDaysLeft(), 0);
+    control(R"({"type":"spotify","loggedIn":false})");
+    EXPECT_EQ(link.soloistDaysLeft(), std::nullopt);
+}
+
+TEST_F(BridgeConnectionLink, DaysThatMakeNoSenseAreUnknown) {
+    open();
+    for (const char* days : {"-1", "\"3\"", "null", "1e30", "4000000000"}) {
+        control(std::string(R"({"type":"spotify","loggedIn":true,"soloistDaysLeft":)") + days + "}");
+        EXPECT_TRUE(link.isOpen()) << days;
+        EXPECT_EQ(link.soloistDaysLeft(), std::nullopt) << days;
+    }
+}
+
 TEST_F(BridgeConnectionLink, IgnoresWhatALaterBridgeMightSend) {
     open();
     control(R"({"type":"from-a-later-version","loggedIn":true})");
@@ -368,6 +388,32 @@ TEST_F(SoundOverTheLink, ContextIsAskedForPausedAndResumed) {
     EXPECT_EQ(sent(), "");
 }
 
+TEST_F(SoundOverTheLink, ContextThatIsLostWhilePausedIsNotAskedForAnyMore) {
+    const auto lost = [this](std::uint32_t stream) {
+        receive(link, hexOf(encodeLinkFrame(LinkFrame{kLinkControl, stream, R"({"type":"lost"})"})));
+    };
+    sound.start("{}", now);
+    sound.stop(now);
+    sound.start("{}", now);
+    sent();
+    receiveSound(2, 100);
+    lost(1);  // about the stream before
+    EXPECT_TRUE(sound.isPlaying());
+
+    sound.pause(now);
+    sent();
+    lost(2);
+    sound.resume();
+    EXPECT_EQ(sent(), "");
+    EXPECT_TRUE(sound.isPlaying());  // what is there already
+    EXPECT_TRUE(link.isOpen());
+
+    sound.start("{}", now);
+    EXPECT_NE(sent(), "");
+    lost(3);
+    EXPECT_FALSE(sound.isPlaying());
+}
+
 TEST_F(SoundOverTheLink, EndArrivesInLineWithTheSound) {
     sound.start("{}", now);
     sent();
@@ -452,6 +498,18 @@ TEST_F(KeepingTheLink, ShowsWhetherTheBridgeIsLoggedInToSpotify) {
     EXPECT_EQ(keeper.status(), BridgeConnection::NotLoggedIn);
     keeper.connected(true);
     EXPECT_EQ(keeper.status(), BridgeConnection::Ready);
+}
+
+TEST_F(KeepingTheLink, KnowsTheDaysSoloistHasLeftOnlyWhileConnected) {
+    EXPECT_EQ(keeper.soloistDaysLeft(), std::nullopt);
+    keeper.connected(true, 14);
+    EXPECT_EQ(keeper.soloistDaysLeft(), 14);
+    keeper.ended(LinkEnd::Lost, 0, now);
+    EXPECT_EQ(keeper.soloistDaysLeft(), std::nullopt);
+    keeper.connected(false, 0);
+    EXPECT_EQ(keeper.soloistDaysLeft(), 0);
+    keeper.start(now);  // another bridge
+    EXPECT_EQ(keeper.soloistDaysLeft(), std::nullopt);
 }
 
 TEST_F(KeepingTheLink, LostConnectionIsMadeAgainByItself) {

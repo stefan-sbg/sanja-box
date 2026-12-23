@@ -5,17 +5,21 @@ changes the whole system. The tests build on each other and run by name.
 """
 
 import fcntl
+import http.server
 import json
+import multiprocessing
 import os
 import pty
 import re
 import select
 import signal
+import ssl
 import stat
 import subprocess
 import tarfile
 import time
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -28,6 +32,10 @@ KEY = "a-secret-key-for-the-test"
 CODE = re.compile(r"\b(?:[A-HJ-NP-Z2-9]{4}-){2}[A-HJ-NP-Z2-9]{4}\b")
 BEFORE_POWER_CUT = Path("/var/tmp/code")
 PATIENCE_S = 30
+SPOTIFY = "soloist-builds.spotifycdn.com"  # leads to this container, see scripts/test-install-bridge.sh
+BUILDS = Path("/opt/sanja-bridge/soloist")
+UPDATE = "sanja-soloist-update.service"
+SERVES = "    while True:\n        connection, _ = api.accept()"  # in the stand-in
 
 
 class Terminal:
@@ -89,6 +97,61 @@ def eventually(condition, message: str = "") -> None:
         time.sleep(0.1)
 
 
+def drop_in(unit: str, text: str) -> None:
+    path = Path(f"/run/systemd/system/{unit}.d/test.conf")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    run("systemctl", "daemon-reload")
+
+
+def drop_in_no_more(unit: str) -> None:
+    Path(f"/run/systemd/system/{unit}.d/test.conf").unlink()
+    run("systemctl", "daemon-reload")
+
+
+class DownloadServer:
+    """Spotify's, as far as curl can tell: its name, HTTPS and a certificate the system trusts."""
+
+    def __init__(self):
+        home = Path("/var/tmp/server")
+        home.mkdir(exist_ok=True)
+        certificate = home / "certificate.pem"
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", f"/CN={SPOTIFY}",
+             "-addext", f"subjectAltName=DNS:{SPOTIFY}", "-keyout", home / "key.pem", "-out", certificate],
+            check=True, capture_output=True,
+        )  # fmt: skip
+        Path("/usr/local/share/ca-certificates/test.crt").write_text(certificate.read_text())
+        subprocess.run(["update-ca-certificates"], check=True, capture_output=True)
+        self.archive = home / "archive.tar.gz"  # what it offers, if it exists
+        archive = self.archive
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                found = archive.exists() and re.fullmatch(r"/soloist_release_(x86_64|arm64)\.tar\.gz", self.path)
+                body = archive.read_bytes() if found else b""
+                self.send_response(200 if found else 404)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 443), Handler)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certificate, home / "key.pem")
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        # A process, because this one forks for its terminals and so must have no threads.
+        self._process = multiprocessing.get_context("fork").Process(target=server.serve_forever)
+        self._process.start()
+        server.server_close()
+
+    def close(self) -> None:
+        self._process.terminate()
+        self._process.join()
+
+
 def install(archive: Path = ARCHIVE) -> Terminal:
     return Terminal("bash", INSTALLER, SANJA_TEST_SOLOIST_ARCHIVE=str(archive))
 
@@ -113,6 +176,27 @@ class InstalledBridge(unittest.TestCase):
             eventually(lambda unit=unit: active(unit), f"{unit} does not run")
         eventually(lambda: self.started().get("pid") == pid("sanja-soloist"), "Soloist did not start")
         eventually(lambda: active("avahi-daemon"), "Avahi does not run")
+
+    def offer(self, number: int, change=lambda program: program) -> None:
+        """Spotify has a new build from now on, made yesterday."""
+        built = int(time.time()) - 86400
+        program = self.stand_in.replace("stand-in 1", f"stand-in {number}").replace("BUILT = 0", f"BUILT = {built}")
+        changed = change(program)
+        pack(self.server.archive, changed)
+
+    def update(self) -> tuple[int, str]:
+        """The exit code, and what a Parent sees, with the log for whoever reads a failure."""
+        since = f"{time.time():.3f}"
+        terminal = Terminal("sanja-bridge", "update")
+        return terminal.end(), f"{terminal.output}\nLog:\n{self.journal(since)}"
+
+    def assertRunsVersion(self, number: int):
+        self.assertRunning()
+        self.assertIn(f"stand-in {number}", run("sanja-bridge", "status"))
+        self.assertEqual((SOLOIST / "api-key").read_text(), "another-key")
+        self.assertTrue((SOLOIST / "session").exists())
+        self.assertFalse((BUILDS / "trial").exists())
+        self.assertEqual([path.name for path in STATE.glob("soloist*")], ["soloist"])
 
     def started(self) -> dict:
         try:
@@ -309,7 +393,7 @@ class Installation(InstalledBridge):
 
     def test_13c_systemd_understands_every_unit(self):
         units = sorted(Path("/etc/systemd/system").glob("sanja-*.*"))
-        self.assertEqual(len(units), 5)
+        self.assertEqual(len(units), 8)
         result = subprocess.run(["systemd-analyze", "verify", "--man=no", *units], capture_output=True, text=True)
         self.assertEqual("\n".join(line for line in result.stderr.splitlines() if "sanja-" in line), "")
 
@@ -344,11 +428,130 @@ class Installation(InstalledBridge):
         BEFORE_POWER_CUT.write_text(self.code())
 
 
+class Update(InstalledBridge):
+    """Run after Installation, before the power cut."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.server = DownloadServer()
+        cls.addClassCleanup(cls.server.close)
+
+    def journal(self, since: str) -> str:
+        return run("journalctl", "--no-pager", "-o", "cat", "-u", UPDATE, "--since", f"@{since}")
+
+    def by_timer(self, hour: int) -> str:
+        """Lets the timer go off at this hour, and waits for the end of the update. Returns what it logged."""
+        offset = datetime.now(UTC).hour - hour
+        drop_in(UPDATE, f"[Service]\nEnvironment=TZ=TEST{offset:+d}\n")
+        timer = "sanja-soloist-update.timer"
+        drop_in(timer, "[Timer]\nOnCalendar=\nOnActiveSec=1\nRandomizedDelaySec=0\nAccuracySec=100ms\n")
+        since = f"{time.time():.3f}"
+        run("systemctl", "restart", timer)
+        try:
+            eventually(lambda: "Days left" in self.journal(since), "the timer did not update")
+            eventually(lambda: run("systemctl", "show", "-P", "ActiveState", UPDATE) == "inactive")
+        finally:
+            drop_in_no_more(timer)
+            drop_in_no_more(UPDATE)
+            run("systemctl", "restart", timer)
+        return self.journal(since)
+
+    def test_01_by_hand(self):
+        self.offer(3)
+        code, output = self.update()
+        self.assertEqual(code, 0, output)
+        self.assertIn("ist aktualisiert.", output)
+        self.assertRunsVersion(3)
+        self.assertIn("Letzte Aktualisierung", run("sanja-bridge", "status"))
+        self.assertIn("Days left: 89", run("journalctl", "--no-pager", "-o", "cat", "-u", UPDATE))
+
+    def test_02_nothing_newer(self):
+        former = pid("sanja-soloist")
+        code, output = self.update()
+        self.assertEqual(code, 0, output)
+        self.assertIn("neuesten Stand", output)
+        self.assertEqual(pid("sanja-soloist"), former)
+
+    def test_03_old_version_stays_whatever_is_wrong_with_the_new_one(self):
+        def ends(program):
+            return program.replace(SERVES, f"    return 1\n{SERVES}")
+
+        def loses_the_login(program):
+            return program.replace(SERVES, f'    (data / "session").write_text("broken")\n    return 1\n{SERVES}')
+
+        cases = {
+            "unreachable": (self.server.archive.unlink, "Internet"),
+            "broken": (lambda: self.offer(4, lambda _: "nonsense"), "unbrauchbar"),
+            "does not run": (lambda: self.offer(4, ends), "wieder in Betrieb"),
+            "damages the login": (lambda: self.offer(4, loses_the_login), "wieder in Betrieb"),
+        }
+        for case, (prepare, message) in cases.items():
+            with self.subTest(case):
+                prepare()
+                code, output = self.update()
+                self.assertNotEqual(code, 0)
+                self.assertIn(message, output)
+                self.assertRunsVersion(3)
+                self.assertEqual((SOLOIST / "session").read_text(), "logged in")
+
+    def test_04_update_that_is_killed_is_undone(self):
+        self.offer(4, lambda program: program.replace(SERVES, f"    signal.pause()\n{SERVES}"))
+        terminal = Terminal("sanja-bridge", "update")
+        eventually((BUILDS / "trial").exists)
+        eventually(lambda: "stand-in 4" in run("sanja-bridge", "status"))
+        for command in ("spotify", "key", "update"):
+            other = Terminal("sanja-bridge", command)
+            self.assertNotEqual(other.end(), 0)
+            self.assertIn("gerade aktualisiert", other.output)
+        run("systemctl", "kill", "--signal=KILL", UPDATE)
+        self.assertNotEqual(terminal.end(), 0)
+        self.assertRunsVersion(3)
+
+    def test_05_not_while_nobody_can_tell_whether_something_plays(self):
+        self.offer(4)
+        run("systemctl", "stop", "sanja-bridge")
+        code, output = self.update()
+        self.assertNotEqual(code, 0)
+        self.assertIn("nicht feststellen", output)
+        self.assertNotEqual(run("systemctl", "is-active", UPDATE), "failed")
+        run("systemctl", "start", "sanja-bridge")
+        self.assertRunsVersion(3)
+
+    def test_06_timer_updates_at_night_only(self):
+        self.assertEqual(run("systemctl", "show", "-P", "Persistent", "sanja-soloist-update.timer"), "no")
+        self.assertTrue(active("sanja-soloist-update.timer"))
+        self.assertIn("nur nachts", self.by_timer(hour=12))
+        self.assertRunsVersion(3)
+        self.assertIn("ist aktualisiert.", self.by_timer(hour=3))
+        self.assertRunsVersion(4)
+
+    def test_07_expired_soloist_is_replaced_in_any_case(self):
+        (SOLOIST / "test-expired").touch()
+        run("systemctl", "restart", "sanja-soloist")
+        eventually(lambda: run("systemctl", "is-active", "sanja-soloist") == "failed")
+        self.assertIn("sanja-bridge update", run("sanja-bridge", "status"))
+        run("systemctl", "stop", "sanja-bridge")
+        self.offer(5, lambda program: program.replace("test-expired", "test-never"))
+        code, output = self.update()
+        self.assertEqual(code, 0, output)
+        run("systemctl", "start", "sanja-bridge")
+        (SOLOIST / "test-expired").unlink()
+        self.assertRunsVersion(5)
+
+    def test_08_left_in_the_middle_of_an_update_for_the_power_cut(self):
+        self.offer(6, lambda program: program.replace(SERVES, f"    signal.pause()\n{SERVES}"))
+        run("systemctl", "start", "--no-block", UPDATE)
+        eventually(lambda: "stand-in 6" in run("sanja-bridge", "status"))
+        eventually(lambda: self.started().get("pid") == pid("sanja-soloist"))
+        self.assertTrue((BUILDS / "trial").exists())
+
+
 class AfterPowerCut(InstalledBridge):
     """Run after the container was killed and started again; ends with nothing installed."""
 
     def test_17_runs_again_by_itself_with_code_and_login(self):
-        self.assertRunning()
+        self.assertRunsVersion(5)  # not the one that was only on trial
         self.assertEqual(self.code(), BEFORE_POWER_CUT.read_text())
         self.assertTrue((SOLOIST / "session").exists())
         eventually(lambda: "24725" in run("avahi-browse", "-rpt", "_sanja-bridge._tcp"))

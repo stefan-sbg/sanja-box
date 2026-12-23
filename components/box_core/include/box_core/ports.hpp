@@ -307,6 +307,9 @@ public:
     virtual void disconnect() = 0;
     // Only asked between connect() and disconnect(). Must not block.
     virtual BridgeConnection status() const = 0;
+    // Days until the bridge's build of Soloist expires, 0 once it has;
+    // nothing while that is unknown. Asked like status().
+    virtual std::optional<int> soloistDaysLeft() const = 0;
 };
 
 }  // namespace sanja

@@ -17,6 +17,7 @@ from .attempts import Attempts
 from .context_playback import Start
 from .context_sound import ContextSound
 from .pace import Pace
+from .playing import Playing
 from .reports import Reports
 from .soloist import Soloist
 from .sound import SoundSource, Stream
@@ -85,6 +86,8 @@ class Service:
         self._waiting: list[asyncio.StreamWriter] = []  # not authenticated yet, oldest first
         self._box: asyncio.StreamWriter | None = None  # the authenticated connection
         self._spotify_logged_in = False
+        self._soloist_days_left: int | None = None
+        self.playing = Playing()  # every stream to the box counts
         self._tone = tone
         self._pace = pace
         self._stream: Stream | None = None  # the box's latest; it may have ended
@@ -124,6 +127,12 @@ class Service:
             self.set_spotify_logged_in(logged_in)
         if self._context:
             self._context.reported(event)
+
+    def set_soloist_days_left(self, days: int | None) -> None:
+        """Until the installed build of Soloist expires: 0 once it has, None if unknown."""
+        if days != self._soloist_days_left:
+            self._soloist_days_left = days
+            self._send_spotify_state()
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")  # None if it is gone already
@@ -235,7 +244,9 @@ class Service:
             log.error("the box wants a Spotify Context, but the service runs without Soloist")
             return
         self._make_way(number)
-        self._context = ContextSound(start, self._soloist, self._pipe)
+        self._context = ContextSound(
+            start, self._soloist, self._pipe, lambda: self._send_control({"type": "lost"}, number)
+        )
         self._start_stream(number, self._context.sound(), writer)
 
     def _make_way(self, number: int) -> None:
@@ -245,7 +256,7 @@ class Service:
         self._stop_stream()
 
     def _start_stream(self, number: int, source: SoundSource, writer: asyncio.StreamWriter) -> None:
-        self._stream = Stream(number, source, writer, self._pace.restarted())
+        self._stream = Stream(number, source, writer, self._pace.restarted(), self.playing.sound_sent)
 
     def _stop_stream(self) -> None:
         if self._stream:
@@ -261,8 +272,11 @@ class Service:
             writer.write(link.frame(link.HEARTBEAT))
 
     def _send_spotify_state(self) -> None:
-        self._send_control({"type": "spotify", "loggedIn": self._spotify_logged_in})
+        message = {"type": "spotify", "loggedIn": self._spotify_logged_in}
+        if self._soloist_days_left is not None:
+            message["soloistDaysLeft"] = self._soloist_days_left
+        self._send_control(message)
 
-    def _send_control(self, message: dict) -> None:
+    def _send_control(self, message: dict, stream: int = 0) -> None:
         if self._box:
-            self._box.write(link.control(message))
+            self._box.write(link.control(message, stream))

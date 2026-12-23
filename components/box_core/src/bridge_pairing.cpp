@@ -46,6 +46,10 @@ BridgeState BridgePairing::state() const {
     return BridgeState::Unreachable;
 }
 
+std::optional<int> BridgePairing::soloistDaysLeft() const {
+    return code_.empty() ? std::nullopt : bridge_->soloistDaysLeft();
+}
+
 bool BridgePairing::pair(const std::string& typedCode) {
     const std::string code = normalised(typedCode);
     if (bridge_ == nullptr || code.empty()) return false;

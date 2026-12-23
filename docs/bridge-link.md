@@ -90,7 +90,7 @@ and blocking heartbeats and control messages behind it.
 
 | `type` | From | Fields |
 | --- | --- | --- |
-| `spotify` | bridge | `loggedIn` (boolean): whether the bridge is logged in to the Child's Spotify Account. Sent right after WELCOME and on every change. |
+| `spotify` | bridge | `loggedIn` (boolean): whether the bridge is logged in to the Child's Spotify Account; `soloistDaysLeft` (whole number, optional): days until its build of Soloist expires, 0 once it has, missing while unknown. Sent right after WELCOME and on every change. |
 | `tone` | box | Starts a stream with the bridge's test tone: 30 Tracks of a minute, then the end. |
 | `stop` | box | The box wants nothing more of this stream. |
 | `stats` | box | How playback goes, for the bridge's log, see [Reports](#reports). |

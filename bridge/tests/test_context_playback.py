@@ -48,7 +48,11 @@ class ContextPlaybackTest(unittest.TestCase):
         self.event("queue_changed", previous=[], upcoming=entries)
 
     def ask(self, index: int = 0, offset_ms: int = 0) -> None:
-        self.playback = ContextPlayback(Start(ALBUM, index, offset_ms), self.soloist)
+        self.lost = 0
+        self.playback = ContextPlayback(Start(ALBUM, index, offset_ms), self.soloist, self.lose)
+
+    def lose(self) -> None:
+        self.lost += 1
 
     def play(self, track: str = "a", index: int = 0, position_ms: int = 0, duration_ms: int = 10_000) -> None:
         """The Context plays, after a start as it should be."""
@@ -59,6 +63,10 @@ class ContextPlaybackTest(unittest.TestCase):
     def sound(self, ms: int) -> None:
         for _ in range(ms // BLOCK_MS):
             self.playback.captured(BLOCK)
+
+    def silence(self, ms: int) -> None:
+        for _ in range(ms // BLOCK_MS):
+            self.playback.captured(bytes(len(BLOCK)))
 
     def out(self) -> list:
         """What the box gets: Tracks, and the milliseconds of sound between them."""
@@ -104,10 +112,34 @@ class Beginning(ContextPlaybackTest):
         self.ask()
         self.sound(50)
         self.state("buffering", "a")
+        self.sound(10)  # was in the pipe before
+        self.playback.pipe_is_empty()
         self.sound(30)
         self.state("playing", "a")
         self.sound(20)
         self.assertEqual(self.out(), [Track(0, 0, 10_000), 50])
+
+    def test_old_sound_is_at_most_a_full_pipe(self):
+        """PulseAudio refills it at once, so it may never be seen empty."""
+        self.ask()
+        self.state("buffering", "a")
+        self.playback.captured(bytes(4000))
+        self.playback.captured(b"\1\0\1\0" * 100)  # the first 24 sample frames are old
+        self.state("playing", "a")
+        self.assertEqual(self.playback.take(), Track(0, 0, 10_000))
+        self.assertEqual(self.playback.waiting_bytes, 76 * 4)
+
+    def test_silence_before_the_first_sound_is_left_out(self):
+        self.play(position_ms=9000)
+        self.silence(200)
+        self.sound(100)
+        self.silence(50)  # from here on it may be music
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 150])
+
+    def test_long_silence_at_the_beginning_is_music(self):
+        self.play()
+        self.silence(3000)
+        self.assertEqual(self.out(), [Track(0, 0, 10_000), 2000])
 
     def test_context_may_be_named_with_its_owner(self):
         self.ask()
@@ -164,6 +196,15 @@ class End(ContextPlaybackTest):
         self.assertEqual(self.playback.phase, Phase.OVER)
         self.assertEqual(self.out(), [])
         self.assertEqual(self.soloist.commands[-1], "pause")
+
+    def test_silence_that_was_left_out_may_have_been_music(self):
+        self.play(position_ms=9000)
+        self.queue(("x", "autoplay"))
+        self.silence(200)  # then only 800 ms are left
+        self.sound(700)
+        self.event("track_changed", item=item("x"))
+        self.sound(300)
+        self.assertEqual(self.out(), [Track(0, 9000, 10_000), 800])
 
     def test_last_track_that_is_longer_than_it_should_be_goes_on(self):
         self.play(position_ms=9000)
@@ -235,6 +276,19 @@ class SomethingElse(ContextPlaybackTest):
                 self.sound(1000)
                 self.assertEqual(self.out(), [Track(0, 0, 10_000), 1000])
                 self.assertEqual(self.playback.phase, Phase.LOST)
+                self.assertEqual(self.lost, 1)
+
+    def test_paused_soloist_that_loses_its_session_cannot_go_on(self):
+        for event in ({"type": "auth_state", "logged_in": False, "is_active": False}, {"type": "disconnected"}):
+            with self.subTest(event):
+                self.setUp()
+                self.play()
+                self.playback.pause()
+                self.state("paused", "a", position_ms=100)
+                self.event(**event)
+                self.assertEqual(self.lost, 1)
+                self.playback.resume()
+                self.assertEqual(self.soloist.commands[-1], "pause")
 
     def test_nobody_is_paused_after_that(self):
         self.play()

@@ -93,6 +93,9 @@ install_service() {
     install -d -m 700 -o sanja-bridge -g sanja-bridge "$STATE" "$STATE/soloist"
     [[ -e $STATE/terms-accepted ]] || install -m 600 -o sanja-bridge -g sanja-bridge /dev/null "$STATE/terms-accepted"
 
+    # An update in the middle goes back to the old Soloist first.
+    systemctl stop sanja-soloist-update.timer sanja-soloist-update.service 2>/dev/null || true
+
     install -d -m 755 "$APP"
     rm -rf "$APP/service.new"
     install -d -m 755 "$APP/service.new/sanja_bridge"
@@ -102,7 +105,7 @@ install_service() {
     install -m 644 "$SOURCE/system/bridge.pa" "$APP/bridge.pa"
     install -m 755 "$SOURCE/system/sanja-bridge" "$APP/sanja-bridge"
     ln -sfn "$APP/sanja-bridge" /usr/local/bin/sanja-bridge
-    install -m 644 "$SOURCE"/system/*.service "$SOURCE"/system/*.target /etc/systemd/system/
+    install -m 644 "$SOURCE"/system/*.{service,target,timer} /etc/systemd/system/
     systemctl daemon-reload
 }
 

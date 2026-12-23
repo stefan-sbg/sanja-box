@@ -91,7 +91,7 @@ class Chain(unittest.IsolatedAsyncioTestCase):
 
     async def listen(self) -> None:
         async for line in self.box.stdout:
-            self.said.append(line.decode().split(maxsplit=2))
+            self.said.append(line.decode().strip().split(maxsplit=2))
 
     async def box_says(self, what: str, after: int = 0) -> list[str]:
         async with asyncio.timeout(60):

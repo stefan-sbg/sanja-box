@@ -9,7 +9,7 @@ import socket
 import sys
 from pathlib import Path
 
-from . import pairing_code
+from . import pairing_code, playing, soloist_expiry
 from .announcement import announce
 from .service import Service
 from .soloist import Soloist
@@ -17,6 +17,7 @@ from .sound_pipe import SoundPipe
 
 DEFAULT_PORT = 24725
 PIPE_PATIENCE_S = 10
+LOOK_AT_SOLOIST_EVERY_S = 60
 
 
 def default_state_dir() -> Path:
@@ -37,21 +38,32 @@ def tell_systemd(state: str) -> None:
         systemd.sendto(state.encode(), address)
 
 
-async def serve(code: str, host: str, port: int, soloist_url: str | None, sound: Path | None) -> None:
+async def watch_soloist(builds: Path, service: Service) -> None:
+    """The build changes with an update, and its days pass."""
+    while True:
+        service.set_soloist_days_left(soloist_expiry.installed_days_left(builds))
+        await asyncio.sleep(LOOK_AT_SOLOIST_EVERY_S)
+
+
+async def serve(code: str, options: argparse.Namespace) -> None:
     stopped = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, stopped.set)
-    pipe = SoundPipe(sound) if sound else None
-    service = Service(code, soloist=Soloist(soloist_url) if soloist_url else None, pipe=pipe)
-    await service.start(host, port)
+    pipe = SoundPipe(options.sound) if options.sound else None
+    service = Service(code, soloist=Soloist(options.soloist_api) if options.soloist_api else None, pipe=pipe)
+    await service.start(options.host, options.port)
     logging.info("waiting for the box on port %s", service.port)
-    announcing = asyncio.create_task(announce(service.port))
-    readying = asyncio.create_task(get_ready(pipe))
+    answering = await playing.answer(options.playing_socket, service.playing) if options.playing_socket else None
+    tasks = [asyncio.create_task(announce(service.port)), asyncio.create_task(get_ready(pipe))]
+    if options.soloist:
+        tasks.append(asyncio.create_task(watch_soloist(options.soloist, service)))
     await stopped.wait()
-    readying.cancel()
-    announcing.cancel()
-    await asyncio.gather(announcing, return_exceptions=True)
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    if answering:
+        answering.close()
     await service.stop()
 
 
@@ -76,6 +88,8 @@ def main() -> None:
     serving.add_argument("--port", type=int, default=DEFAULT_PORT, help="default: %(default)s; 0 picks a free one")
     serving.add_argument("--soloist-api", metavar="URL", help="Soloist's WebSocket API, e.g. ws://127.0.0.1:24726")
     serving.add_argument("--sound", type=Path, metavar="PIPE", help="the pipe with Soloist's sound")
+    serving.add_argument("--soloist", type=Path, help="where the builds of Soloist are, to tell when it expires")
+    serving.add_argument("--playing-socket", type=Path, help="where to answer whether something plays")
     arguments = parser.parse_args()
     if arguments.command == "serve" and (arguments.soloist_api is None) != (arguments.sound is None):
         parser.error("--soloist-api and --sound belong together; without both there is only the test tone")
@@ -98,7 +112,7 @@ def main() -> None:
     else:
         logging.info("run 'python3 -m sanja_bridge code' to see the Pairing Code")
     try:
-        asyncio.run(serve(code, arguments.host, arguments.port, arguments.soloist_api, arguments.sound))
+        asyncio.run(serve(code, arguments))
     except OSError as error:
         sys.exit(f"cannot serve: {error}")
 

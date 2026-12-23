@@ -35,6 +35,8 @@ public:
     virtual ~SoundReceiver() = default;
     virtual bool sound(std::uint32_t stream, const std::uint8_t* data, std::size_t size) = 0;
     virtual bool marker(std::uint32_t stream, const SoundMarker& marker) = 0;
+    // The bridge cannot go on with this stream.
+    virtual void lost(std::uint32_t stream) = 0;
 };
 
 // The sound between the bridge and the box's output: 16-bit stereo at
@@ -63,6 +65,8 @@ public:
 
     bool sound(std::uint32_t stream, const std::uint8_t* data, std::size_t size) override;
     bool marker(std::uint32_t stream, const SoundMarker& marker) override;
+    // As after the loss of the link: only the next start() brings more.
+    void lost(std::uint32_t stream) override;
 
     // Takes up to maxFrames sample frames for the output. inOutput: how many
     // of those taken before the output has not played yet.
@@ -114,7 +118,7 @@ private:
     // The current stream, all counted in sample frames from its start:
     // heard_ <= read_ <= received_ <= granted_ <= heard_ + capacity_.
     std::uint32_t number_ = 0;  // 0: none
-    bool fed_ = false;          // the link it was asked for on is still there
+    bool fed_ = false;          // the link it was asked for on is still there, and so is Soloist
     std::uint64_t granted_ = 0;
     std::uint64_t received_ = 0;
     std::uint64_t read_ = 0;

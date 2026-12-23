@@ -88,6 +88,12 @@ bool SoundStream::marker(std::uint32_t stream, const SoundMarker& marker) {
     return true;
 }
 
+void SoundStream::lost(std::uint32_t stream) {
+    if (stream != number_ || !fed_) return;
+    fed_ = false;
+    requests_.clear();
+}
+
 std::size_t SoundStream::read(std::int16_t* pcm, std::size_t maxFrames, std::size_t inOutput, std::uint32_t nowMs) {
     if (number_ == 0 || paused_) return 0;
     heard(inOutput);

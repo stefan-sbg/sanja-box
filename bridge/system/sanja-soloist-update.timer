@@ -1,0 +1,11 @@
+# Builds of Soloist expire after 90 days, so a week without an update does no harm.
+[Unit]
+Description=Weekly update of Soloist at night (Spotify Bridge)
+PartOf=sanja-bridge.target
+
+[Timer]
+OnCalendar=Sun *-*-* 03:00
+RandomizedDelaySec=1h
+# What a power cut prevented is not made up for: that would be by day. The
+# update itself looks at the time too, because the clock may jump after one.
+Persistent=no

@@ -71,6 +71,14 @@ class SoundPipe:
             if whole:
                 return data[:whole]
 
+    def is_empty(self) -> bool:
+        """Nothing is there to read at the moment."""
+        if self._fd is None:
+            return True
+        poll = select.poll()
+        poll.register(self._fd, select.POLLIN)
+        return not poll.poll(0)
+
     async def _readable(self) -> None:
         loop = asyncio.get_running_loop()
         fd, readable = self._fd, asyncio.Event()
